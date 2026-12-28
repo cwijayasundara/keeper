@@ -111,9 +111,14 @@ RUN_WORKERS=32 \
 CONCURRENCY=1000 COUNT=1000 \
 SCENARIOS=e2e \
 MAX_STEPS=3 \
+SEED=false \
 DEADLINE_SECS=900 \
 scripts/loadtest.sh
 ```
+
+Use `SEED=false` for real-model runs: otherwise the seeded `note_changed` scan on session `main` runs an *extra* real-model run that hits `MAX_STEPS=3` and logs one `run finished abnormally … max_steps` warning (harmless, not part of the 1000 test sessions).
+
+Reference result (this machine, `RUN_WORKERS=32`, Fireworks `deepseek-v4p1-flash-1214`): 1000/1000 `done / messaged`, **1000 model calls (1.00/run)**, enqueue phase 0.17 s, total wall **24.7 s (41 runs/s)**, reply latency p50 11.9 s / p95 22.9 s — that is queueing: 1000 runs / 32 workers × ~0.79 s per model call; p50 = half the batch waiting on 32-wide concurrency. Raise `RUN_WORKERS` (64 → ~12 s, 128 → ~6 s if Fireworks permits, watch for 429s).
 
 - **What "1000 concurrent requests" means here**: 1000 `POST /api/sessions/{id}/messages` fire at once (`enqueue_phase` in the output — ~0.1 s, no model work in the request). The runs then execute on `RUN_WORKERS` parallel workers (one run per session at a time). 1000 simultaneous *model* calls would need `RUN_WORKERS=1000`, which Fireworks rate limits will not allow.
 - **Prompt**: the script defaults to `Load test ping {i}. Reply with exactly: ok {i}. Do not call any tools.` with `MAX_STEPS=3` so each run is one cheap completion (observed avg 1.00 call/run). Override with `MESSAGE="…"` / `MAX_STEPS=…`.

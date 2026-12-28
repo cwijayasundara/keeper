@@ -17,6 +17,7 @@ LOGLEVEL="${RUST_LOG:-warn}"
 PROVIDER="${PROVIDER:-mock}"
 DENY_TOOLS="${DENY_TOOLS:-[\"web_search\", \"web_fetch\", \"fetch_url\"]}"
 MAX_STEPS="${MAX_STEPS:-12}"
+SEED="${SEED:-true}"
 DEADLINE_SECS="${DEADLINE_SECS:-600}"
 if [ -z "${MESSAGE:-}" ]; then
   if [ "$PROVIDER" = "mock" ]; then
@@ -49,11 +50,11 @@ allow_hosts = []
 POLICY
   if [ -n "${RUN_WORKERS:-}" ]; then
     RUST_LOG="$loglevel" ./target/release/keeper serve \
-      --data-dir "$dir" --addr "127.0.0.1:$PORT" --provider "$PROVIDER" --clock-scale 0 --run-workers "$RUN_WORKERS" \
+      --data-dir "$dir" --addr "127.0.0.1:$PORT" --provider "$PROVIDER" --clock-scale 0 --seed "$SEED" --run-workers "$RUN_WORKERS" \
       > "$dir/server.log" 2>&1 &
   else
     RUST_LOG="$loglevel" ./target/release/keeper serve \
-      --data-dir "$dir" --addr "127.0.0.1:$PORT" --provider "$PROVIDER" --clock-scale 0 \
+      --data-dir "$dir" --addr "127.0.0.1:$PORT" --provider "$PROVIDER" --clock-scale 0 --seed "$SEED" \
       > "$dir/server.log" 2>&1 &
   fi
   SERVER_PID=$!
