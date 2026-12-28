@@ -1,9 +1,10 @@
 use chrono::{TimeZone, Utc};
 use keeper::bus::EventBus;
 use keeper::clock::Clock;
+use keeper::config::Profile;
 use keeper::db::{connect, migrate};
 use keeper::runtime::scheduler::fire_due;
-use keeper::seed::seed;
+use keeper::seed::{seed, seed_profile};
 use keeper::store::{events, memory, notes, sessions, timers};
 
 fn t0() -> chrono::DateTime<Utc> {
@@ -16,7 +17,11 @@ async fn seed_populates_everything_once() {
     let db = connect(&dir.path().join("t.db")).await.unwrap();
     migrate(&db).await.unwrap();
     let clock = Clock::manual(t0());
-    assert!(seed(&db, &clock, dir.path()).await.unwrap());
+    assert!(
+        seed_profile(Profile::Assistant, false, &db, &clock, dir.path())
+            .await
+            .unwrap()
+    );
     assert!(sessions::get(&db, "main").await.unwrap().is_some());
     assert_eq!(memory::list(&db).await.unwrap().len(), 4);
     assert_eq!(notes::list(&db).await.unwrap().len(), 3);
@@ -41,7 +46,11 @@ async fn seed_populates_everything_once() {
     assert_eq!(evs[0].session_id.as_deref(), Some("main"));
     assert_eq!(evs[0].priority, 50);
     assert!(dir.path().join("policy.toml").exists());
-    assert!(!seed(&db, &clock, dir.path()).await.unwrap());
+    assert!(
+        !seed_profile(Profile::Assistant, false, &db, &clock, dir.path())
+            .await
+            .unwrap()
+    );
     assert_eq!(memory::list(&db).await.unwrap().len(), 4);
     assert_eq!(notes::list(&db).await.unwrap().len(), 3);
     assert_eq!(events::list(&db, None, 10).await.unwrap().len(), 1);
@@ -55,7 +64,9 @@ async fn seed_does_not_overwrite_policy_file() {
     let custom = "[tools]\nask = []\ndeny = []\n\n[budgets]\nmax_model_calls_per_hour = 5\nmax_steps_per_run = 3\n\n[egress]\nallow_hosts = []\n";
     std::fs::write(dir.path().join("policy.toml"), custom).unwrap();
     let clock = Clock::manual(t0());
-    seed(&db, &clock, dir.path()).await.unwrap();
+    seed_profile(Profile::Assistant, false, &db, &clock, dir.path())
+        .await
+        .unwrap();
     assert_eq!(
         std::fs::read_to_string(dir.path().join("policy.toml")).unwrap(),
         custom
@@ -68,7 +79,9 @@ async fn seed_fires_heartbeat_and_dream_events() {
     let db = connect(&dir.path().join("t.db")).await.unwrap();
     migrate(&db).await.unwrap();
     let clock = Clock::manual(t0());
-    seed(&db, &clock, dir.path()).await.unwrap();
+    seed_profile(Profile::Assistant, false, &db, &clock, dir.path())
+        .await
+        .unwrap();
     let bus = EventBus::new(64);
     let at_0930 = Utc
         .with_ymd_and_hms(2026, 1, 1, 9, 30, 0)
@@ -93,4 +106,97 @@ async fn seed_fires_heartbeat_and_dream_events() {
         evs.iter().any(|e| e.kind == "dream" && e.priority == 40),
         "{evs:?}"
     );
+}
+
+#[tokio::test]
+async fn news_seed_has_no_legacy_content_and_imports_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = connect(&dir.path().join("t.db")).await.unwrap();
+    migrate(&db).await.unwrap();
+    let clock = Clock::manual(t0());
+    std::fs::write(
+        dir.path().join("sources.toml"),
+        r#"
+[[source]]
+name = "Custom Feed"
+url = "https://custom.example/feed.xml"
+kind = "rss"
+category = "Custom"
+fetch_interval_minutes = 15
+
+[[source]]
+name = "Duplicate Anthropic Engineering"
+url = "https://www.anthropic.com/engineering"
+"#,
+    )
+    .unwrap();
+    assert!(
+        seed_profile(Profile::News, true, &db, &clock, dir.path())
+            .await
+            .unwrap()
+    );
+    assert!(
+        !seed_profile(Profile::News, true, &db, &clock, dir.path())
+            .await
+            .unwrap()
+    );
+    let session = sessions::get(&db, "main").await.unwrap().unwrap();
+    assert_eq!(session.title, "Keeper News");
+    assert!(notes::list(&db).await.unwrap().is_empty());
+    assert!(keeper::store::goals::list(&db).await.unwrap().is_empty());
+    assert!(timers::list(&db).await.unwrap().is_empty());
+    assert!(events::list(&db, None, 10).await.unwrap().is_empty());
+
+    let settings = keeper::news::settings::load_settings(&db).await.unwrap();
+    assert_eq!(settings.digest_time, "08:00");
+    assert_eq!(settings.tz_offset_minutes, 0);
+    assert_eq!(settings.top_n, 8);
+
+    let list = keeper::store::sources::list(&db).await.unwrap();
+    // 5 default sites (OpenAI duplicate collapsed) + 1 custom; duplicate URL from sources.toml skipped
+    assert_eq!(
+        list.len(),
+        6,
+        "{:?}",
+        list.iter().map(|s| &s.url).collect::<Vec<_>>()
+    );
+    for url in [
+        "https://www.anthropic.com/engineering",
+        "https://www.anthropic.com/research",
+        "https://claude.dev/",
+        "https://openai.com/news/engineering/",
+        "https://blog.google/innovation-and-ai/models-and-research/google-deepmind/",
+    ] {
+        let s = keeper::store::sources::get_by_url(&db, url)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.seeded, 1);
+    }
+    let custom = keeper::store::sources::get_by_url(&db, "https://custom.example/feed.xml")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(custom.name, "Custom Feed");
+    assert_eq!(custom.kind, "rss");
+    assert_eq!(custom.fetch_interval_minutes, 15);
+    assert_eq!(
+        keeper::store::meta::get(&db, "profile")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("news")
+    );
+
+    // With default-source seeding disabled, only sources.toml entries are imported
+    let dir2 = tempfile::tempdir().unwrap();
+    let db2 = connect(&dir2.path().join("t.db")).await.unwrap();
+    migrate(&db2).await.unwrap();
+    assert!(
+        seed_profile(Profile::News, false, &db2, &clock, dir2.path())
+            .await
+            .unwrap()
+    );
+    assert!(keeper::store::sources::list(&db2).await.unwrap().is_empty());
+    let _ = seed; // wrapper delegates to News/true
 }

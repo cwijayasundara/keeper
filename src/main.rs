@@ -122,6 +122,9 @@ struct ServeArgs {
     /// Allow news polling to reach private/loopback addresses and non-80/443 ports (tests/intranet)
     #[arg(long, env = "KEEPER_NEWS_ALLOW_PRIVATE_HOSTS", default_value_t = false, action = clap::ArgAction::Set)]
     news_allow_private_hosts: bool,
+    /// Seed the initial default news sources on a fresh data dir (default true; disable to start empty)
+    #[arg(long, env = "KEEPER_NEWS_SEED_DEFAULT_SOURCES", default_value_t = true, action = clap::ArgAction::Set)]
+    news_seed_default_sources: bool,
 }
 
 #[tokio::main]
@@ -250,6 +253,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     config.outbox_retry_base_ms = args.outbox_retry_base_ms;
     config.profile = keeper::config::Profile::parse(&args.profile).map_err(anyhow::Error::msg)?;
     config.news_allow_private_hosts = args.news_allow_private_hosts;
+    config.news_seed_default_sources = args.news_seed_default_sources;
 
     tracing::info!(
         provider = config.provider.name(),

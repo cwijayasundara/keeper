@@ -5,7 +5,7 @@ pub mod worker;
 use crate::auth::Auth;
 use crate::bus::EventBus;
 use crate::clock::Clock;
-use crate::config::{Config, ProviderKind};
+use crate::config::{Config, Profile, ProviderKind};
 use crate::db::{self, Db};
 use crate::metrics::Metrics;
 use crate::model::Provider;
@@ -125,7 +125,14 @@ impl Runtime {
         });
 
         if config.seed {
-            crate::seed::seed(&state.db, &state.clock, &config.data_dir).await?;
+            crate::seed::seed_profile(
+                config.profile,
+                config.news_seed_default_sources,
+                &state.db,
+                &state.clock,
+                &config.data_dir,
+            )
+            .await?;
         }
         if kill_switch_enabled(&config) {
             tracing::warn!(
@@ -219,6 +226,66 @@ impl Runtime {
                                 break;
                             }
                         }
+                    }
+                }
+            }));
+        }
+
+        if config.profile == Profile::News {
+            let state = state.clone();
+            handles.push(tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(tick).await;
+                    if kill_path(&state.config).exists() {
+                        continue;
+                    }
+                    let now = state.clock.now_ms();
+                    match crate::news::poller::poll_due(
+                        &state.db,
+                        &state.bus,
+                        now,
+                        state.config.news_allow_private_hosts,
+                        4,
+                        8,
+                    )
+                    .await
+                    {
+                        Ok(outcomes) => {
+                            for o in outcomes {
+                                if o.status == "ok" && o.new_items > 0 {
+                                    tracing::info!(source = %o.source_id, new_items = o.new_items, "news source polled");
+                                } else if o.status != "ok" {
+                                    tracing::warn!(source = %o.source_id, error = ?o.error, "news poll failed");
+                                }
+                            }
+                        }
+                        Err(e) => tracing::warn!("news poll tick failed: {e}"),
+                    }
+                    match crate::news::settings::load_settings(&state.db).await {
+                        Ok(settings) => match crate::news::digest::due_digest_date(
+                            &state.db, now, &settings,
+                        )
+                        .await
+                        {
+                            Ok(Some(_)) => {
+                                let st = state.clone();
+                                tokio::spawn(async move {
+                                    match crate::news::digest::run_due_digest(&st, now).await {
+                                        Ok(Some(d)) => tracing::info!(
+                                            date = %d.digest_date,
+                                            generated_by = %d.generated_by,
+                                            items = d.item_count,
+                                            "daily digest published"
+                                        ),
+                                        Ok(None) => {}
+                                        Err(e) => tracing::warn!("digest generation failed: {e}"),
+                                    }
+                                });
+                            }
+                            Ok(None) => {}
+                            Err(e) => tracing::warn!("digest due check failed: {e}"),
+                        },
+                        Err(e) => tracing::warn!("news settings load failed: {e}"),
                     }
                 }
             }));

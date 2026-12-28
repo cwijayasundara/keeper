@@ -156,6 +156,8 @@ pub struct Config {
     pub profile: Profile,
     /// Allow news polling to reach private/loopback addresses and non-80/443 ports (tests / intranet).
     pub news_allow_private_hosts: bool,
+    /// Seed the initial default news sources (editable/deletable in Sources UI) on a fresh data dir.
+    pub news_seed_default_sources: bool,
 }
 
 impl Config {
@@ -191,6 +193,7 @@ impl Config {
             outbox_retry_base_ms: 5000,
             profile: Profile::News,
             news_allow_private_hosts: false,
+            news_seed_default_sources: true,
         }
     }
 }
