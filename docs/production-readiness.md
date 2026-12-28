@@ -207,3 +207,18 @@ and revisit Firecracker only for cloud-scale untrusted multi-tenant isolation.
   edits; delayed outcome attribution; vector retrieval over memory.
 - Real-world connectors (signed webhooks for GitHub/Slack/email/calendar) and outbound channel
   adapters over the outbox; token streaming over SSE.
+
+### Feedback, outcome attribution & online evals (shipped)
+- Schema v4: `outbox.feedback/feedback_at/feedback_by`, `feedback` table (kind, target, detail, actor, at).
+- Signals captured: **message feedback** (`POST /api/outbox/{id}/feedback` acted/dismissed, Feed UI buttons),
+  **memory edits** (operator PUT with changed content → old/new diff), **approval decisions**
+  (approved/denied + tool + run id). All are audited and broadcast (`outbox_feedback`).
+- **Dreaming** consumes recent feedback: the dream digest includes a *Recent user feedback* section and
+  the prompt instructs the model to fold corrections into `notes.md`/task files.
+- New deterministic goal metric **`acted_on_ratio`** (acted / acted+dismissed) and a third seeded goal
+  “Check-ins earn attention”; Goals tab picks the metric up automatically.
+- **Online evals summary** (`GET /api/evals/summary`, Control → *Quality & outcomes*): run outcomes,
+  tool error rate, approval rate, engagement ratio, cost/tokens (total + per run), memory size, goals on/off
+  track. This is the measurable loop the proactive-agents paper calls “share of check-ins you act on”.
+- Remaining for evals: offline dataset extraction from traces + CI eval gate, LLM-judge scoring of
+  message quality, automatic weekly digest message from the weekly review.

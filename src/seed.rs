@@ -118,6 +118,21 @@ pub async fn seed(db: &Db, clock: &Clock, data_dir: &Path) -> anyhow::Result<boo
         now,
     )
     .await?;
+    let _ = crate::store::goals::create(
+        db,
+        crate::store::goals::NewGoal {
+            title: "Check-ins earn attention".into(),
+            description: Some(
+                "Messages the user marks as acted on should outnumber dismissed ones".into(),
+            ),
+            metric_key: "acted_on_ratio".into(),
+            target: 0.5,
+            comparison: "gte".into(),
+            horizon: Some("ongoing".into()),
+        },
+        now,
+    )
+    .await?;
     let weekly_cron = "0 8 * * 5";
     let weekly_fire = timers::next_cron_after(weekly_cron, clock.now())?.timestamp_millis();
     timers::create(

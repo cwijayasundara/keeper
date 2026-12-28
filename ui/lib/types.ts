@@ -73,6 +73,22 @@ export interface OutboxItem {
   status: string;
   created_at: number;
   delivered_at: number | null;
+  feedback: "acted" | "dismissed" | null;
+  feedback_at: number | null;
+  feedback_by: string | null;
+}
+
+export interface EvalsSummary {
+  runs: {
+    total: number; done: number; messaged: number; quiet: number; deferred: number;
+    failed: number; aborted: number; avg_model_calls: number; avg_steps: number;
+  };
+  tools: { calls: number; errors: number; denied: number; error_rate: number };
+  approvals: { pending: number; approved: number; denied: number; approval_rate: number };
+  feedback: { delivered: number; acted: number; dismissed: number; unrated: number; acted_on_ratio: number };
+  cost: { input_tokens: number; output_tokens: number; usd_total: number; usd_per_run: number };
+  memory: { files: number; versions: number };
+  goals: { active: number; on_track: number; off_track: number };
 }
 
 export interface Timer {

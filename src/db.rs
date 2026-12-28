@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, sessio
 CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, trigger TEXT NOT NULL, status TEXT NOT NULL, outcome TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, model_calls INTEGER NOT NULL DEFAULT 0, steps_count INTEGER NOT NULL DEFAULT 0, error TEXT, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cost_usd REAL NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS steps(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, input TEXT, output TEXT, outcome TEXT, duration_ms INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, run_id TEXT NOT NULL, tool TEXT NOT NULL, args TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', decided_at INTEGER, created_at INTEGER NOT NULL, decided_by TEXT);
-CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, session_id TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, delivered_at INTEGER);
+CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, session_id TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, delivered_at INTEGER, feedback TEXT, feedback_at INTEGER, feedback_by TEXT);
 CREATE TABLE IF NOT EXISTS memory_files(path TEXT PRIMARY KEY, content TEXT NOT NULL, version INTEGER NOT NULL, updated_at INTEGER NOT NULL, updated_by_run TEXT);
 CREATE TABLE IF NOT EXISTS memory_versions(path TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, run_id TEXT, created_at INTEGER NOT NULL, PRIMARY KEY(path, version));
 CREATE TABLE IF NOT EXISTS workspace_notes(name TEXT PRIMARY KEY, content TEXT NOT NULL, updated_at INTEGER NOT NULL);
@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS tool_effects(key TEXT PRIMARY KEY, tool TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, detail TEXT, request_id TEXT);
 CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT, metric_key TEXT NOT NULL, target REAL NOT NULL, comparison TEXT NOT NULL DEFAULT 'gte', horizon TEXT, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS goal_snapshots(id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, value REAL NOT NULL, evidence TEXT, taken_at INTEGER NOT NULL, run_id TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT, kind TEXT NOT NULL, target TEXT, detail TEXT);
 CREATE INDEX IF NOT EXISTS idx_goal_snapshots_goal ON goal_snapshots(goal_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_events_status_session ON events(status, session_id, priority);
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
@@ -73,7 +74,7 @@ pub async fn connect(path: &Path) -> anyhow::Result<Db> {
         .with_context(|| format!("connect sqlite at {}", path.display()))
 }
 
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 async fn ensure_column(db: &Db, table: &str, column: &str, decl: &str) -> anyhow::Result<()> {
     // table/column/decl are compile-time constants from migrate(); values are never user input.
@@ -96,6 +97,9 @@ pub async fn migrate(db: &Db) -> anyhow::Result<()> {
     ensure_column(db, "runs", "output_tokens", "INTEGER NOT NULL DEFAULT 0").await?;
     ensure_column(db, "runs", "cost_usd", "REAL NOT NULL DEFAULT 0").await?;
     ensure_column(db, "approvals", "decided_by", "TEXT").await?;
+    ensure_column(db, "outbox", "feedback", "TEXT").await?;
+    ensure_column(db, "outbox", "feedback_at", "INTEGER").await?;
+    ensure_column(db, "outbox", "feedback_by", "TEXT").await?;
     let _w = write_guard().await;
     sqlx::query(
         "INSERT INTO meta(key, value) VALUES('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",

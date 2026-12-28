@@ -171,6 +171,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/approvals", get(handlers::approvals_list))
         .route("/api/approvals/{id}", post(handlers::approval_decide))
         .route("/api/outbox", get(handlers::outbox_list))
+        .route("/api/outbox/{id}/feedback", post(handlers::outbox_feedback))
+        .route("/api/evals/summary", get(handlers::evals_summary))
         .route("/api/runs", get(handlers::runs_list))
         .route("/api/runs/{id}", get(handlers::run_get))
         .route(

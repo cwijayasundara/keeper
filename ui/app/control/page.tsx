@@ -14,10 +14,10 @@ import {
   btnSuccess,
   monoInputCls,
 } from "@/components/ui";
-import { getControl, getMetrics, setClock, setKill } from "@/lib/api";
+import { getControl, getEvals, getMetrics, setClock, setKill } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 
-const CONTROL_KINDS = ["control_changed", "run_finished", "outbox_delivered", "event_enqueued"];
+const CONTROL_KINDS = ["control_changed", "run_finished", "outbox_delivered", "outbox_feedback", "event_enqueued"];
 const METRIC_KINDS = [
   "run_finished",
   "outbox_delivered",
@@ -26,6 +26,7 @@ const METRIC_KINDS = [
   "event_enqueued",
   "timer_changed",
   "control_changed",
+  "outbox_feedback",
 ];
 
 const STAT_ORDER: Array<[keyof NonNullable<ReturnType<typeof useMetricsData>>, string, string]> = [
@@ -55,6 +56,7 @@ function useMetricsData(): MetricsShape | null {
 export default function ControlPage() {
   const control = useResource(getControl, CONTROL_KINDS);
   const metrics = useResource(getMetrics, METRIC_KINDS);
+  const evals = useResource(getEvals, METRIC_KINDS);
   const [scale, setScale] = useState("1");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -95,6 +97,8 @@ export default function ControlPage() {
     | { budgets?: { max_model_calls_per_hour?: number; max_steps_per_run?: number } }
     | undefined;
   const m = metrics.data;
+  const ev = evals.data;
+  const pct = (x: number | undefined) => (x === undefined ? "—" : `${Math.round(x * 1000) / 10}%`);
 
   return (
     <div>
@@ -210,6 +214,39 @@ export default function ControlPage() {
         </Panel>
       </div>
 
+      <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-mist-faint">Quality &amp; outcomes (online evals)</h2>
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="rounded-xl border border-line/80 bg-ink-900/70 p-4 backdrop-blur-sm">
+          <div className="text-[11px] uppercase tracking-wider text-mist-faint">runs · messaged / quiet</div>
+          <div className="mt-1 font-mono text-lg text-mist">{ev ? `${ev.runs.messaged} / ${ev.runs.quiet}` : "—"}</div>
+          <div className="text-[11px] text-mist-faint">{ev ? `${ev.runs.total} total · avg ${ev.runs.avg_model_calls.toFixed(2)} calls/run` : ""}</div>
+        </div>
+        <div className="rounded-xl border border-line/80 bg-ink-900/70 p-4 backdrop-blur-sm">
+          <div className="text-[11px] uppercase tracking-wider text-mist-faint">tool error rate</div>
+          <div className={`mt-1 font-mono text-lg ${ev && ev.tools.error_rate > 0 ? "text-rose" : "text-mint"}`}>{pct(ev?.tools.error_rate)}</div>
+          <div className="text-[11px] text-mist-faint">{ev ? `${ev.tools.errors} errors · ${ev.tools.denied} denied of ${ev.tools.calls} calls` : ""}</div>
+        </div>
+        <div className="rounded-xl border border-line/80 bg-ink-900/70 p-4 backdrop-blur-sm">
+          <div className="text-[11px] uppercase tracking-wider text-mist-faint">engagement (acted on)</div>
+          <div className={`mt-1 font-mono text-lg ${ev && ev.feedback.acted_on_ratio >= 0.5 ? "text-mint" : "text-accent"}`}>{pct(ev?.feedback.acted_on_ratio)}</div>
+          <div className="text-[11px] text-mist-faint">{ev ? `${ev.feedback.acted} acted · ${ev.feedback.dismissed} dismissed · ${ev.feedback.unrated} unrated` : ""}</div>
+        </div>
+        <div className="rounded-xl border border-line/80 bg-ink-900/70 p-4 backdrop-blur-sm">
+          <div className="text-[11px] uppercase tracking-wider text-mist-faint">approval rate</div>
+          <div className="mt-1 font-mono text-lg text-mist">{pct(ev?.approvals.approval_rate)}</div>
+          <div className="text-[11px] text-mist-faint">{ev ? `${ev.approvals.approved} approved · ${ev.approvals.denied} denied · ${ev.approvals.pending} pending` : ""}</div>
+        </div>
+        <div className="rounded-xl border border-line/80 bg-ink-900/70 p-4 backdrop-blur-sm">
+          <div className="text-[11px] uppercase tracking-wider text-mist-faint">goals on track</div>
+          <div className="mt-1 font-mono text-lg text-violet">{ev ? `${ev.goals.on_track} / ${ev.goals.active}` : "—"}</div>
+          <div className="text-[11px] text-mist-faint">{ev ? `${ev.goals.off_track} off track` : ""}</div>
+        </div>
+        <div className="rounded-xl border border-line/80 bg-ink-900/70 p-4 backdrop-blur-sm">
+          <div className="text-[11px] uppercase tracking-wider text-mist-faint">cost (USD)</div>
+          <div className="mt-1 font-mono text-lg text-mist">{ev ? `$${ev.cost.usd_total.toFixed(4)}` : "—"}</div>
+          <div className="text-[11px] text-mist-faint">{ev ? `${ev.cost.usd_per_run.toFixed(5)}/run · ${(ev.cost.input_tokens + ev.cost.output_tokens).toLocaleString()} tokens` : ""}</div>
+        </div>
+      </div>
       <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-mist-faint">Metrics</h2>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {m

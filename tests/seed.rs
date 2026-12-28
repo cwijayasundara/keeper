@@ -34,7 +34,7 @@ async fn seed_populates_everything_once() {
         ts.iter()
             .any(|t| t.action == "agent" && t.seeded && t.cron.as_deref() == Some("0 8 * * 5"))
     );
-    assert_eq!(keeper::store::goals::list(&db).await.unwrap().len(), 2);
+    assert_eq!(keeper::store::goals::list(&db).await.unwrap().len(), 3);
     let evs = events::list(&db, Some("pending"), 10).await.unwrap();
     assert_eq!(evs.len(), 1);
     assert_eq!(evs[0].kind, "note_changed");

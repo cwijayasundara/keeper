@@ -24,7 +24,8 @@ pub async fn dream_prompt(db: &Db, now_ms: i64) -> anyhow::Result<String> {
     let mut out = String::new();
     out.push_str(
         "You are Keeper in a dreaming run: consolidate your memory.\n\
-         Review your memory files and the recent activity digest below. Merge duplicates, delete stale entries, record recurring feedback, and keep the index current.\n\
+         Review your memory files, the recent activity digest and the user feedback below. Merge duplicates, delete stale entries, record recurring feedback, and keep the index current.\n\
+         Feedback (edited memory files, acted-on or dismissed messages, denied approvals) is the user correcting you: fold the lessons into notes.md and task files and stop repeating corrected mistakes.\n\
          You may only use write_memory and delete_memory. Do not message the user; reply with an empty message when done.\n\n",
     );
     out.push_str(&format!("Current time (unix ms): {now_ms}\n\n"));
@@ -99,10 +100,35 @@ pub async fn dream_prompt(db: &Db, now_ms: i64) -> anyhow::Result<String> {
         .map(|m| m.content)
         .collect();
 
+    let feedback_rows = crate::store::feedback::list_since(db, since, 30).await?;
+    let feedback_lines: Vec<String> = feedback_rows
+        .iter()
+        .map(|f| {
+            let detail = f
+                .detail
+                .as_deref()
+                .unwrap_or("")
+                .chars()
+                .take(240)
+                .collect::<String>();
+            format!(
+                "[{}] {}{} — {}",
+                f.kind,
+                f.target.as_deref().unwrap_or(""),
+                f.actor
+                    .as_deref()
+                    .map(|a| format!(" by {a}"))
+                    .unwrap_or_default(),
+                detail
+            )
+        })
+        .collect();
+
     out.push_str("# Activity since last dream\n");
     out.push_str(&digest_section("Runs", run_lines));
     out.push_str(&digest_section("Outbox messages", outbox_bodies));
     out.push_str(&digest_section("Approvals", appr_lines));
     out.push_str(&digest_section("Recent user messages", msg_lines));
+    out.push_str(&digest_section("Recent user feedback", feedback_lines));
     Ok(out)
 }

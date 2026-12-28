@@ -1,6 +1,7 @@
 import type {
   Approval,
   ControlState,
+  EvalsSummary,
   EventRow,
   GoalDetail,
   GoalRow,
@@ -160,3 +161,7 @@ export const snapshotGoal = (id: string, note?: string) =>
     `/api/goals/${encodeURIComponent(id)}/snapshot`,
     { note },
   );
+
+export const sendOutboxFeedback = (id: number, signal: "acted" | "dismissed") =>
+  post<OutboxItem>(`/api/outbox/${id}/feedback`, { signal });
+export const getEvals = () => api<EvalsSummary>("/api/evals/summary");

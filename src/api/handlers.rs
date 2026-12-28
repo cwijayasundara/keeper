@@ -7,7 +7,9 @@ use crate::runtime::{AppState, kill_switch_enabled};
 use crate::store::events::{self, NewEvent};
 use crate::store::goals as goals_store;
 use crate::store::runs;
-use crate::store::{approvals, audit, memory, notes, outbox, reminders, sessions, timers};
+use crate::store::{
+    approvals, audit, feedback, memory, notes, outbox, reminders, sessions, timers,
+};
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -303,6 +305,18 @@ pub async fn approval_decide(
         json!({"decision": body.decision, "tool": approval.tool}),
     )
     .await;
+    if let Err(e) = feedback::record(
+        &state.db,
+        Some(&actor.name),
+        "approval_decision",
+        Some(&approval.tool),
+        json!({"approval_id": id, "decision": body.decision, "run_id": approval.run_id}),
+        now,
+    )
+    .await
+    {
+        tracing::warn!(error = %e, "failed to record approval feedback");
+    }
     let event_id = events::enqueue(
         &state.db,
         NewEvent {
@@ -505,14 +519,27 @@ pub async fn memory_file_put(
     if !memory::valid_path(&body.path) {
         return Err(ApiError::bad(format!("invalid memory path: {}", body.path)));
     }
-    let f = memory::put(
-        &state.db,
-        &body.path,
-        &body.content,
-        None,
-        state.clock.now_ms(),
-    )
-    .await?;
+    let now = state.clock.now_ms();
+    let previous = memory::get(&state.db, &body.path).await?;
+    let f = memory::put(&state.db, &body.path, &body.content, None, now).await?;
+    if let Some(prev) = previous
+        && prev.content != body.content
+    {
+        // User edits are corrections: feed them to dreaming so preferences are learned.
+        let clip = |t: &str| t.chars().take(300).collect::<String>();
+        if let Err(e) = feedback::record(
+            &state.db,
+            Some(&actor.name),
+            "memory_edit",
+            Some(&body.path),
+            json!({"old": clip(&prev.content), "new": clip(&body.content)}),
+            now,
+        )
+        .await
+        {
+            tracing::warn!(error = %e, "failed to record memory edit feedback");
+        }
+    }
     audit_log(
         &state,
         &actor,
@@ -1016,6 +1043,163 @@ pub async fn goal_snapshot(
         "value": value,
         "on_track": crate::goals::is_on_track(value, &g.comparison, g.target),
         "snapshot": snap,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct OutboxFeedbackBody {
+    signal: String,
+}
+
+pub async fn outbox_feedback(
+    State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
+    Path(id): Path<i64>,
+    Json(body): Json<OutboxFeedbackBody>,
+) -> Result<Json<Value>, ApiError> {
+    if body.signal != "acted" && body.signal != "dismissed" {
+        return Err(ApiError::bad("signal must be 'acted' or 'dismissed'"));
+    }
+    let Some(item) = outbox::get(&state.db, id).await? else {
+        return Err(ApiError::not_found(format!("message not found: {id}")));
+    };
+    if item.status != "delivered" {
+        return Err(ApiError::bad(
+            "only delivered messages can receive feedback",
+        ));
+    }
+    let now = state.clock.now_ms();
+    if !outbox::set_feedback(&state.db, id, &body.signal, &actor.name, now).await? {
+        return Err(ApiError::bad("message could not be updated"));
+    }
+    if let Err(e) = feedback::record(
+        &state.db,
+        Some(&actor.name),
+        "message_feedback",
+        Some(&id.to_string()),
+        json!({"signal": body.signal, "session_id": item.session_id}),
+        now,
+    )
+    .await
+    {
+        tracing::warn!(error = %e, "failed to record message feedback");
+    }
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "outbox.feedback",
+        &id.to_string(),
+        json!({"signal": body.signal}),
+    )
+    .await;
+    state
+        .bus
+        .publish("outbox_feedback", json!({"id": id, "signal": body.signal}));
+    let updated = outbox::get(&state.db, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("message"))?;
+    Ok(Json(json!(updated)))
+}
+
+/// Online outcome/quality summary ("evals-lite"): run outcomes, tool error rate, approvals,
+/// user engagement with proactive messages, cost and goal progress.
+pub async fn evals_summary(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let db = &state.db;
+    let runs_total = count(db, "SELECT COUNT(*) FROM runs").await?;
+    let done = count(db, "SELECT COUNT(*) FROM runs WHERE status='done'").await?;
+    let messaged = count(db, "SELECT COUNT(*) FROM runs WHERE outcome='messaged'").await?;
+    let quiet = count(db, "SELECT COUNT(*) FROM runs WHERE outcome='quiet'").await?;
+    let deferred = count(db, "SELECT COUNT(*) FROM runs WHERE outcome='deferred'").await?;
+    let failed = count(db, "SELECT COUNT(*) FROM runs WHERE outcome='failed'").await?;
+    let aborted = count(db, "SELECT COUNT(*) FROM runs WHERE status='aborted'").await?;
+    let (model_calls, steps): (i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(model_calls),0), COALESCE(SUM(steps_count),0) FROM runs",
+    )
+    .fetch_one(db)
+    .await
+    .map_err(anyhow::Error::new)?;
+    let tool_calls = count(db, "SELECT COUNT(*) FROM steps WHERE kind='tool'").await?;
+    let tool_errors = count(
+        db,
+        "SELECT COUNT(*) FROM steps WHERE kind='tool' AND outcome='error'",
+    )
+    .await?;
+    let tool_denied = count(
+        db,
+        "SELECT COUNT(*) FROM steps WHERE kind='tool' AND outcome='denied'",
+    )
+    .await?;
+    let approvals_pending =
+        count(db, "SELECT COUNT(*) FROM approvals WHERE status='pending'").await?;
+    let approvals_approved =
+        count(db, "SELECT COUNT(*) FROM approvals WHERE status='approved'").await?;
+    let approvals_denied =
+        count(db, "SELECT COUNT(*) FROM approvals WHERE status='denied'").await?;
+    let delivered = count(db, "SELECT COUNT(*) FROM outbox WHERE status='delivered'").await?;
+    let acted = count(db, "SELECT COUNT(*) FROM outbox WHERE feedback='acted'").await?;
+    let dismissed = count(db, "SELECT COUNT(*) FROM outbox WHERE feedback='dismissed'").await?;
+    let (tokens_in, tokens_out, cost_total): (i64, i64, f64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COALESCE(SUM(cost_usd),0.0) FROM runs",
+    )
+    .fetch_one(db)
+    .await
+    .map_err(anyhow::Error::new)?;
+    let mem_files = count(db, "SELECT COUNT(*) FROM memory_files").await?;
+    let mem_versions = count(db, "SELECT COUNT(*) FROM memory_versions").await?;
+    let now = state.clock.now_ms();
+    let mut goals_active = 0i64;
+    let mut goals_on_track = 0i64;
+    for g in goals_store::list(db).await? {
+        if g.status != "active" {
+            continue;
+        }
+        goals_active += 1;
+        let v = crate::goals::compute_metric(db, &g.metric_key, now)
+            .await
+            .unwrap_or(0.0);
+        if crate::goals::is_on_track(v, &g.comparison, g.target) {
+            goals_on_track += 1;
+        }
+    }
+    let ratio = |num: i64, den: i64| {
+        if den > 0 {
+            num as f64 / den as f64
+        } else {
+            0.0
+        }
+    };
+    let usd_per_run = if runs_total > 0 {
+        cost_total / runs_total as f64
+    } else {
+        0.0
+    };
+    Ok(Json(json!({
+        "runs": {
+            "total": runs_total, "done": done, "messaged": messaged, "quiet": quiet,
+            "deferred": deferred, "failed": failed, "aborted": aborted,
+            "avg_model_calls": ratio(model_calls, done), "avg_steps": ratio(steps, done),
+        },
+        "tools": {
+            "calls": tool_calls, "errors": tool_errors, "denied": tool_denied,
+            "error_rate": ratio(tool_errors, tool_calls),
+        },
+        "approvals": {
+            "pending": approvals_pending, "approved": approvals_approved, "denied": approvals_denied,
+            "approval_rate": ratio(approvals_approved, approvals_approved + approvals_denied),
+        },
+        "feedback": {
+            "delivered": delivered, "acted": acted, "dismissed": dismissed,
+            "unrated": delivered - acted - dismissed,
+            "acted_on_ratio": ratio(acted, acted + dismissed),
+        },
+        "cost": {
+            "input_tokens": tokens_in, "output_tokens": tokens_out,
+            "usd_total": cost_total, "usd_per_run": usd_per_run,
+        },
+        "memory": {"files": mem_files, "versions": mem_versions},
+        "goals": {"active": goals_active, "on_track": goals_on_track, "off_track": goals_active - goals_on_track},
     })))
 }
 

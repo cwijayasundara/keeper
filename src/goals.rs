@@ -36,6 +36,12 @@ pub const METRICS: &[MetricDef] = &[
         default_comparison: "gte",
     },
     MetricDef {
+        key: "acted_on_ratio",
+        description: "User feedback on delivered messages: acted / (acted + dismissed)",
+        unit: "ratio 0..1",
+        default_comparison: "gte",
+    },
+    MetricDef {
         key: "runs_completed",
         description: "Runs that finished successfully",
         unit: "count",
@@ -89,6 +95,17 @@ pub async fn compute_metric(db: &Db, key: &str, _now_ms: i64) -> anyhow::Result<
                 count_rows(db, "SELECT COUNT(*) FROM approvals WHERE status='denied'").await?;
             Ok(if approved + denied > 0.0 {
                 approved / (approved + denied)
+            } else {
+                0.0
+            })
+        }
+        "acted_on_ratio" => {
+            let acted =
+                count_rows(db, "SELECT COUNT(*) FROM outbox WHERE feedback='acted'").await?;
+            let dismissed =
+                count_rows(db, "SELECT COUNT(*) FROM outbox WHERE feedback='dismissed'").await?;
+            Ok(if acted + dismissed > 0.0 {
+                acted / (acted + dismissed)
             } else {
                 0.0
             })

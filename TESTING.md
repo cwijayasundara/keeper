@@ -165,6 +165,14 @@ curl -N localhost:8787/api/stream            # SSE: resync on connect, then live
 5. **Timers** shows the seeded weekly goal review (`0 8 * * 5`). Advance the clock to Friday 08:00 → a `timer` run wakes with the review prompt.
 6. Sandbox (optional): without `KEEPER_SANDBOX_URL` the model is never offered `sandbox_exec`; with a gateway URL set, run traces show `sandbox_exec` calls; `curl -X POST /api/events`-style injection works as before.
 
+### S17 · Feedback, engagement & online evals
+1. Open **Feed** after Keeper has sent a message; click **✓ Acted on** on one and **✕ Dismiss** on another → badges appear, header shows `1/2 acted on`.
+2. **Control → Quality & outcomes** shows engagement ≈ 50%, tool error rate, approval rate, goals on track, cost; the counters refresh live (`outbox_feedback` SSE event).
+3. Edit `notes.md` in **Memory** and save → a `memory_edit` feedback row is recorded (audit log shows `memory.written`; the dream digest will include the diff).
+4. Approve or deny a pending reminder → an `approval_decision` feedback row is recorded.
+5. Trigger a dream run (Control **+1 day**, or World inject `dream`): its system prompt (run trace model step input/output) now includes a *Recent user feedback* section with the edit, the acted/dismissed signals and the decision.
+6. In **Goals**, the seeded goal "Check-ins earn attention" tracks `acted_on_ratio` and moves toward its 0.5 target as you rate messages.
+
 ## 5. Reading the server logs
 
 `keeper serve` logs to stdout. Default level is `info`; override with `RUST_LOG` (e.g. `RUST_LOG=debug` for per-request health/preflight lines, or `RUST_LOG=keeper::agent=trace`).

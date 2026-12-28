@@ -127,6 +127,14 @@ Goals are first-class rows (`goals`, `goal_snapshots`) scored by **deterministic
 - Seeded goals + a **weekly goal-review schedule** (`0 8 * * 5`): the agent snapshots each metric, compares to target, updates plans, schedules follow-ups and only messages the user if attention is needed.
 - API: `GET/POST /api/goals`, `GET /api/goals/{id}`, `POST /api/goals/{id}/status`, `POST /api/goals/{id}/snapshot`; Console tab **Goals** (progress bars vs target, history, snapshot/pause/abandon controls, create form).
 
+### Feedback, outcomes & online evals (improves over time)
+
+- **Message feedback**: `POST /api/outbox/{id}/feedback {"signal":"acted"|"dismissed"}` (Feed tab: ✓ Acted on / ✕ Dismiss) — stored on the message, recorded in `feedback`, audited, broadcast as `outbox_feedback`.
+- **Corrections become feedback**: memory edits via the UI (old → new diff) and approval decisions are recorded in `feedback`.
+- **Dreaming uses it**: the dream digest now includes *Recent user feedback* (edits, message feedback, decisions) and the prompt tells the model to fold the lessons into `notes.md`/task files.
+- **Goal metric** `acted_on_ratio` = acted / (acted + dismissed) — seeded as the goal “Check-ins earn attention”.
+- **Online evals summary**: `GET /api/evals/summary` → run outcomes (messaged vs quiet, avg model calls/steps), tool error rate, approval rate, engagement (acted/dismissed/unrated + ratio), token/cost totals and per-run cost, memory size, goals on/off track. Shown on the Control page under *Quality & outcomes*.
+
 ### Sandbox seam (Phase 1)
 
 `--sandbox-url` / `KEEPER_SANDBOX_URL` (plus optional `--sandbox-token`) points Keeper at a sandbox gateway (e.g. an OpenShell gateway adapter). Contract: `POST {base}/v1/sandboxes/{session_id}/exec {"command","timeout_secs"}` → `{"stdout","stderr","exit_code"}`. When configured, `sandbox_exec` is advertised to the model and streams output through `secrets.redact()`; when not configured the tool is neither advertised nor executable. The `sandbox::Sandbox` trait is the swap point for OpenShell / Firecracker / gVisor drivers (see `docs/production-readiness.md`).

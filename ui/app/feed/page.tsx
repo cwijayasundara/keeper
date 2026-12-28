@@ -1,24 +1,52 @@
 "use client";
 
+import { useState } from "react";
 import { Badge } from "@/components/Badge";
 import { Markdown } from "@/components/Markdown";
 import { Time, shortId } from "@/components/Time";
-import { EmptyState, InlineError, PageHeader, Panel } from "@/components/ui";
-import { getOutbox } from "@/lib/api";
+import { EmptyState, InlineError, PageHeader, btnSmall } from "@/components/ui";
+import { getOutbox, sendOutboxFeedback } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 
+const KINDS = ["outbox_pushed", "outbox_delivered", "outbox_feedback"];
+
 export default function FeedPage() {
-  const outbox = useResource(() => getOutbox(100), ["outbox_pushed", "outbox_delivered"]);
+  const outbox = useResource(() => getOutbox(100), KINDS);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const items = outbox.data ?? [];
+  const rated = items.filter((i) => i.feedback);
+  const acted = items.filter((i) => i.feedback === "acted").length;
+
+  async function rate(id: number, signal: "acted" | "dismissed") {
+    setBusyId(id);
+    setError(null);
+    try {
+      await sendOutboxFeedback(id, signal);
+      outbox.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   return (
     <div>
       <PageHeader
         title="Feed"
-        subtitle="What Keeper chose to say, delivered to you. Quiet runs leave nothing here."
-        meta={<Badge tone="amber">{items.length} delivered</Badge>}
+        subtitle="What Keeper chose to say, delivered to you. Quiet runs leave nothing here. Mark messages as acted on or dismissed — the feedback feeds the agent's goal metric and its nightly dreaming."
+        meta={
+          <>
+            <Badge tone="amber">{items.length} delivered</Badge>
+            {rated.length > 0 ? (
+              <Badge tone="mint">{acted}/{rated.length} acted on</Badge>
+            ) : null}
+          </>
+        }
       />
       {outbox.error ? <InlineError>{outbox.error}</InlineError> : null}
+      {error ? <div className="mb-3"><InlineError>{error}</InlineError></div> : null}
       {items.length === 0 ? (
         <EmptyState
           title="Keeper hasn't sent anything yet."
@@ -39,6 +67,26 @@ export default function FeedPage() {
                 </span>
                 <span>created <Time ms={item.created_at} /></span>
                 <span>· delivered <Time ms={item.delivered_at} /></span>
+                {item.feedback === "acted" ? <Badge tone="mint">acted on</Badge> : null}
+                {item.feedback === "dismissed" ? <Badge>dismissed</Badge> : null}
+                <span className="ml-auto flex items-center gap-1.5">
+                  <button
+                    className={`${btnSmall} ${item.feedback === "acted" ? "border-mint/60 text-mint" : ""}`}
+                    disabled={busyId === item.id}
+                    onClick={() => rate(item.id, "acted")}
+                    title="This check-in was useful — the agent learns from it"
+                  >
+                    ✓ Acted on
+                  </button>
+                  <button
+                    className={`${btnSmall} ${item.feedback === "dismissed" ? "border-accent/60 text-accent" : ""}`}
+                    disabled={busyId === item.id}
+                    onClick={() => rate(item.id, "dismissed")}
+                    title="This check-in was noise — the agent learns to stay quieter"
+                  >
+                    ✕ Dismiss
+                  </button>
+                </span>
               </div>
               <Markdown text={item.body} />
             </li>
