@@ -1,4 +1,6 @@
-//! News watcher: source polling, extraction, dedupe and daily HTML briefs.
+pub mod digest;
 pub mod parse;
 pub mod poller;
+pub mod render;
+pub mod settings;
 pub mod url;

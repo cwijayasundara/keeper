@@ -211,3 +211,45 @@ pub async fn running_for_session(db: &Db, session_id: &str) -> anyhow::Result<Op
     .await?;
     Ok(r)
 }
+
+/// Finish a run with explicit token/cost usage (used by the digest job, which calls the provider
+/// directly rather than through the agent loop).
+#[allow(clippy::too_many_arguments)]
+pub async fn finish_usage(
+    db: &Db,
+    id: &str,
+    status: &str,
+    outcome: Option<&str>,
+    error: Option<&str>,
+    input_tokens: i64,
+    output_tokens: i64,
+    cost_usd: f64,
+    now: i64,
+) -> anyhow::Result<()> {
+    let _w = crate::db::write_guard().await;
+    let steps_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM steps WHERE run_id=?")
+        .bind(id)
+        .fetch_one(db)
+        .await?;
+    let model_calls: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM steps WHERE run_id=? AND kind='model'")
+            .bind(id)
+            .fetch_one(db)
+            .await?;
+    sqlx::query(
+        "UPDATE runs SET status=?, outcome=?, error=?, ended_at=?, steps_count=?, model_calls=?, input_tokens=?, output_tokens=?, cost_usd=? WHERE id=?",
+    )
+    .bind(status)
+    .bind(outcome)
+    .bind(error)
+    .bind(now)
+    .bind(steps_count)
+    .bind(model_calls)
+    .bind(input_tokens)
+    .bind(output_tokens)
+    .bind(cost_usd)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
