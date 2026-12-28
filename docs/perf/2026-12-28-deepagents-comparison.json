@@ -1187,6 +1187,450 @@
           "throughput": 753.0
         }
       ]
+    },
+    {
+      "impl": "python-mt",
+      "scenario": "http-post",
+      "workers": 4,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "wall_s": 0.29,
+      "throughput_rps": 3450.0,
+      "harness_wall_s": 0.527,
+      "cold_start_ms": 493.6,
+      "rss_idle_mb": 159.2,
+      "rss_peak_mb": 185.7,
+      "cpu_s": 0.77,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 159.2,
+        "p50_ms": 162.2,
+        "p95_ms": 268.8,
+        "p99_ms": 275.6,
+        "max_ms": 279.8
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": 0.27,
+          "throughput_rps": 3712.0,
+          "harness_wall_s": 0.467,
+          "rss_peak_mb": 174.2,
+          "cpu_s": 0.36,
+          "p50_ms": 96.8,
+          "throughput": 3712.0
+        },
+        {
+          "wall_s": 0.29,
+          "throughput_rps": 3408.0,
+          "harness_wall_s": 0.527,
+          "rss_peak_mb": 186.6,
+          "cpu_s": 0.95,
+          "p50_ms": 162.2,
+          "throughput": 3408.0
+        },
+        {
+          "wall_s": 0.29,
+          "throughput_rps": 3450.0,
+          "harness_wall_s": 0.558,
+          "rss_peak_mb": 185.7,
+          "cpu_s": 0.77,
+          "p50_ms": 164.5,
+          "throughput": 3450.0
+        }
+      ]
+    },
+    {
+      "impl": "python-mt",
+      "scenario": "http-read",
+      "workers": 4,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "throughput_rps": 4762.0,
+      "harness_wall_s": 0.688,
+      "cold_start_ms": 530.3,
+      "rss_idle_mb": 159.3,
+      "rss_peak_mb": 189.6,
+      "cpu_s": 0.82,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 118.7,
+        "p50_ms": 126.2,
+        "p95_ms": 194.7,
+        "p99_ms": 198.6,
+        "max_ms": 199.9
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": 4102.0,
+          "harness_wall_s": 0.688,
+          "rss_peak_mb": 187.9,
+          "cpu_s": 0.82,
+          "p50_ms": 160.8,
+          "throughput": 4102.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": 4762.0,
+          "harness_wall_s": 0.634,
+          "rss_peak_mb": 191.4,
+          "cpu_s": 0.76,
+          "p50_ms": 126.2,
+          "throughput": 4762.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": 6258.0,
+          "harness_wall_s": 0.867,
+          "rss_peak_mb": 189.6,
+          "cpu_s": 1.09,
+          "p50_ms": 72.3,
+          "throughput": 6258.0
+        }
+      ]
+    },
+    {
+      "impl": "python-mt",
+      "scenario": "e2e",
+      "workers": 4,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "harness_wall_s": 2.598,
+      "cold_start_ms": 558.4,
+      "rss_idle_mb": 159.2,
+      "rss_peak_mb": 220.3,
+      "cpu_s": 4.87,
+      "e2e": {
+        "sessions": 1000.0,
+        "completed": 1000.0,
+        "errors": 0.0,
+        "enqueue_phase_s": 0.21,
+        "total_wall_s": 2.38,
+        "runs_per_s": 420.0,
+        "total_model_calls": 1000.0,
+        "avg_calls_per_run": 1.0,
+        "p50_ms": 1416.0,
+        "p95_ms": 2282.0,
+        "p99_ms": 2343.0,
+        "max_ms": 2374.0
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 2.598,
+          "rss_peak_mb": 219.5,
+          "cpu_s": 4.87,
+          "p50_ms": 1416.0,
+          "throughput": 417.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 2.605,
+          "rss_peak_mb": 220.3,
+          "cpu_s": 4.88,
+          "p50_ms": 1418.0,
+          "throughput": 420.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 2.427,
+          "rss_peak_mb": 221.6,
+          "cpu_s": 4.78,
+          "p50_ms": 1250.0,
+          "throughput": 449.0
+        }
+      ]
+    },
+    {
+      "impl": "python-mt",
+      "scenario": "sse",
+      "workers": 4,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "harness_wall_s": 5.526,
+      "cold_start_ms": 504.7,
+      "rss_idle_mb": 159.2,
+      "rss_peak_mb": 274.3,
+      "cpu_s": 9.19,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 1754.1,
+        "p50_ms": 1874.9,
+        "p95_ms": 3977.9,
+        "p99_ms": 3988.5,
+        "max_ms": 3991.9
+      },
+      "sse": {
+        "clients": 200.0,
+        "events_received": 613695.0,
+        "post_wall_s": 4.01,
+        "post_rps": 249.0
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 5.601,
+          "rss_peak_mb": 275.0,
+          "cpu_s": 9.19,
+          "p50_ms": 1874.9,
+          "throughput": 247.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 5.151,
+          "rss_peak_mb": 274.3,
+          "cpu_s": 8.99,
+          "p50_ms": 1903.0,
+          "throughput": 273.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 5.526,
+          "rss_peak_mb": 274.1,
+          "cpu_s": 9.57,
+          "p50_ms": 1751.9,
+          "throughput": 249.0
+        }
+      ]
+    },
+    {
+      "impl": "python-mt",
+      "scenario": "http-post",
+      "workers": 8,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "wall_s": 0.18,
+      "throughput_rps": 5637.0,
+      "harness_wall_s": 0.346,
+      "cold_start_ms": 498.3,
+      "rss_idle_mb": 168.3,
+      "rss_peak_mb": 181.2,
+      "cpu_s": 0.32,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 90.7,
+        "p50_ms": 85.9,
+        "p95_ms": 162.8,
+        "p99_ms": 167.0,
+        "max_ms": 170.1
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": 0.18,
+          "throughput_rps": 5652.0,
+          "harness_wall_s": 0.34,
+          "rss_peak_mb": 176.6,
+          "cpu_s": 0.32,
+          "p50_ms": 85.9,
+          "throughput": 5652.0
+        },
+        {
+          "wall_s": 0.19,
+          "throughput_rps": 5344.0,
+          "harness_wall_s": 0.35,
+          "rss_peak_mb": 182.5,
+          "cpu_s": 0.32,
+          "p50_ms": 84.8,
+          "throughput": 5344.0
+        },
+        {
+          "wall_s": 0.18,
+          "throughput_rps": 5637.0,
+          "harness_wall_s": 0.346,
+          "rss_peak_mb": 181.2,
+          "cpu_s": 0.32,
+          "p50_ms": 92.8,
+          "throughput": 5637.0
+        }
+      ]
+    },
+    {
+      "impl": "python-mt",
+      "scenario": "http-read",
+      "workers": 8,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "throughput_rps": 7054.0,
+      "harness_wall_s": 0.495,
+      "cold_start_ms": 498.9,
+      "rss_idle_mb": 168.3,
+      "rss_peak_mb": 188.0,
+      "cpu_s": 0.47,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 76.9,
+        "p50_ms": 72.2,
+        "p95_ms": 129.7,
+        "p99_ms": 134.8,
+        "max_ms": 135.5
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": 7267.0,
+          "harness_wall_s": 0.483,
+          "rss_peak_mb": 188.0,
+          "cpu_s": 0.45,
+          "p50_ms": 69.0,
+          "throughput": 7267.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": 7054.0,
+          "harness_wall_s": 0.495,
+          "rss_peak_mb": 191.0,
+          "cpu_s": 0.47,
+          "p50_ms": 72.2,
+          "throughput": 7054.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": 6845.0,
+          "harness_wall_s": 0.522,
+          "rss_peak_mb": 186.2,
+          "cpu_s": 0.48,
+          "p50_ms": 83.9,
+          "throughput": 6845.0
+        }
+      ]
+    },
+    {
+      "impl": "python-mt",
+      "scenario": "e2e",
+      "workers": 8,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "harness_wall_s": 2.428,
+      "cold_start_ms": 496.9,
+      "rss_idle_mb": 168.5,
+      "rss_peak_mb": 241.8,
+      "cpu_s": 5.75,
+      "e2e": {
+        "sessions": 1000.0,
+        "completed": 1000.0,
+        "errors": 0.0,
+        "enqueue_phase_s": 0.17,
+        "total_wall_s": 2.26,
+        "runs_per_s": 442.0,
+        "total_model_calls": 1000.0,
+        "avg_calls_per_run": 1.0,
+        "p50_ms": 1417.0,
+        "p95_ms": 2160.0,
+        "p99_ms": 2220.0,
+        "max_ms": 2251.0
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 2.428,
+          "rss_peak_mb": 241.8,
+          "cpu_s": 5.75,
+          "p50_ms": 1438.0,
+          "throughput": 442.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 2.456,
+          "rss_peak_mb": 244.1,
+          "cpu_s": 6.01,
+          "p50_ms": 1417.0,
+          "throughput": 438.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 2.339,
+          "rss_peak_mb": 237.3,
+          "cpu_s": 5.71,
+          "p50_ms": 1400.0,
+          "throughput": 462.0
+        }
+      ]
+    },
+    {
+      "impl": "python-mt",
+      "scenario": "sse",
+      "workers": 8,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "harness_wall_s": 5.832,
+      "cold_start_ms": 503.8,
+      "rss_idle_mb": 168.6,
+      "rss_peak_mb": 305.3,
+      "cpu_s": 10.28,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 1916.3,
+        "p50_ms": 2082.4,
+        "p95_ms": 4258.9,
+        "p99_ms": 4322.4,
+        "max_ms": 4324.7
+      },
+      "sse": {
+        "clients": 200.0,
+        "events_received": 617400.0,
+        "post_wall_s": 4.34,
+        "post_rps": 230.0
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 5.832,
+          "rss_peak_mb": 293.7,
+          "cpu_s": 10.21,
+          "p50_ms": 2082.4,
+          "throughput": 230.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 6.14,
+          "rss_peak_mb": 305.3,
+          "cpu_s": 10.28,
+          "p50_ms": 2407.5,
+          "throughput": 214.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 5.803,
+          "rss_peak_mb": 316.3,
+          "cpu_s": 10.56,
+          "p50_ms": 1487.0,
+          "throughput": 232.0
+        }
+      ]
     }
   ],
   "sequential": [
@@ -1221,21 +1665,6 @@
       "cold_start_ms": 497.6
     },
     {
-      "impl": "rust",
-      "provider": "fireworks",
-      "messages": 8,
-      "completed": 8,
-      "errors": 0,
-      "p50_ms": 921.48,
-      "p95_ms": 1042.59,
-      "mean_ms": 897.35,
-      "min_ms": 589.64,
-      "max_ms": 1104.36,
-      "rss_idle_mb": 22.0,
-      "rss_peak_mb": 36.5,
-      "cold_start_ms": 21.5
-    },
-    {
       "impl": "python",
       "provider": "fireworks",
       "messages": 8,
@@ -1249,21 +1678,6 @@
       "rss_idle_mb": 158.4,
       "rss_peak_mb": 163.8,
       "cold_start_ms": 634.2
-    },
-    {
-      "impl": "rust",
-      "provider": "fireworks",
-      "messages": 8,
-      "completed": 8,
-      "errors": 0,
-      "p50_ms": 589.81,
-      "p95_ms": 691.69,
-      "mean_ms": 663.51,
-      "min_ms": 468.17,
-      "max_ms": 1298.73,
-      "rss_idle_mb": 22.1,
-      "rss_peak_mb": 36.5,
-      "cold_start_ms": 28.3
     },
     {
       "impl": "python",
@@ -1281,21 +1695,6 @@
       "cold_start_ms": 660.7
     },
     {
-      "impl": "rust",
-      "provider": "fireworks",
-      "messages": 8,
-      "completed": 8,
-      "errors": 0,
-      "p50_ms": 598.7,
-      "p95_ms": 722.74,
-      "mean_ms": 637.58,
-      "min_ms": 487.31,
-      "max_ms": 907.45,
-      "rss_idle_mb": 22.1,
-      "rss_peak_mb": 36.5,
-      "cold_start_ms": 25.4
-    },
-    {
       "impl": "python",
       "provider": "fireworks",
       "messages": 8,
@@ -1309,6 +1708,111 @@
       "rss_idle_mb": 158.5,
       "rss_peak_mb": 163.5,
       "cold_start_ms": 662.6
+    },
+    {
+      "impl": "python-mt",
+      "provider": "mock",
+      "messages": 100,
+      "completed": 100,
+      "errors": 0,
+      "p50_ms": 6.56,
+      "p95_ms": 9.32,
+      "mean_ms": 9.58,
+      "min_ms": 5.35,
+      "max_ms": 276.85,
+      "rss_idle_mb": 159.6,
+      "rss_peak_mb": 184.0,
+      "cold_start_ms": 523.0
+    },
+    {
+      "impl": "rust",
+      "provider": "fireworks",
+      "messages": 8,
+      "completed": 8,
+      "errors": 0,
+      "p50_ms": 628.99,
+      "p95_ms": 748.92,
+      "mean_ms": 662.04,
+      "min_ms": 534.44,
+      "max_ms": 944.92,
+      "rss_idle_mb": 22.0,
+      "rss_peak_mb": 36.4,
+      "cold_start_ms": 27.9
+    },
+    {
+      "impl": "python-mt",
+      "provider": "fireworks",
+      "messages": 8,
+      "completed": 8,
+      "errors": 0,
+      "p50_ms": 614.21,
+      "p95_ms": 681.92,
+      "mean_ms": 613.31,
+      "min_ms": 470.33,
+      "max_ms": 772.94,
+      "rss_idle_mb": 197.2,
+      "rss_peak_mb": 213.5,
+      "cold_start_ms": 2655.6
+    },
+    {
+      "impl": "rust",
+      "provider": "fireworks",
+      "messages": 8,
+      "completed": 8,
+      "errors": 0,
+      "p50_ms": 680.02,
+      "p95_ms": 925.56,
+      "mean_ms": 695.19,
+      "min_ms": 433.2,
+      "max_ms": 1019.71,
+      "rss_idle_mb": 22.0,
+      "rss_peak_mb": 36.5,
+      "cold_start_ms": 32.7
+    },
+    {
+      "impl": "python-mt",
+      "provider": "fireworks",
+      "messages": 8,
+      "completed": 8,
+      "errors": 0,
+      "p50_ms": 620.21,
+      "p95_ms": 991.31,
+      "mean_ms": 718.96,
+      "min_ms": 507.5,
+      "max_ms": 1231.81,
+      "rss_idle_mb": 196.6,
+      "rss_peak_mb": 212.9,
+      "cold_start_ms": 2626.7
+    },
+    {
+      "impl": "rust",
+      "provider": "fireworks",
+      "messages": 8,
+      "completed": 8,
+      "errors": 0,
+      "p50_ms": 614.91,
+      "p95_ms": 758.85,
+      "mean_ms": 600.04,
+      "min_ms": 408.04,
+      "max_ms": 833.64,
+      "rss_idle_mb": 21.9,
+      "rss_peak_mb": 36.7,
+      "cold_start_ms": 21.5
+    },
+    {
+      "impl": "python-mt",
+      "provider": "fireworks",
+      "messages": 8,
+      "completed": 8,
+      "errors": 0,
+      "p50_ms": 694.05,
+      "p95_ms": 862.38,
+      "mean_ms": 795.28,
+      "min_ms": 509.49,
+      "max_ms": 1756.38,
+      "rss_idle_mb": 196.9,
+      "rss_peak_mb": 216.1,
+      "cold_start_ms": 2735.0
     }
   ],
   "updater": [
@@ -1427,63 +1931,6 @@
       "rss_after_poll_mb": 173.2
     },
     {
-      "impl": "rust",
-      "provider": "fireworks",
-      "poll": {
-        "sources": [
-          "Fixture RSS",
-          "Fixture Atom",
-          "Fixture Page",
-          "Fixture Large"
-        ],
-        "wall_s": 0.102,
-        "cpu_s": 0.1,
-        "per_source": [
-          {
-            "source_id": "96f4cda18024",
-            "status": "ok",
-            "new_items": 25,
-            "error": null
-          },
-          {
-            "source_id": "805578e64f20",
-            "status": "ok",
-            "new_items": 25,
-            "error": null
-          },
-          {
-            "source_id": "482e1c511a49",
-            "status": "ok",
-            "new_items": 25,
-            "error": null
-          },
-          {
-            "source_id": "8ce192a4b9c7",
-            "status": "ok",
-            "new_items": 25,
-            "error": null
-          }
-        ],
-        "new_items_total": 100,
-        "items_stored": 100,
-        "dedupe_round2_wall_s": 0.0728,
-        "dedupe_round2_new_items": 0
-      },
-      "digest": {
-        "wall_s": 3.726,
-        "cpu_s": 0.11,
-        "item_count": 100,
-        "generated_by": "model",
-        "fallback_reason": null,
-        "headline": "Fixture Feed Roundup: Research Updates, Agent Tooling, and Fresh Monitor Hits",
-        "html_bytes": 25708
-      },
-      "cold_start_ms": 26.7,
-      "rss_idle_mb": 22.1,
-      "rss_peak_mb": 86.4,
-      "rss_after_poll_mb": 86.4
-    },
-    {
       "impl": "python",
       "provider": "fireworks",
       "poll": {
@@ -1539,6 +1986,177 @@
       "rss_idle_mb": 158.5,
       "rss_peak_mb": 205.0,
       "rss_after_poll_mb": 205.0
+    },
+    {
+      "impl": "python-mt",
+      "provider": "mock",
+      "poll": {
+        "sources": [
+          "Fixture RSS",
+          "Fixture Atom",
+          "Fixture Page",
+          "Fixture Large"
+        ],
+        "wall_s": 0.2631,
+        "cpu_s": 0.25,
+        "per_source": [
+          {
+            "source_id": "fec95f36-71d9-426e-97bf-8bc75093332b",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "0963d07e-8eb7-4f24-ae18-b4578d276342",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "27007f84-486e-425c-8dfb-28ef98dba765",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "b13ee5eb-27ca-41f7-b14b-4fdd7b821aaf",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          }
+        ],
+        "new_items_total": 100,
+        "items_stored": 100,
+        "dedupe_round2_wall_s": 0.2467,
+        "dedupe_round2_new_items": 0
+      },
+      "digest": {
+        "wall_s": 0.0028,
+        "cpu_s": 0.0,
+        "item_count": 100,
+        "generated_by": "fallback",
+        "fallback_reason": "model reply was not a valid JSON digest plan",
+        "headline": "Daily Brief \u2014 2026-12-28",
+        "html_bytes": 4324
+      },
+      "cold_start_ms": 2327.9,
+      "rss_idle_mb": 161.2,
+      "rss_peak_mb": 212.0,
+      "rss_after_poll_mb": 212.0
+    },
+    {
+      "impl": "rust",
+      "provider": "fireworks",
+      "poll": {
+        "sources": [
+          "Fixture RSS",
+          "Fixture Atom",
+          "Fixture Page",
+          "Fixture Large"
+        ],
+        "wall_s": 0.1009,
+        "cpu_s": 0.1,
+        "per_source": [
+          {
+            "source_id": "ebf47898cd3d",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "83849d955984",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "ab675ae4d994",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "193e1abf08b5",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          }
+        ],
+        "new_items_total": 100,
+        "items_stored": 100,
+        "dedupe_round2_wall_s": 0.082,
+        "dedupe_round2_new_items": 0
+      },
+      "digest": {
+        "wall_s": 3.4978,
+        "cpu_s": 0.1,
+        "item_count": 100,
+        "generated_by": "model",
+        "fallback_reason": null,
+        "headline": "Keeper Daily: Releases, Research, and Feed Updates",
+        "html_bytes": 25333
+      },
+      "cold_start_ms": 23.5,
+      "rss_idle_mb": 22.0,
+      "rss_peak_mb": 81.2,
+      "rss_after_poll_mb": 81.2
+    },
+    {
+      "impl": "python-mt",
+      "provider": "fireworks",
+      "poll": {
+        "sources": [
+          "Fixture RSS",
+          "Fixture Atom",
+          "Fixture Page",
+          "Fixture Large"
+        ],
+        "wall_s": 0.2693,
+        "cpu_s": 0.26,
+        "per_source": [
+          {
+            "source_id": "a634ac1d-44b9-43e5-8f2f-d41d4e54d633",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "5681d227-f903-489b-9504-bb85a4cf15e3",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "ce60827c-1f1c-4e78-a9f6-d4dfb7861eac",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "70bb0d5e-c90d-435d-a855-ffe7d3df2cbd",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          }
+        ],
+        "new_items_total": 100,
+        "items_stored": 100,
+        "dedupe_round2_wall_s": 0.2556,
+        "dedupe_round2_new_items": 0
+      },
+      "digest": {
+        "wall_s": 3.3583,
+        "cpu_s": 0.18,
+        "item_count": 100,
+        "generated_by": "model",
+        "fallback_reason": null,
+        "headline": "Fixture Feed Roundup: Release Notes, Research, and Atom Updates",
+        "html_bytes": 3222
+      },
+      "cold_start_ms": 3078.2,
+      "rss_idle_mb": 197.1,
+      "rss_peak_mb": 251.5,
+      "rss_after_poll_mb": 251.5
     }
   ],
   "resources": {
@@ -1554,52 +2172,75 @@
         "lines": 16443
       },
       "cold_start_ms": [
-        24.8,
-        19.5,
-        19.0
+        33.4,
+        30.3,
+        26.8
       ],
       "runtime": "keeper 0.1.0",
       "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)"
+    },
+    "python_mt": {
+      "cold_start_ms": [
+        2289.1,
+        2483.6,
+        2346.7
+      ],
+      "venv_mb": 180.3,
+      "runtime": "Python 3.15.2 (free-threaded)",
+      "executor": "threads"
     },
     "python": {
       "venv_mb": 165.0,
       "deps": 75,
       "loc": {
-        "files": 8,
-        "lines": 1469
+        "files": 9,
+        "lines": 1725
       },
       "cold_start_ms": [
-        510.6,
-        536.4,
-        529.5
+        496.6,
+        553.5,
+        578.4
       ],
       "runtime": "Python 3.15.2",
       "deepagents": "0.7.58"
     }
   },
-  "generated_at": "2026-12-28T22:47:59+0000",
+  "generated_at": "2026-12-28T23:17:06+0000",
   "python": "Python 3.15.2",
-  "sequential_real_repeats": [
-    {
-      "run": 1,
-      "rust_p50_ms": 921.48,
-      "rust_p95_ms": 1042.59,
-      "python_p50_ms": 556.87,
-      "python_p95_ms": 700.65
-    },
-    {
-      "run": 2,
-      "rust_p50_ms": 589.81,
-      "rust_p95_ms": 691.69,
-      "python_p50_ms": 521.45,
-      "python_p95_ms": 638.57
-    },
-    {
-      "run": 3,
-      "rust_p50_ms": 598.7,
-      "rust_p95_ms": 722.74,
-      "python_p50_ms": 746.55,
-      "python_p95_ms": 828.52
-    }
-  ]
+  "sequential_real_repeats": {
+    "rust": [
+      {
+        "run": 1,
+        "p50_ms": 628.99,
+        "p95_ms": 748.92
+      },
+      {
+        "run": 2,
+        "p50_ms": 680.02,
+        "p95_ms": 925.56
+      },
+      {
+        "run": 3,
+        "p50_ms": 614.91,
+        "p95_ms": 758.85
+      }
+    ],
+    "python-mt": [
+      {
+        "run": 1,
+        "p50_ms": 614.21,
+        "p95_ms": 681.92
+      },
+      {
+        "run": 2,
+        "p50_ms": 620.21,
+        "p95_ms": 991.31
+      },
+      {
+        "run": 3,
+        "p50_ms": 694.05,
+        "p95_ms": 862.38
+      }
+    ]
+  }
 }

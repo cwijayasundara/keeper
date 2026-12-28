@@ -1,0 +1,125 @@
+{
+  "generated_at": "2026-12-28T23:22:18+0000",
+  "note": "Identical messages, no tools, same model; Rust=rig OpenAI-compatible client, Python=ChatFireworks (streaming, no explicit temperature). Interleaved rounds to cancel provider drift.",
+  "model": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+  "system": "You are a helpful assistant. Reply with the exact text requested and nothing else.",
+  "user": "Reply with exactly: ok 7. Do not call any tools.",
+  "summary": {
+    "rust-rig": {
+      "rounds": 3,
+      "calls_per_round": 10,
+      "p50_ms_median": 935.5,
+      "p50_ms_range": [
+        833.8,
+        948.2
+      ],
+      "p95_ms_median": 3493.0,
+      "input_tokens": 60,
+      "output_tokens_mean": 117,
+      "output_tokens_range": [
+        83,
+        140
+      ]
+    },
+    "python-chatfireworks": {
+      "rounds": 3,
+      "calls_per_round": 10,
+      "p50_ms_median": 698.3,
+      "p50_ms_range": [
+        626.5,
+        911.0
+      ],
+      "p95_ms_median": 1526.9,
+      "input_tokens": 60,
+      "output_tokens_mean": 60.3,
+      "output_tokens_range": [
+        29,
+        90
+      ]
+    }
+  },
+  "rounds": {
+    "rust-rig": [
+      {
+        "impl": "rust-rig",
+        "n": 10,
+        "calls": 10,
+        "p50_ms": 935.5,
+        "p95_ms": 3142.3,
+        "mean_ms": 1230.1,
+        "min_ms": 647.4,
+        "max_ms": 3142.3,
+        "input_tokens": 60,
+        "output_tokens": 128,
+        "round": 1
+      },
+      {
+        "impl": "rust-rig",
+        "n": 10,
+        "calls": 10,
+        "p50_ms": 948.2,
+        "p95_ms": 3493.0,
+        "mean_ms": 1212.8,
+        "min_ms": 790.8,
+        "max_ms": 3493.0,
+        "input_tokens": 60,
+        "output_tokens": 83,
+        "round": 2
+      },
+      {
+        "impl": "rust-rig",
+        "n": 10,
+        "calls": 10,
+        "p50_ms": 833.8,
+        "p95_ms": 3657.7,
+        "mean_ms": 1322.8,
+        "min_ms": 571.8,
+        "max_ms": 3657.7,
+        "input_tokens": 60,
+        "output_tokens": 140,
+        "round": 3
+      }
+    ],
+    "python-chatfireworks": [
+      {
+        "impl": "python-chatfireworks",
+        "n": 10,
+        "calls": 10,
+        "p50_ms": 626.5,
+        "p95_ms": 960.9,
+        "mean_ms": 674.8,
+        "min_ms": 449.4,
+        "max_ms": 960.9,
+        "input_tokens": 60,
+        "output_tokens": 29,
+        "round": 1
+      },
+      {
+        "impl": "python-chatfireworks",
+        "n": 10,
+        "calls": 10,
+        "p50_ms": 698.3,
+        "p95_ms": 1526.9,
+        "mean_ms": 884.2,
+        "min_ms": 573.4,
+        "max_ms": 1526.9,
+        "input_tokens": 60,
+        "output_tokens": 62,
+        "round": 2
+      },
+      {
+        "impl": "python-chatfireworks",
+        "n": 10,
+        "calls": 10,
+        "p50_ms": 911.0,
+        "p95_ms": 1949.9,
+        "mean_ms": 1037.1,
+        "min_ms": 586.2,
+        "max_ms": 1949.9,
+        "input_tokens": 60,
+        "output_tokens": 90,
+        "round": 3
+      }
+    ]
+  }
+}
