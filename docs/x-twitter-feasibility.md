@@ -4,7 +4,9 @@
 > (`crates/keeper-news/src/x.rs`), and the **free-first stack is implemented**:
 > `bluesky` source kind (Bluesky public API, including X→Bluesky mirrors), `hn` source kind
 > (HN Algolia API), extra RSS defaults, a shared **Following** page/feed, and `follow.toml`
-> config sync. Default seeds are free; seeded X defaults are paused without `X_BEARER_TOKEN`.
+> config sync. Automatic preference at startup: a **validated** `X_BEARER_TOKEN` enables the
+> five default X accounts and removes the seeded Bluesky mirrors; without a working token the
+> free mirrors stay/restore active (invalid/no-credit tokens fall back to free).
 > See README "Following people: free sources (Bluesky, Hacker News, RSS) + optional X".
 
 **Short answer: yes, via the official X API v2 using an app-only Bearer token and pay-per-use

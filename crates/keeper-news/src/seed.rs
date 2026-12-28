@@ -36,7 +36,7 @@ const DEFAULT_NEWS_SOURCES: [(&str, &str, &str); 5] = [
 
 /// Default free social sources seeded on a fresh data dir: Bluesky accounts / X→Bluesky
 /// mirrors for the labs and people we follow (free public API, no token), plus HN searches.
-const DEFAULT_BLUESKY_SOURCES: [(&str, &str); 5] = [
+pub(crate) const DEFAULT_BLUESKY_SOURCES: [(&str, &str); 5] = [
     ("OpenAI (Bluesky mirror)", "openai.xmirror.bot"),
     ("Anthropic (Bluesky mirror)", "anthropicai.xmirror.bot"),
     ("Addy Osmani (Bluesky bot)", "addyosmanibot.bsky.social"),
@@ -131,6 +131,100 @@ async fn seed_free_defaults(db: &Db, now: i64) -> anyhow::Result<()> {
         .await?;
     }
     Ok(())
+}
+
+/// Default paid-X accounts enabled automatically when a working `X_BEARER_TOKEN` is configured.
+const DEFAULT_X_ACCOUNTS: [(&str, &str); 5] = [
+    ("@hwchase17", "hwchase17"),
+    ("@LangChain", "langchain"),
+    ("@AnthropicAI", "anthropicai"),
+    ("@addyosmani", "addyosmani"),
+    ("@OpenAI", "openai"),
+];
+
+/// Ensure the five default X accounts exist and are enabled (used when X is validated).
+pub(crate) async fn ensure_x_defaults(db: &Db, now: i64) -> anyhow::Result<usize> {
+    let mut changed = 0;
+    for (name, handle) in DEFAULT_X_ACCOUNTS {
+        let url = crate::x::profile_url(handle);
+        match sources::get_by_url(db, &url).await? {
+            Some(cur) => {
+                if cur.enabled != 1 {
+                    sources::set_enabled(db, &cur.id, true, now).await?;
+                    changed += 1;
+                }
+            }
+            None => {
+                sources::create(
+                    db,
+                    sources::NewSource {
+                        name: name.to_string(),
+                        url,
+                        kind: Some("x".into()),
+                        category: Some("X".into()),
+                        enabled: Some(true),
+                        seeded: true,
+                        ..Default::default()
+                    },
+                    now,
+                )
+                .await?;
+                changed += 1;
+            }
+        }
+    }
+    Ok(changed)
+}
+
+/// Delete the seeded default Bluesky mirror/free accounts (and their stored items) once X is
+/// active. User/config-added Bluesky sources (`seeded = 0`) are never touched.
+pub(crate) async fn cleanup_bluesky_defaults(db: &Db) -> anyhow::Result<usize> {
+    let mut removed = 0;
+    for (_, handle) in DEFAULT_BLUESKY_SOURCES {
+        let url = crate::bluesky::profile_url(handle);
+        if let Some(cur) = sources::get_by_url(db, &url).await?
+            && cur.seeded == 1
+        {
+            sources::delete(db, &cur.id).await?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+/// Re-create/enable the seeded Bluesky free defaults (used when X is unavailable).
+pub(crate) async fn restore_bluesky_defaults(db: &Db, now: i64) -> anyhow::Result<usize> {
+    let mut changed = 0;
+    for (name, handle) in DEFAULT_BLUESKY_SOURCES {
+        let url = crate::bluesky::profile_url(handle);
+        match sources::get_by_url(db, &url).await? {
+            Some(cur) if cur.seeded == 1 => {
+                if cur.enabled != 1 {
+                    sources::set_enabled(db, &cur.id, true, now).await?;
+                    changed += 1;
+                }
+            }
+            Some(_) => {} // user/config-managed source with the same URL: leave it alone
+            None => {
+                sources::create(
+                    db,
+                    sources::NewSource {
+                        name: name.to_string(),
+                        url,
+                        kind: Some("bluesky".into()),
+                        category: Some("AI".into()),
+                        enabled: Some(true),
+                        seeded: true,
+                        ..Default::default()
+                    },
+                    now,
+                )
+                .await?;
+                changed += 1;
+            }
+        }
+    }
+    Ok(changed)
 }
 
 async fn seed_sources(

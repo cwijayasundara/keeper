@@ -819,7 +819,8 @@ name = "Extra Person"
     assert_eq!(e_after.last_error, None);
     assert_eq!(e_after.last_status, "never");
 
-    // with a token configured, a seeded X source stays enabled
+    // with a valid token configured, a seeded X source stays enabled
+    let xbase = spawn_x_auth().await;
     let x2 = sources::create(
         &db,
         NewSource {
@@ -837,9 +838,261 @@ name = "Extra Person"
     let app2 = NewsApp::new(NewsConfig {
         seed_default_sources: false,
         follow_file: None,
-        x_bearer_token: Some("token".into()),
+        x_bearer_token: Some("good".into()),
+        x_api_base: xbase,
         ..Default::default()
     });
     app2.seed(&db, &clock, dir.path()).await.unwrap();
     assert_eq!(sources::get(&db, &x2.id).await.unwrap().unwrap().enabled, 1);
+}
+
+async fn spawn_x_auth() -> String {
+    async fn user(
+        axum::extract::Path(handle): axum::extract::Path<String>,
+        headers: HeaderMap,
+    ) -> (StatusCode, axum::Json<Value>) {
+        let auth = headers
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        match auth {
+            "Bearer good" => (
+                StatusCode::OK,
+                axum::Json(json!({"data": {"id": "999", "username": handle, "name": handle}})),
+            ),
+            "Bearer nocredit" => (
+                StatusCode::FORBIDDEN,
+                axum::Json(json!({"detail": "no credits remaining"})),
+            ),
+            _ => (
+                StatusCode::UNAUTHORIZED,
+                axum::Json(json!({"title": "Unauthorized"})),
+            ),
+        }
+    }
+    let app = Router::new().route("/2/users/by/username/{handle}", get(user));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn working_x_token_enables_x_defaults_and_removes_bluesky_mirrors_automatically() {
+    let xbase = spawn_x_auth().await;
+    let dir = tempfile::tempdir().unwrap();
+    let db = connect(&dir.path().join("t.db")).await.unwrap();
+    migrate(&db).await.unwrap();
+    let clock = Clock::manual(t0());
+    let now = t0().timestamp_millis();
+    assert!(
+        keeper::seed::seed_news(&db, &clock, dir.path(), true)
+            .await
+            .unwrap()
+    );
+
+    // contents on a default mirror + a user-added custom Bluesky source
+    let mirror = sources::get_by_url(&db, "https://bsky.app/profile/openai.xmirror.bot")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(mirror.seeded, 1);
+    news_items::insert_ignore(
+        &db,
+        &[NewNewsItem {
+            source_id: mirror.id.clone(),
+            url: "https://bsky.app/profile/openai.xmirror.bot/post/1".into(),
+            title: "Mirror post".into(),
+            summary: None,
+            author: None,
+            published_at: None,
+        }],
+        now,
+    )
+    .await
+    .unwrap();
+    let custom = sources::create(
+        &db,
+        NewSource {
+            name: "Custom Person".into(),
+            url: "https://bsky.app/profile/custom.bsky.social".into(),
+            kind: Some("bluesky".into()),
+            seeded: false,
+            ..Default::default()
+        },
+        now,
+    )
+    .await
+    .unwrap();
+    news_items::insert_ignore(
+        &db,
+        &[NewNewsItem {
+            source_id: custom.id.clone(),
+            url: "https://bsky.app/profile/custom.bsky.social/post/9".into(),
+            title: "Custom post".into(),
+            summary: None,
+            author: None,
+            published_at: None,
+        }],
+        now,
+    )
+    .await
+    .unwrap();
+
+    // validated X token: X defaults enabled, seeded Bluesky mirrors removed (with their items)
+    let app = NewsApp::new(NewsConfig {
+        seed_default_sources: true,
+        x_bearer_token: Some("good".into()),
+        x_api_base: xbase.clone(),
+        ..Default::default()
+    });
+    app.seed(&db, &clock, dir.path()).await.unwrap();
+    assert_eq!(
+        keeper::store::meta::get(&db, "news:x:uid:openai")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("999"),
+        "token validation caches the user lookup"
+    );
+    for (handle, url) in [
+        ("@hwchase17", "https://x.com/hwchase17"),
+        ("@LangChain", "https://x.com/langchain"),
+        ("@AnthropicAI", "https://x.com/anthropicai"),
+        ("@addyosmani", "https://x.com/addyosmani"),
+        ("@OpenAI", "https://x.com/openai"),
+    ] {
+        let s = sources::get_by_url(&db, url).await.unwrap().unwrap();
+        assert_eq!(s.kind, "x");
+        assert_eq!(s.name, handle);
+        assert_eq!(s.enabled, 1);
+        assert_eq!(s.seeded, 1);
+    }
+    for (_, handle) in [
+        "openai.xmirror.bot",
+        "anthropicai.xmirror.bot",
+        "addyosmanibot.bsky.social",
+        "langchain.bsky.social",
+        "addyosmani.bsky.social",
+    ]
+    .iter()
+    .map(|h| ("", *h))
+    {
+        let url = bsky_url(handle);
+        assert!(
+            sources::get_by_url(&db, &url).await.unwrap().is_none(),
+            "seeded mirror {url} should be removed"
+        );
+    }
+    assert!(
+        news_items::list(
+            &db,
+            &ItemFilter {
+                limit: 50,
+                ..Default::default()
+            }
+        )
+        .await
+        .unwrap()
+        .iter()
+        .all(|i| i.title != "Mirror post")
+    );
+    // user-added Bluesky source and its item are preserved
+    assert!(sources::get(&db, &custom.id).await.unwrap().is_some());
+    assert!(
+        news_items::list(
+            &db,
+            &ItemFilter {
+                limit: 50,
+                ..Default::default()
+            }
+        )
+        .await
+        .unwrap()
+        .iter()
+        .any(|i| i.title == "Custom post")
+    );
+    let total_after_x = sources::list(&db).await.unwrap().len();
+    assert_eq!(total_after_x, 16); // 15 defaults + 1 custom - 5 mirrors + 5 X
+
+    // idempotent restart
+    app.seed(&db, &clock, dir.path()).await.unwrap();
+    assert_eq!(sources::list(&db).await.unwrap().len(), 16);
+
+    // token removed -> X defaults paused, free Bluesky defaults restored
+    let free = NewsApp::new(NewsConfig {
+        seed_default_sources: true,
+        x_bearer_token: None,
+        x_api_base: xbase.clone(),
+        ..Default::default()
+    });
+    free.seed(&db, &clock, dir.path()).await.unwrap();
+    assert_eq!(
+        sources::get_by_url(&db, "https://x.com/openai")
+            .await
+            .unwrap()
+            .unwrap()
+            .enabled,
+        0
+    );
+    let restored = sources::get_by_url(&db, "https://bsky.app/profile/openai.xmirror.bot")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored.enabled, 1);
+    assert_eq!(sources::list(&db).await.unwrap().len(), 21); // 16 + 5 restored mirrors
+    assert!(sources::get(&db, &custom.id).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn invalid_or_unfunded_x_token_keeps_free_mirrors_active() {
+    let xbase = spawn_x_auth().await;
+    for token in ["bad", "nocredit"] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = connect(&dir.path().join("t.db")).await.unwrap();
+        migrate(&db).await.unwrap();
+        let clock = Clock::manual(t0());
+        assert!(
+            keeper::seed::seed_news(&db, &clock, dir.path(), true)
+                .await
+                .unwrap()
+        );
+        let app = NewsApp::new(NewsConfig {
+            seed_default_sources: true,
+            x_bearer_token: Some(token.into()),
+            x_api_base: xbase.clone(),
+            ..Default::default()
+        });
+        app.seed(&db, &clock, dir.path()).await.unwrap();
+        let list = sources::list(&db).await.unwrap();
+        // free mirrors stay active; no X account is created/enabled on a failed validation
+        assert_eq!(
+            list.iter()
+                .filter(|s| s.kind == "bluesky" && s.enabled == 1)
+                .count(),
+            5,
+            "token={token}"
+        );
+        assert_eq!(
+            list.iter()
+                .filter(|s| s.kind == "x" && s.enabled == 1)
+                .count(),
+            0,
+            "token={token}"
+        );
+        assert!(
+            sources::get_by_url(&db, "https://bsky.app/profile/openai.xmirror.bot")
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            keeper::store::meta::get(&db, "news:x:uid:openai")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
 }

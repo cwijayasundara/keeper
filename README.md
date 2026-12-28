@@ -253,19 +253,24 @@ A fresh `news` data dir seeds (marked `seeded=1`, editable/deletable in **Source
 - OpenAI Engineering — https://openai.com/news/engineering/
 - Google DeepMind — https://blog.google/innovation-and-ai/models-and-research/google-deepmind/
 
-Default **free follows** are also seeded (no tokens needed):
+Default sources are **X-aware and switch automatically** on startup:
 
-- **Bluesky** (`kind = "bluesky"`): OpenAI (Bluesky mirror) `openai.xmirror.bot`, Anthropic
-  (Bluesky mirror) `anthropicai.xmirror.bot`, Addy Osmani (Bluesky bot)
+- **Always**: the 5 web sites above, **Hacker News** searches (`kind = "hn"`: `OpenAI`,
+  `Anthropic`, `AI agents`) and two RSS blogs (LangChain Blog
+  `https://blog.langchain.com/rss.xml`, Addy Osmani Blog `https://addyosmani.com/feed.xml`).
+- **When no working `X_BEARER_TOKEN` is configured** (missing, invalid, or no credits): five
+  free **Bluesky** accounts (`kind = "bluesky"`): OpenAI (Bluesky mirror) `openai.xmirror.bot`,
+  Anthropic (Bluesky mirror) `anthropicai.xmirror.bot`, Addy Osmani (Bluesky bot)
   `addyosmanibot.bsky.social`, LangChain (Bluesky) `langchain.bsky.social`, Addy Osmani
-  (Bluesky) `addyosmani.bsky.social`.
-- **Hacker News** (`kind = "hn"`): searches `OpenAI`, `Anthropic`, `AI agents`.
-- **RSS** (`kind = "rss"`): LangChain Blog `https://blog.langchain.com/rss.xml`,
-  Addy Osmani Blog `https://addyosmani.com/feed.xml`.
-
-Paid **X accounts** (`kind = "x"`) are no longer seeded by default. Seeded X sources from an
-earlier default are paused automatically when `X_BEARER_TOKEN` is not configured (they stay in
-Sources, editable, if you later add credits).
+  (Bluesky) `addyosmani.bsky.social`. Any seeded default X sources are paused (cleared of
+  errors). If X mode previously removed the mirrors, they are restored here.
+- **When a working `X_BEARER_TOKEN` is configured** (validated at startup with one X API user
+  lookup, ~$0.010/day deduped; ~0 cost with no token): the five default **X** accounts
+  (`kind = "x"`: @hwchase17, @LangChain, @AnthropicAI, @addyosmani, @OpenAI) are created/enabled
+  and the five seeded Bluesky mirror defaults (plus their stored items) are removed. Your own
+  Bluesky additions (`seeded = 0`, e.g. via follow.toml or UI) are never removed. If the token
+  is invalid or out of credits, validation fails and the free mirrors stay active (a warning is
+  logged).
 
 Existing data directories from the legacy `assistant` profile are upgraded on the
 first start with the news profile: the default sources are imported once and the
@@ -294,11 +299,12 @@ Keeper keeps people/lab updates in a separate **Following** feed, distinct from 
 The **free stack** needs no API keys or credits:
 
 - **Bluesky** (`kind = "bluesky"`) — free, keyless public API
-  (`https://public.api.bsky.app`). Covers official accounts and X→Bluesky mirror bots:
-  `openai.xmirror.bot`, `anthropicai.xmirror.bot`, `addyosmanibot.bsky.social`,
-  `langchain.bsky.social`, `addyosmani.bsky.social`. Mirror bots are third-party/unofficial —
-  they work today but could lag or stop; use two mirrors for the labs plus official blogs for
-  redundancy.
+  (`https://public.api.bsky.app`). Auto-managed free fallback: when X is unavailable Keeper
+  seeds/enables `openai.xmirror.bot`, `anthropicai.xmirror.bot`, `addyosmanibot.bsky.social`,
+  `langchain.bsky.social`, `addyosmani.bsky.social`; when a valid X token is active those
+  seeded defaults are removed. You can still add extra Bluesky people explicitly in
+  `follow.toml` (`[[bluesky]]`) or Sources — those are never auto-removed. Mirror bots are
+  third-party/unofficial (can lag or stop), which is why a working X token replaces them.
 - **Hacker News** (`kind = "hn"`) — free keyless Algolia API (`https://hn.algolia.com`) with an
   incremental `created_at_i` cursor per query. Default queries: `OpenAI`, `Anthropic`,
   `AI agents`. HN stories are links/news, so they appear in the web **Items**/Latest stories and
@@ -312,8 +318,10 @@ The **free stack** needs no API keys or credits:
 
 ### Adding more people from `follow.toml` (config)
 
-Drop people in **`follow.toml`** and restart Keeper — no UI clicking required. The repo root
-ships a `follow.toml`; Keeper resolves it as: `--follow-config <path>` /
+Drop people in **`follow.toml`** and restart Keeper — no UI clicking required (the default
+Bluesky mirrors and default X accounts are managed automatically as described above; list
+explicit `[[bluesky]]`/`[[x]]` entries here only for extra people). The repo root ships a
+`follow.toml`; Keeper resolves it as: `--follow-config <path>` /
 `KEEPER_FOLLOW_CONFIG` → `<data-dir>/follow.toml` → `./follow.toml` in the working directory
 (auto-detected only when default seeding is on). On every startup it **upserts** entries by
 normalized URL: creates missing sources and updates name/category/enabled/kind; it never deletes
@@ -358,24 +366,28 @@ You can also add people in the console: **Sources → New source** with type
 
 ### Optional paid X (Twitter) accounts
 
-Complete X coverage still needs the official X API v2 with pay-per-use credits; it fits the
-same Following feed. Setup:
+Complete X coverage uses the official X API v2 with pay-per-use credits and fits the same
+Following feed. Once a valid token is present, Keeper automatically enables the five default X
+accounts and removes the seeded Bluesky mirror defaults (see "Default sources" above); no
+`follow.toml` edit is needed for those five. Setup:
 
 1. X developer account + app (`console.x.com` / `developer.x.com`), add pay-per-use credits
    ($0.005 per post read, $0.010 per user lookup; same resource within a UTC day not billed
    again; new payers get $20 free credits after adding a card + first purchase). See
    `docs/x-twitter-feasibility.md`.
 2. Generate an app-only Bearer token and add it to `./.env`, then restart:
-   `echo 'X_BEARER_TOKEN=your_app_bearer_token' >> .env` (never commit it). Also accepted:
-   `KEEPER_X_BEARER_TOKEN`, `--x-bearer-token`.
-3. Add X accounts via Sources (type `x`, `@handle` / `x.com/handle` / profile URL) or `[[x]]`
-   in `follow.toml`.
+   `printf '\nX_BEARER_TOKEN=your_app_bearer_token\n' >> .env` (never commit it). Also
+   accepted: `KEEPER_X_BEARER_TOKEN`, `--x-bearer-token`.
+3. On restart Keeper validates the token (one user lookup), enables the five default X
+   accounts and removes the seeded Bluesky mirrors. Add extra X accounts via Sources (type `x`,
+   `@handle` / `x.com/handle` / profile URL) or `[[x]]` in `follow.toml`.
 
 Incremental `since_id` cursors mean only new posts are billed; 15–60 minute intervals are
-recommended (~$0.25/day for 10 accounts at ~50 new posts/day). Without a token, X sources show
-a clear error on Sources/Following; free sources continue normally. X polling excludes
-replies/retweets, expands `t.co` links, and maps posts to
-`https://x.com/<handle>/status/<id>`.
+recommended (~$0.25/day for 10 accounts at ~50 new posts/day, plus one deduped $0.010 user
+lookup at startup to validate the token). If the token is missing/invalid/out of credits,
+validation fails and the free Bluesky mirrors stay active; explicitly added X sources would
+record the error on Sources. X polling excludes replies/retweets, expands `t.co` links, and
+maps posts to `https://x.com/<handle>/status/<id>`.
 
 ## How polling works
 
@@ -594,10 +606,11 @@ scripts/ci.sh                                # fmt + clippy + tests + UI build +
   DNS pinning, redirect and content-type rules still apply.
 - The legacy `assistant` profile (notes/goals/approvals/dream/chat) keeps its
   backend modules and APIs but has no console pages in the news UI.
-- Free Following relies on third-party X→Bluesky mirror bots for OpenAI/Anthropic/Addy and
-  has no mirror for @hwchase17; mirror accounts can lag or disappear. Paid X optionally fills
-  the gap (requires X developer app + pay-per-use credits + Bearer token; replies/retweets and
-  media are not collected). Hacker News search covers lab news/links rather than personal posts.
+- Without a working X token, Following relies on third-party X→Bluesky mirror bots for
+  OpenAI/Anthropic/Addy and has no mirror for @hwchase17; mirror accounts can lag or disappear.
+  A valid `X_BEARER_TOKEN` + pay-per-use credits switches Keeper to real X automatically
+  (replies/retweets and media are not collected). Hacker News search covers lab news/links
+  rather than personal posts.
 
 ## Source articles
 

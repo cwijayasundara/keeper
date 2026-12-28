@@ -221,20 +221,25 @@ Run from a fresh data dir with the server + console started (§0).
    separate **Following** section.
 4. **Items**: website + HN + RSS items only (no Bluesky/X in list or source dropdown); header
    has **Open Following**.
-5. **Sources → New source**:
+5. **Automatic X switch**: with a valid `X_BEARER_TOKEN` (and credits) restart Keeper → on
+   startup it validates the token, enables the 5 default X accounts (`@hwchase17`, `@LangChain`,
+   `@AnthropicAI`, `@addyosmani`, `@OpenAI`), removes the seeded Bluesky mirrors (their items
+   disappear from Following), keeps custom `seeded=0` Bluesky sources, and logs “X API token
+   validated”. With an invalid/no-credit token (or none) the X defaults stay paused and the 5
+   Bluesky mirrors stay/are restored. Restarting with the token removed restores the mirrors.
+6. **Sources → New source**:
    - type **`bluesky — Bluesky (free)`**, URL `@bsky.app` (name optional) → card kind `bluesky`,
      `https://bsky.app/profile/bsky.app`, polls via the public API.
    - type **`hn — Hacker News search (free)`**, URL/query `LangChain` → card `HN: LangChain`,
      `https://hn.algolia.com/?query=LangChain`; new matching stories appear in Items.
    - invalid handles/queries → 400.
-6. **`follow.toml`**: add an entry to `follow.toml` in the repo root (e.g. a `[[bluesky]]`
+7. **`follow.toml`**: add an entry to `follow.toml` in the repo root (e.g. a `[[bluesky]]`
    handle or `[[rss]]` feed), restart `keeper serve` → the source appears/updates in Sources
    (name/category/enabled/kind), existing poll settings preserved; removing an entry from the
    file does not delete the source. Invalid entries log a warning and are skipped.
-7. Optional paid **X** (with `X_BEARER_TOKEN` and credits): add type `x` with `@OpenAI` or
-   `[[x]]` in `follow.toml` → posts join the same Following feed with black X avatars; without a
-   token, previously seeded default X sources stay paused and new X sources show the
-   `X_BEARER_TOKEN` error while free sources continue.
+8. Optional extra **X** accounts: add type `x` with `@someone` or `[[x]]` in `follow.toml` →
+   posts join the same Following feed with black X avatars; explicit X sources without a working
+   token show the `X_BEARER_TOKEN`/credit error while free sources continue.
 
 ---
 

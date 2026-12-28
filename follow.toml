@@ -10,37 +10,16 @@
 # see the format and keep names in one place. Add more people under [[bluesky]], [[hn]] or
 # [[rss]], then restart Keeper.
 
-# ---- Bluesky (free public API, no token) ------------------------------------------------
-# Official accounts or X->Bluesky mirror bots (e.g. *.xmirror.bot, *.extwitter.link).
-[[bluesky]]
-handle = "openai.xmirror.bot"
-name = "OpenAI (Bluesky mirror)"
-category = "AI"
-
-[[bluesky]]
-handle = "anthropicai.xmirror.bot"
-name = "Anthropic (Bluesky mirror)"
-category = "AI"
-
-[[bluesky]]
-handle = "addyosmanibot.bsky.social"
-name = "Addy Osmani (Bluesky bot)"
-category = "AI"
-
-[[bluesky]]
-handle = "langchain.bsky.social"
-name = "LangChain (Bluesky)"
-category = "AI"
-
-[[bluesky]]
-handle = "addyosmani.bsky.social"
-name = "Addy Osmani (Bluesky)"
-category = "AI"
-
-# Add more people like this (handle or https://bsky.app/profile/<handle>):
+# ---- Bluesky (free fallback, auto-managed) ------------------------------------------------
+# Bluesky accounts are managed automatically: when no working X_BEARER_TOKEN is configured,
+# Keeper seeds/enables the five default Bluesky accounts (OpenAI/Anthropic/Addy/LangChain
+# official + X->Bluesky mirrors). When a valid X token is present, those default mirrors are
+# removed and the five default X accounts are enabled instead.
+#
+# You can still pin extra Bluesky people explicitly here (these are never auto-removed):
 # [[bluesky]]
-# handle = "simonwillison.net"
-# name = "Simon Willison"
+# handle = "someone.bsky.social"
+# name = "Someone"
 # category = "AI"
 
 # ---- Hacker News searches (free Algolia API, no token) ----------------------------------
@@ -81,7 +60,11 @@ category = "AI"
 # url = "https://example.com/feed.xml"
 # category = "AI"
 
-# ---- Optional paid X accounts (needs X_BEARER_TOKEN + credits) --------------------------
+# ---- X accounts (auto-managed defaults + optional extras) --------------------------------
+# When a valid X_BEARER_TOKEN with credits is configured, Keeper automatically enables the
+# five default X accounts (@hwchase17, @LangChain, @AnthropicAI, @addyosmani, @OpenAI) and
+# removes the Bluesky mirror defaults. Add extra X accounts explicitly like this:
 # [[x]]
-# handle = "@OpenAI"
-# name = "@OpenAI"
+# handle = "@someone"
+# name = "@someone"
+# category = "X"

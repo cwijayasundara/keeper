@@ -85,6 +85,90 @@ impl NewsApp {
     }
 }
 
+impl NewsApp {
+    /// Validate the configured X Bearer token with a single user lookup (`@openai`, cached in
+    /// `meta` and not re-billed within a UTC day). Missing/invalid/credit-less tokens → false.
+    async fn validate_x_token(&self, db: &Db) -> bool {
+        let Some(token) = self
+            .config
+            .x_bearer_token
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        else {
+            return false;
+        };
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(12),
+            crate::x::resolve_user_id(token, &self.config.x_api_base, "openai"),
+        )
+        .await
+        {
+            Ok(Ok(uid)) => {
+                if let Err(e) = keeper_core::store::meta::set(db, "news:x:uid:openai", &uid).await {
+                    tracing::warn!(error = %e, "could not cache X user id");
+                }
+                tracing::info!(
+                    "X API token validated — using X accounts instead of Bluesky mirrors"
+                );
+                true
+            }
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "X token validation failed — keeping free mirrors active");
+                false
+            }
+            Err(_) => {
+                tracing::warn!("X token validation timed out — keeping free mirrors active");
+                false
+            }
+        }
+    }
+
+    async fn reconcile_following(&self, db: &Db, now: i64, x_ready: bool) -> anyhow::Result<()> {
+        if x_ready {
+            let enabled = crate::seed::ensure_x_defaults(db, now).await?;
+            let removed = crate::seed::cleanup_bluesky_defaults(db).await?;
+            if enabled > 0 || removed > 0 {
+                tracing::info!(
+                    x_accounts_changed = enabled,
+                    bluesky_mirrors_removed = removed,
+                    "X active: default X accounts enabled and seeded Bluesky mirrors removed"
+                );
+            }
+            return Ok(());
+        }
+        // Free mode: pause seeded default X sources (clearing stale errors) and keep the mirrors.
+        let mut paused = 0;
+        let list = crate::store::sources::list(db).await?;
+        for s in &list {
+            if s.kind == "x"
+                && s.seeded == 1
+                && (s.enabled == 1 || s.last_error.is_some() || s.last_status == "error")
+            {
+                crate::store::sources::set_enabled(db, &s.id, false, now).await?;
+                paused += 1;
+            }
+        }
+        if paused > 0 {
+            tracing::info!(
+                paused,
+                "paused seeded default X sources (no working X token configured)"
+            );
+        }
+        if self.config.seed_default_sources {
+            // If X mode previously removed the seeded Bluesky mirrors, restore them now.
+            let has_seeded_bluesky = list.iter().any(|s| s.kind == "bluesky" && s.seeded == 1);
+            if !has_seeded_bluesky {
+                let restored = crate::seed::restore_bluesky_defaults(db, now).await?;
+                if restored > 0 {
+                    tracing::info!(restored, "restored free Bluesky mirror defaults");
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Default for NewsApp {
     fn default() -> Self {
         NewsApp::new(NewsConfig::default())
@@ -157,28 +241,14 @@ impl App for NewsApp {
 
     async fn seed(&self, db: &Db, clock: &Clock, data_dir: &Path) -> anyhow::Result<()> {
         seed_news(db, clock, data_dir, self.config.seed_default_sources).await?;
-        // Pause previously-seeded default X accounts when no X token is configured (paid X is
-        // optional); user-added or config-managed X accounts are never touched.
-        if self
-            .config
-            .x_bearer_token
-            .as_deref()
-            .map(|t| t.trim().is_empty())
-            .unwrap_or(true)
-        {
-            for s in crate::store::sources::list(db).await? {
-                if s.kind == "x" && s.seeded == 1 {
-                    // Clear stale errors too (set_enabled(false) resets last_error).
-                    if s.enabled == 1 || s.last_error.is_some() || s.last_status == "error" {
-                        crate::store::sources::set_enabled(db, &s.id, false, clock.now_ms())
-                            .await?;
-                        tracing::info!(source = %s.name, "paused seeded default X source (no X_BEARER_TOKEN configured)");
-                    }
-                }
-            }
-        }
+        let now = clock.now_ms();
+        // Automatic source preference: when a working X token is configured (validated against
+        // the X API), enable the default X accounts and remove the seeded Bluesky mirror
+        // defaults; otherwise pause seeded X accounts and keep/restore the free mirrors.
+        let x_ready = self.validate_x_token(db).await;
+        self.reconcile_following(db, now, x_ready).await?;
         if let Some(path) = &self.config.follow_file {
-            crate::follow::sync_follow_config(db, path, clock.now_ms()).await?;
+            crate::follow::sync_follow_config(db, path, now).await?;
         }
         Ok(())
     }
