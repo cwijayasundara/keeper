@@ -5,5 +5,10 @@ export function formatSimTime(ms: number | null | undefined): string {
 }
 
 export function Time({ ms }: { ms: number | null | undefined }) {
-  return <span className="font-mono text-xs">{formatSimTime(ms)}</span>;
+  return <span className="font-mono text-xs text-mist-dim">{formatSimTime(ms)}</span>;
+}
+
+export function shortId(id: string | null | undefined): string {
+  if (!id) return "—";
+  return id === "main" ? "main" : id.slice(0, 8);
 }

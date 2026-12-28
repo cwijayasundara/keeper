@@ -2,8 +2,19 @@
 
 import { useState } from "react";
 import { Badge, toneForStatus } from "@/components/Badge";
-import { PageHeader } from "@/components/PageHeader";
 import { Time } from "@/components/Time";
+import {
+  EmptyState,
+  InlineError,
+  PageHeader,
+  Panel,
+  btnPrimary,
+  btnSmall,
+  inputCls,
+  monoInputCls,
+  selectCls,
+  textareaCls,
+} from "@/components/ui";
 import { cancelTimer, createTimer, getTimers } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 
@@ -50,76 +61,106 @@ export default function TimersPage() {
     <div>
       <PageHeader
         title="Timers"
-        subtitle="Follow-ups the agent set for itself and recurring schedules. All times are simulated-clock UTC."
+        subtitle="Follow-ups Keeper scheduled for itself and recurring schedules (heartbeat, dreams, briefs)."
+        meta={<Badge tone="amber">{list.filter((t) => t.status === "active").length} active</Badge>}
       />
-      <div className="mb-4 rounded-lg border border-zinc-200 bg-white p-3">
-        <div className="mb-2 text-sm font-medium">New timer</div>
-        <div className="grid gap-2 md:grid-cols-2">
+
+      <Panel title="New timer" className="mb-5" bodyClassName="p-4">
+        <div className="grid gap-3 md:grid-cols-4">
           <textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             rows={2}
-            placeholder="Prompt the agent wakes with…"
-            className="rounded border border-zinc-300 px-2 py-1.5 text-sm md:col-span-2"
+            placeholder="Prompt Keeper wakes with, e.g. “Check the pricing draft and report back only if it is at risk.”"
+            className={`${textareaCls} font-sans text-sm md:col-span-4`}
           />
-          <select value={mode} onChange={(e) => { setMode(e.target.value as "cron" | "in_minutes"); setValue(e.target.value === "cron" ? "*/30 * * * *" : "60"); }} className="rounded border border-zinc-300 px-2 py-1.5 text-sm">
-            <option value="cron">cron (recurring)</option>
-            <option value="in_minutes">in minutes (follow-up)</option>
-          </select>
-          <input value={value} onChange={(e) => setValue(e.target.value)} className="rounded border border-zinc-300 px-2 py-1.5 font-mono text-sm" />
-          <select value={action} onChange={(e) => setAction(e.target.value)} className="rounded border border-zinc-300 px-2 py-1.5 text-sm">
-            <option value="agent">agent</option>
-            <option value="dream">dream</option>
-          </select>
-          <input value={sessionId} onChange={(e) => setSessionId(e.target.value)} placeholder="session id" className="rounded border border-zinc-300 px-2 py-1.5 font-mono text-sm" />
+          <label className="block">
+            <span className="mb-1 block text-[11px] uppercase tracking-wider text-mist-faint">Cadence</span>
+            <select
+              value={mode}
+              onChange={(e) => {
+                const next = e.target.value as "cron" | "in_minutes";
+                setMode(next);
+                setValue(next === "cron" ? "*/30 * * * *" : "60");
+              }}
+              className={selectCls}
+            >
+              <option value="cron">cron · recurring</option>
+              <option value="in_minutes">in minutes · follow-up</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[11px] uppercase tracking-wider text-mist-faint">
+              {mode === "cron" ? "Cron (UTC)" : "Minutes from now"}
+            </span>
+            <input value={value} onChange={(e) => setValue(e.target.value)} className={monoInputCls} />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[11px] uppercase tracking-wider text-mist-faint">Action</span>
+            <select value={action} onChange={(e) => setAction(e.target.value)} className={selectCls}>
+              <option value="agent">agent run</option>
+              <option value="dream">dream (memory curation)</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[11px] uppercase tracking-wider text-mist-faint">Session</span>
+            <input value={sessionId} onChange={(e) => setSessionId(e.target.value)} className={monoInputCls} />
+          </label>
         </div>
-        <div className="mt-2 flex items-center gap-3">
-          <button onClick={create} disabled={busy || !prompt.trim()} className="rounded bg-zinc-900 px-3 py-1.5 text-sm text-white disabled:opacity-40">
-            Create
+        <div className="mt-3 flex items-center gap-3">
+          <button onClick={create} disabled={busy || !prompt.trim()} className={btnPrimary}>
+            Schedule timer
           </button>
-          {error ? <span className="text-xs text-red-600">{error}</span> : null}
+          {error ? <InlineError>{error}</InlineError> : null}
         </div>
-      </div>
+      </Panel>
 
-      <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500">
-            <tr>
-              <th className="px-3 py-2">Kind</th>
-              <th className="px-3 py-2">Action</th>
-              <th className="px-3 py-2">Prompt</th>
-              <th className="px-3 py-2">Next fire</th>
-              <th className="px-3 py-2">Cron</th>
-              <th className="px-3 py-2">Status</th>
-              <th className="px-3 py-2">Session</th>
-              <th className="px-3 py-2"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((t) => (
-              <tr key={t.id} className="border-b border-zinc-100 last:border-0">
-                <td className="px-3 py-2"><Badge tone={t.kind === "schedule" ? "blue" : "gray"}>{t.kind}{t.seeded ? " · seeded" : ""}</Badge></td>
-                <td className="px-3 py-2 text-xs">{t.action}</td>
-                <td className="max-w-xs px-3 py-2 text-xs">{t.prompt}</td>
-                <td className="px-3 py-2"><Time ms={t.fire_at} /></td>
-                <td className="px-3 py-2 font-mono text-xs">{t.cron ?? "—"}</td>
-                <td className="px-3 py-2"><Badge tone={toneForStatus(t.status)}>{t.status}</Badge></td>
-                <td className="px-3 py-2 font-mono text-xs">{t.session_id ?? "—"}</td>
-                <td className="px-3 py-2">
-                  {t.status === "active" ? (
-                    <button onClick={() => cancel(t.id)} className="rounded border border-zinc-300 px-2 py-0.5 text-xs hover:bg-zinc-50">
-                      Cancel
-                    </button>
-                  ) : null}
-                </td>
+      <Panel bodyClassName="p-0">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-line/70 text-[11px] uppercase tracking-[0.14em] text-mist-faint">
+              <tr>
+                <th className="px-4 py-2.5 font-medium">Timer</th>
+                <th className="px-3 py-2.5 font-medium">Prompt</th>
+                <th className="px-3 py-2.5 font-medium">Next fire</th>
+                <th className="px-3 py-2.5 font-medium">Status</th>
+                <th className="px-3 py-2.5"></th>
               </tr>
-            ))}
-            {list.length === 0 ? (
-              <tr><td colSpan={8} className="px-3 py-4 text-sm text-zinc-500">No timers.</td></tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {list.map((t) => (
+                <tr key={t.id} className="border-b border-line/40 align-top last:border-0 hover:bg-ink-850/50">
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone={t.kind === "schedule" ? "blue" : "gray"}>{t.kind}</Badge>
+                      <Badge tone={t.action === "dream" ? "violet" : "amber"}>{t.action}</Badge>
+                      {t.seeded ? <Badge tone="gray">seeded</Badge> : null}
+                    </div>
+                    <div className="mt-1.5 font-mono text-[11px] text-mist-faint">
+                      {t.cron ?? "one-shot"} · {t.session_id ?? "new thread"}
+                    </div>
+                  </td>
+                  <td className="max-w-md px-3 py-3 text-xs leading-relaxed text-mist-dim">{t.prompt}</td>
+                  <td className="px-3 py-3"><Time ms={t.fire_at} /></td>
+                  <td className="px-3 py-3"><Badge tone={toneForStatus(t.status)}>{t.status}</Badge></td>
+                  <td className="px-3 py-3 text-right">
+                    {t.status === "active" ? (
+                      <button onClick={() => cancel(t.id)} className={btnSmall}>
+                        Cancel
+                      </button>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {list.length === 0 ? (
+          <div className="p-4">
+            <EmptyState title="No timers." hint="Schedule one above, or seed the data dir to get heartbeat + dream schedules." />
+          </div>
+        ) : null}
+      </Panel>
     </div>
   );
 }

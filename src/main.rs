@@ -112,11 +112,60 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     tracing::info!("api listening on http://{addr} (sse at /api/stream)");
     tracing::info!("ui origin allowed: {}", config.ui_origin);
 
-    axum::serve(listener, api::router(runtime.state.clone()))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let mut serve_handle = {
+        let app = api::router(runtime.state.clone());
+        let mut rx = shutdown_rx.clone();
+        tokio::spawn(async move {
+            axum::serve(listener, app)
+                .with_graceful_shutdown(async move {
+                    let _ = rx.wait_for(|v| *v).await;
+                })
+                .await
         })
-        .await?;
+    };
+    tracing::info!("press Ctrl+C to stop");
+
+    tokio::select! {
+        _ = shutdown_signal() => {
+            tracing::info!("shutdown signal received; stopping");
+            let _ = shutdown_tx.send(true);
+            // Give in-flight requests a moment; long-lived SSE streams are dropped when we exit.
+            let _ = tokio::time::timeout(std::time::Duration::from_millis(600), &mut serve_handle).await;
+            if !serve_handle.is_finished() {
+                serve_handle.abort();
+            }
+        }
+        res = &mut serve_handle => {
+            match res {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::error!("server error: {e}"),
+                Err(e) => tracing::error!("server task failed: {e}"),
+            }
+        }
+    }
     runtime.shutdown().await;
     Ok(())
+}
+
+/// Resolves on Ctrl+C (SIGINT) or SIGTERM.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sig) => {
+                sig.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
+    }
 }

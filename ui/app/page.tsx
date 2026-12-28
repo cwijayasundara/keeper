@@ -3,15 +3,21 @@
 import { useEffect, useRef, useState } from "react";
 import { Badge, toneForStatus } from "@/components/Badge";
 import { Json } from "@/components/Json";
-import { PageHeader } from "@/components/PageHeader";
-import { Time } from "@/components/Time";
+import { Markdown } from "@/components/Markdown";
+import { Time, shortId } from "@/components/Time";
 import {
-  createSession,
-  decideApproval,
-  getSession,
-  getSessions,
-  postMessage,
-} from "@/lib/api";
+  EmptyState,
+  InlineError,
+  PageHeader,
+  Panel,
+  btnDanger,
+  btnPrimary,
+  btnSecondary,
+  btnSuccess,
+  inputCls,
+  textareaCls,
+} from "@/components/ui";
+import { createSession, decideApproval, getSession, getSessions, postMessage } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 
 const LIST_KINDS = [
@@ -30,6 +36,12 @@ const DETAIL_KINDS = [
   "approval_created",
   "approval_decided",
   "event_enqueued",
+];
+
+const SUGGESTIONS = [
+  "Please remind me about the pricing draft",
+  "What commitments are you tracking right now?",
+  "Anything at risk this week?",
 ];
 
 export default function ThreadsPage() {
@@ -102,80 +114,132 @@ export default function ThreadsPage() {
     <div>
       <PageHeader
         title="Threads"
-        subtitle="Talk to Keeper, watch its replies, and approve or deny deferred tool calls."
-      />
-      <div className="grid gap-4 md:grid-cols-[240px_1fr]">
-        <aside className="rounded-lg border border-zinc-200 bg-white p-3">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-              Sessions
-            </span>
-            <button
-              onClick={newThread}
-              className="rounded border border-zinc-300 px-2 py-0.5 text-xs hover:bg-zinc-50"
-            >
-              New thread
+        subtitle="Talk to Keeper, follow its reasoning, and approve or deny deferred tool calls."
+        meta={
+          <>
+            {activeRun ? (
+              <Badge tone="amber">
+                <span className="pulse-dot text-accent" /> run in progress
+              </Badge>
+            ) : null}
+            <button onClick={newThread} className={btnSecondary}>
+              + New thread
             </button>
-          </div>
+          </>
+        }
+      />
+
+      <div className="grid gap-5 lg:grid-cols-[270px_1fr]">
+        <Panel title="Sessions" bodyClassName="p-2">
           <ul className="space-y-1">
-            {(sessions.data ?? []).map((s) => (
-              <li key={s.id}>
-                <button
-                  onClick={() => setSelected(s.id)}
-                  className={`w-full rounded px-2 py-1.5 text-left text-sm ${
-                    selected === s.id ? "bg-zinc-900 text-white" : "hover:bg-zinc-100"
-                  }`}
-                >
-                  <div className="truncate font-medium">{s.title}</div>
-                  <div
-                    className={`truncate text-[11px] ${selected === s.id ? "text-zinc-300" : "text-zinc-500"}`}
+            {(sessions.data ?? []).map((s) => {
+              const active = selected === s.id;
+              return (
+                <li key={s.id}>
+                  <button
+                    onClick={() => setSelected(s.id)}
+                    className={`group relative w-full rounded-lg px-3 py-2 text-left transition ${
+                      active
+                        ? "bg-accent/10 ring-1 ring-accent/30"
+                        : "hover:bg-ink-800/70"
+                    }`}
                   >
-                    {s.id === "main" ? "main" : s.id.slice(0, 8)} · <Time ms={s.last_active_at} />
-                  </div>
-                </button>
-              </li>
-            ))}
+                    {active ? (
+                      <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-accent" />
+                    ) : null}
+                    <div className={`truncate text-sm font-medium ${active ? "text-accent" : "text-mist"}`}>
+                      {s.title}
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-mist-faint">
+                      <span className="font-mono">{shortId(s.id)}</span>
+                      <span>·</span>
+                      <Time ms={s.last_active_at} />
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
-          {sessions.error ? <p className="mt-2 text-xs text-red-600">{sessions.error}</p> : null}
-        </aside>
+          {sessions.error ? <div className="p-2"><InlineError>{sessions.error}</InlineError></div> : null}
+        </Panel>
 
-        <section className="flex min-h-[70vh] flex-col rounded-lg border border-zinc-200 bg-white">
-          <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-2 text-sm">
-            <span className="font-medium">{detail.data?.session.title ?? "Select a session"}</span>
-            {activeRun ? <Badge tone={toneForStatus(activeRun.status)}>Running…</Badge> : null}
-          </div>
-
-          <div className="flex-1 space-y-3 overflow-y-auto p-3" style={{ maxHeight: "58vh" }}>
+        <Panel
+          title={detail.data?.session.title ?? "Conversation"}
+          subtitle={detail.data ? `session ${detail.data.session.id}` : undefined}
+          action={
+            activeRun ? (
+              <Badge tone="amber">
+                <span className="pulse-dot text-accent" /> running
+              </Badge>
+            ) : (
+              <Badge tone="green">idle</Badge>
+            )
+          }
+          bodyClassName="flex flex-col"
+        >
+          <div className="max-h-[52vh] min-h-[320px] flex-1 space-y-4 overflow-y-auto p-4">
             {messages.length === 0 ? (
-              <p className="text-sm text-zinc-500">No messages yet. Say hello or ask Keeper to remind you of something.</p>
+              <EmptyState
+                title="No messages yet."
+                hint="Ask Keeper to note a commitment, or pick one of the starters below."
+              />
             ) : (
               messages.map((m, i) => {
                 if (m.role === "tool") {
                   return (
-                    <div key={i} className="text-xs text-zinc-500">
-                      <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono">
-                        tool {m.tool_name ?? ""}
-                      </span>{" "}
-                      <span className="break-words">{m.content}</span>
+                    <div key={i} className="flex items-start gap-2 pl-9 text-[11px] text-mist-faint">
+                      <span className="mt-px rounded border border-line/70 bg-ink-850/70 px-1.5 py-0.5 font-mono text-[10px] text-sky">
+                        {m.tool_name ?? "tool"}
+                      </span>
+                      <span className="break-all font-mono leading-relaxed line-clamp-3">
+                        {m.content}
+                      </span>
                     </div>
                   );
                 }
-                const user = m.role === "user";
+                if (m.role === "user") {
+                  if (/^\[(timer|note_changed|webhook|seed|[a-z_]+\/[a-z_]+)\]/i.test(m.content)) {
+                    return (
+                      <div key={i} className="flex justify-center">
+                        <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-line/70 bg-ink-850/60 px-2.5 py-1 font-mono text-[10px] text-mist-faint">
+                          <span className="text-accent">⚡</span>
+                          wake event · {m.content}
+                        </span>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div key={i} className="flex justify-end">
+                      <div className="max-w-[82%] rounded-2xl rounded-br-md border border-accent/25 bg-accent/10 px-3.5 py-2.5 text-sm text-mist whitespace-pre-wrap">
+                        {m.content}
+                      </div>
+                    </div>
+                  );
+                }
+                if (!m.content.trim() && (!m.tool_calls || m.tool_calls.length === 0)) {
+                  return null;
+                }
                 return (
-                  <div key={i} className={`flex ${user ? "justify-end" : "justify-start"}`}>
-                    <div
-                      className={`max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap ${
-                        user ? "bg-zinc-900 text-white" : "bg-zinc-100 text-zinc-900"
-                      }`}
-                    >
-                      {m.content || (m.tool_calls && m.tool_calls.length > 0 ? "(tool call)" : "(empty)")}
+                  <div key={i} className="flex items-start gap-2.5">
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-accent to-rose text-[11px] font-black text-ink-950">
+                      K
+                    </span>
+                    <div className="min-w-0 flex-1 rounded-2xl rounded-tl-md border border-line/70 bg-ink-850/60 px-3.5 py-2.5">
+                      {m.content ? (
+                        <Markdown text={m.content} />
+                      ) : m.tool_calls && m.tool_calls.length > 0 ? null : (
+                        <span className="text-xs text-mist-faint">…</span>
+                      )}
                       {m.tool_calls && m.tool_calls.length > 0 ? (
-                        <div className="mt-1 space-y-1">
+                        <div className="mt-2 flex flex-wrap gap-1.5">
                           {m.tool_calls.map((tc) => (
-                            <div key={tc.id} className="text-xs opacity-80">
-                              <span className="font-mono">{tc.name}</span>{" "}
+                            <span
+                              key={tc.id}
+                              className="inline-flex items-center gap-1 rounded-md border border-sky/25 bg-sky/10 px-2 py-0.5 font-mono text-[11px] text-sky"
+                            >
+                              ⇢ {tc.name}
                               <Json value={tc.args} collapsible summary="args" />
-                            </div>
+                            </span>
                           ))}
                         </div>
                       ) : null}
@@ -188,51 +252,74 @@ export default function ThreadsPage() {
           </div>
 
           {approval ? (
-            <div className="border-t border-amber-200 bg-amber-50 p-3">
-              <div className="text-sm font-medium text-amber-900">
-                Approval needed: <span className="font-mono">{approval.tool}</span>
+            <div className="mx-4 mb-3 rounded-xl border border-accent/40 bg-accent/[0.07] p-4 shadow-[0_0_40px_-18px_rgba(255,180,84,0.8)]">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone="amber">approval required</Badge>
+                <span className="font-mono text-sm text-accent">{approval.tool}</span>
+                <span className="text-xs text-mist-faint">requested <Time ms={approval.created_at} /></span>
               </div>
-              <div className="mt-1">
+              <p className="mt-2 text-xs text-mist-dim">
+                Keeper is waiting before running this tool. Approving resumes the run; denying returns a
+                “denied by user” result to the model.
+              </p>
+              <div className="mt-2">
                 <Json value={approval.args} />
               </div>
-              <div className="mt-2 flex gap-2">
-                <button
-                  onClick={() => decide(approval.id, "approved")}
-                  className="rounded bg-emerald-600 px-3 py-1 text-sm text-white hover:bg-emerald-700"
-                >
-                  Approve
+              <div className="mt-3 flex gap-2">
+                <button onClick={() => decide(approval.id, "approved")} className={btnSuccess}>
+                  ✓ Approve &amp; resume
                 </button>
-                <button
-                  onClick={() => decide(approval.id, "denied")}
-                  className="rounded bg-red-600 px-3 py-1 text-sm text-white hover:bg-red-700"
-                >
-                  Deny
+                <button onClick={() => decide(approval.id, "denied")} className={btnDanger}>
+                  ✕ Deny
                 </button>
               </div>
             </div>
           ) : null}
 
           {actionError || detail.error ? (
-            <p className="px-3 pt-2 text-xs text-red-600">{actionError ?? detail.error}</p>
+            <div className="px-4 pb-2">
+              <InlineError>{actionError ?? detail.error}</InlineError>
+            </div>
           ) : null}
 
-          <div className="flex items-end gap-2 border-t border-zinc-200 p-3">
-            <textarea
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Message Keeper…"
-              rows={2}
-              className="flex-1 resize-none rounded border border-zinc-300 px-2 py-1.5 text-sm outline-none focus:border-zinc-500"
-            />
-            <button
-              onClick={send}
-              disabled={sending || !text.trim() || !selected}
-              className="rounded bg-zinc-900 px-4 py-2 text-sm text-white hover:bg-zinc-800 disabled:opacity-40"
-            >
-              {sending ? "Sending…" : "Send"}
-            </button>
+          <div className="border-t border-line/70 p-4">
+            {messages.length === 0 ? (
+              <div className="mb-3 flex flex-wrap gap-2">
+                {SUGGESTIONS.map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => setText(s)}
+                    className="rounded-full border border-line bg-ink-850/60 px-3 py-1 text-xs text-mist-dim transition hover:border-accent/40 hover:text-mist"
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <div className="flex items-end gap-2">
+              <textarea
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    void send();
+                  }
+                }}
+                placeholder="Message Keeper…  (⌘/Ctrl+Enter to send)"
+                rows={2}
+                className={`${textareaCls} font-sans text-sm`}
+              />
+              <button
+                onClick={send}
+                disabled={sending || !text.trim() || !selected}
+                className={`${btnPrimary} h-[52px] px-5`}
+              >
+                {sending ? "Sending…" : "Send"}
+              </button>
+            </div>
           </div>
-        </section>
+        </Panel>
       </div>
     </div>
   );

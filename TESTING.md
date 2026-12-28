@@ -1,0 +1,155 @@
+# Testing Keeper
+
+Two layers: a scripted checklist you drive in the console (10–15 min), and the automated suite.
+
+---
+
+## 0. Start the app
+
+**Mock mode — no API key needed** (deterministic replies; good for exploring the machinery):
+
+```bash
+# Terminal 1 — agent runtime + API (http://127.0.0.1:8787, SSE at /api/stream)
+cargo run --release -- serve --provider mock --clock-scale 60
+
+# Terminal 2 — console (http://localhost:3000)
+cd ui && npm install && npm run dev        # or: npm run build && npm run start
+```
+
+Healthy start looks like: header chip shows a green **live** dot, a simulated timestamp and `×60`; Threads lists the seeded session **Keeper** (`main`) with a "Noted: …" reply in Feed within a second or two.
+
+**Real model (Fireworks).** Put `FIREWORKS_API_KEY=...` in `./.env` and run the same command without `--provider mock` (or with `--provider auto`). `.env` is read automatically from the working directory — no shell `source` needed. The default model is `accounts/fireworks/models/deepseek-v4p1-flash-1214` at `https://api.fireworks.ai/inference/v1`. Confirm on **Control → Provider** (`fireworks`).
+
+**Stopping:** press `Ctrl+C` once. The server handles SIGINT/SIGTERM even with live SSE clients connected and exits in under ~1 s. (If you started it via a wrapper, `pkill -f "keeper serve"` also works.) **Reset state:** stop the server and `rm -rf data` — the next start re-seeds.
+
+Ports: API `127.0.0.1:8787`, UI `localhost:3000`. If you change the UI port, pass `--ui-origin http://localhost:<port>` so CORS and SSE are allowed. If you change the API port, set `NEXT_PUBLIC_API_BASE=http://localhost:<port>` in `ui/.env.local` and restart the UI.
+
+---
+
+## 1. Automated suite
+
+```bash
+cargo test                              # 90 tests: inbox, model/rig adapter, memory, policy, timers, tools, runner, approvals, runtime, dream, seed, api/SSE, dotenv, SIGINT shutdown
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+cd ui && npm run build                  # TypeScript + production build
+scripts/smoke.sh                        # boots the real binary (mock provider, ×60 clock) and drives 8 end-to-end steps → SMOKE PASS
+N=200 scripts/bench.sh                  # release build: enqueue req/s, end-to-end runs/s, p50/p95 latency
+```
+
+`scripts/smoke.sh` asserts: seed + control state, initial wake-up run, reminder → deferred approval → approve → resume → reminder recorded + outbox delivered, plain message reply, deferred step visible in a run trace, memory PUT/GET/versions + `../x.md` → 400, note edit emits `note_changed`, clock advance and kill toggle.
+
+---
+
+## 2. Manual scenarios (mock mode — fast, deterministic)
+
+Run these in order from a fresh `data/` directory (see §0). Everything is on the seeded session **Keeper** / `main`.
+
+### S1 · First wake-up and the Feed
+1. Open **Feed** and **Runs** in two tabs.
+2. **Expected:** one delivered message from the seeded `note_changed` event; Runs shows an `event` / `done` / `messaged` run.
+
+### S2 · Approval flow (the `ask` path)
+1. **Threads** → send `Please remind me about the pricing draft`. (Or click the starter chip.)
+2. **Expected within ~1 s:**
+   - Threads shows an amber **Approval required · send_reminder** card with the tool args, and the run status pill `deferred`.
+   - **Runs** gains an `event` / `deferred` / `deferred` row with one tool step `deferred`; nothing was executed yet (check **World → Sent reminders**: empty).
+   - While the approval is undecided, new messages for that session wait; the heartbeat can still enqueue but waits too.
+3. Click **✓ Approve & resume**.
+4. **Expected:** a `resume` run appears (`done`), the tool result `reminder sent for commitment: pricing draft` shows in Threads, **World → Sent reminders** gets a row, and the assistant's final text lands in **Feed**.
+5. Verify double-decide is rejected: `curl -s -X POST localhost:8787/api/approvals/<id> -H 'content-type: application/json' -d '{"decision":"approved"}'` → `409 {"error":"approval … is not pending"}`.
+
+### S3 · Deny path
+1. Send `Please remind me about the pricing draft` again, then click **✕ Deny**.
+2. **Expected:** no new row in World → Sent reminders; Threads shows the tool result `error: denied by user`; the run continues and replies in Feed ("Understood — I won't do that." in mock mode).
+
+### S4 · Timers, heartbeat, silent runs
+1. **Control** → click **+1 h** (or wait ~30 s at `×60`).
+2. **Expected:** a new `timer` run appears in **Runs** with outcome `quiet` and **no Feed message** (the mock provider stays silent on heartbeats — the agent chose not to bother you).
+3. **Timers**: the seeded `heartbeat` schedule's *Next fire* advanced by 30 simulated minutes.
+4. Create your own: prompt `Check the pricing draft`, cadence *in minutes* = `60`, action *agent*, session `main` → **Schedule timer**; click **+1 h**; a `timer` run appears. **Cancel** it and confirm it is `cancelled`.
+
+### S5 · Dream run (memory curation)
+1. **Control** → **+1 day** (or **World → Inject event**: kind `dream`, payload `{}`).
+2. **Expected:** **Runs** gains a `dream` / `done` / `quiet` row; open its trace — the model step's tools are only `write_memory` / `delete_memory`; no Feed message is created.
+
+### S6 · Note edit → real-world event
+1. **World → Workspace notes** → pick `call-with-sam.md`, change the text, **Save note**.
+2. **Expected:** "changed — event enqueued"; the inbox table gains a `note_changed` event (`source=webhook`, priority 50, `done` after the run); a new run appears; the agent reacts (mock replies "Noted: …" → Feed).
+3. **Save note** again without edits → "unchanged — no event".
+
+### S7 · Memory + versioning
+1. **Memory** → select `notes.md`, **Edit**, add a line, **Save**.
+2. **Expected:** badge `v2`; **Version history** lists v2 and v1; click **v1** to view the old snapshot; `updated_by_run` badge appears when the agent (dream/tool) wrote it.
+3. Create a new file `tasks/pricing.md` with markdown → appears in the file list at v1.
+4. Traversal guard: `curl -s -X PUT localhost:8787/api/memory/file -H 'content-type: application/json' -d '{"path":"../x.md","content":"no"}'` → `400`.
+
+### S8 · Inject an event / dedupe
+1. **World → Inject event**: kind `webhook`, session `main`, payload `{"ping": 1}`, dedupe key `demo-1` → **Inject event** → "enqueued event N".
+2. Submit the exact same form again → "deduped (event N)"; the inbox table has one row for that key.
+3. Try invalid JSON in the payload → inline error, nothing sent.
+
+### S9 · Kill switch
+1. **Control** → **Engage**. Header badge turns red `kill switch engaged` (also `data/KILL` exists).
+2. Send a message in **Threads** → the event stays `pending` in **World → Inbox**, no new run appears.
+3. **Release** → the queued work runs. (Engaging mid-run aborts it and enqueues a `resume` event; releasing resumes from persisted history.)
+
+### S10 · Live updates (SSE) and reconnects
+1. Open **Threads** and **Runs** side by side; send a message — both update without refreshing (no polling: check the Network tab, one `/api/stream` EventSource per tab).
+2. Stop the Rust server (`Ctrl+C`): the header chip flips to `reconnecting` (amber).
+3. Start the server again: the chip returns to `live` within ~1 s and pages resync (a `resync` event triggers refetch).
+
+### S11 · Threads (multi-session)
+1. **Threads → + New thread** → send a message.
+2. **Expected:** the session appears in the sidebar; World → Inbox shows the event carrying that new session id; Runs shows the run for it. A message without a session (World → Inject event, blank session, kind `message`, payload `{"text":"hi"}`) creates its own thread named after the text.
+
+### S12 · Budgets / terminal failures (optional)
+- Edit `data/policy.toml` → `max_steps_per_run = 1`, restart, ask for something needing tools with a real model: the run ends `failed` / `max_steps`, a `Run failed: max_steps` notice lands in Feed. Restore afterwards.
+- `Runs → trace` of any failed run shows `error`, and the error field is shown in the run header.
+
+### S13 · Real model end-to-end (Fireworks)
+1. Start with `.env` key, **Control** shows provider `fireworks`.
+2. Send: `I told Sam I would send the pricing draft by Friday. Please note this commitment and set a follow-up check for 60 minutes from now.`
+3. **Expected:** a run with several `model` steps named `fireworks` (tools: `list_notes`, `read_note`, `write_memory`, `schedule_followup`, …), new files under **Memory** (`tasks/call-with-sam.md`, updated `MEMORY.md`), new follow-up timers, and a summary reply in **Feed**.
+4. Send: `Please send Sam an external reminder about the pricing draft right now.` → **approval card** for `send_reminder` → **Approve** → resume run + row in **World → Sent reminders**.
+
+---
+
+## 3. Raw API checks
+
+```bash
+curl -s localhost:8787/api/health
+curl -s localhost:8787/api/control
+curl -s -X POST localhost:8787/api/sessions/main/messages -H 'content-type: application/json' -d '{"text":"hello"}'
+curl -s 'localhost:8787/api/runs?limit=5'
+curl -s localhost:8787/api/runs/<run_id>
+curl -N localhost:8787/api/stream            # SSE: resync on connect, then live invalidation events
+```
+
+---
+
+## 4. What "passing" looks like
+
+- [ ] Header chip is `live`; Feed and Runs populated after boot.
+- [ ] Reminder ask defers, approving resumes and records a reminder, denying returns `denied by user`, second decide is 409.
+- [ ] Heartbeat runs are `quiet` and produce no Feed entry; timers fire on simulated time and reschedule.
+- [ ] Dream runs use memory-only tools and never message you.
+- [ ] Note edits emit `note_changed`; unchanged saves emit nothing.
+- [ ] Memory writes bump versions and old versions are viewable; `../` paths are rejected.
+- [ ] Kill switch blocks claims and releasing resumes.
+- [ ] SSE updates every open tab; stop/start server flips `reconnecting` → `live` with resync.
+- [ ] Ctrl+C stops the server even with browser tabs connected.
+- [ ] With a real key: Control shows `fireworks`, runs show model steps and tool calls, approval/resume works.
+
+---
+
+## 5. Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| UI shows **Failed to fetch** or sits at **reconnecting** | API not running on the expected port, or the page's origin isn't allowed. UI on `http://localhost:3000` matches the default `--ui-origin`. Different UI port → restart API with `--ui-origin http://localhost:<port>`. Different API port → set `NEXT_PUBLIC_API_BASE` in `ui/.env.local` and restart the UI. |
+| Timers never fire | Clock is frozen (`×0`) or scale 0 — click **+1 min / +1 h / +1 day** on Control, or start with `--clock-scale 60`. |
+| A run failed with `provider_error: rig: …` | Check the API key/model/base URL shown on **Control**, and that `.env` sits in the working directory you launched from. |
+| Heartbeat or dream doesn't run while an approval is pending | By design: a session with an undecided approval claims only its decision event. Approve/deny to unblock it. |
+| Mock replies look like "Noted: …" | `--provider mock` is a deterministic stand-in for tests/demos, not a model. Use Fireworks/OpenAI for real reasoning. |
+| Want a clean slate | Stop server, `rm -rf data`, start again (re-seeds session `main`, memory, 3 notes, heartbeat + dream schedules, `policy.toml`). |

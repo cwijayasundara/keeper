@@ -2,8 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/Badge";
-import { PageHeader } from "@/components/PageHeader";
 import { Time } from "@/components/Time";
+import {
+  EmptyState,
+  InlineError,
+  PageHeader,
+  Panel,
+  btnPrimary,
+  btnSecondary,
+  btnSmall,
+  inputCls,
+  monoInputCls,
+  textareaCls,
+} from "@/components/ui";
 import {
   getMemory,
   getMemoryFile,
@@ -87,46 +98,78 @@ export default function MemoryPage() {
     <div>
       <PageHeader
         title="Memory"
-        subtitle="Versioned markdown the agent reads and writes. Dreams and tool calls create new versions."
+        subtitle="Versioned markdown Keeper reads at wake-up and edits as it learns. Every write and dream creates a version."
+        meta={<Badge tone="violet">{list.length} files</Badge>}
       />
-      <div className="grid gap-4 md:grid-cols-[240px_1fr]">
-        <aside className="rounded-lg border border-zinc-200 bg-white p-3">
-          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Files</div>
-          <ul className="space-y-1">
-            {list.map((m) => (
-              <li key={m.path}>
-                <button
-                  onClick={() => setSelected(m.path)}
-                  className={`w-full rounded px-2 py-1.5 text-left text-sm ${selected === m.path ? "bg-zinc-900 text-white" : "hover:bg-zinc-100"}`}
-                >
-                  <div className="truncate font-mono text-xs">{m.path}</div>
-                  <div className={`text-[11px] ${selected === m.path ? "text-zinc-300" : "text-zinc-500"}`}>
-                    v{m.version} · {m.bytes} B · <Time ms={m.updated_at} />
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-4 border-t border-zinc-200 pt-3">
-            <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">New file</div>
-            <input value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="tasks/new.md" className="mb-1 w-full rounded border border-zinc-300 px-2 py-1 font-mono text-xs" />
-            <textarea value={newContent} onChange={(e) => setNewContent(e.target.value)} rows={3} placeholder="content" className="mb-1 w-full rounded border border-zinc-300 px-2 py-1 text-xs" />
-            <button onClick={createFile} className="rounded border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-50">Create</button>
-          </div>
-        </aside>
+      {error ? <div className="mb-4"><InlineError>{error}</InlineError></div> : null}
+      <div className="grid gap-5 lg:grid-cols-[290px_1fr]">
+        <div className="space-y-5">
+          <Panel title="Files" bodyClassName="p-2">
+            <ul className="space-y-1">
+              {list.map((m) => {
+                const active = selected === m.path;
+                return (
+                  <li key={m.path}>
+                    <button
+                      onClick={() => setSelected(m.path)}
+                      className={`relative w-full rounded-lg px-3 py-2 text-left transition ${
+                        active ? "bg-accent/10 ring-1 ring-accent/30" : "hover:bg-ink-800/70"
+                      }`}
+                    >
+                      {active ? <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-accent" /> : null}
+                      <div className={`truncate font-mono text-xs ${active ? "text-accent" : "text-mist"}`}>
+                        {m.path}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-mist-faint">
+                        <span className="rounded bg-ink-800 px-1.5 py-0.5 font-mono">v{m.version}</span>
+                        <span>{m.bytes} B</span>
+                        <Time ms={m.updated_at} />
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {list.length === 0 ? <p className="p-3 text-xs text-mist-faint">No memory files yet.</p> : null}
+          </Panel>
+          <Panel title="New file" bodyClassName="space-y-2 p-4">
+            <input
+              value={newPath}
+              onChange={(e) => setNewPath(e.target.value)}
+              placeholder="tasks/new-commitment.md"
+              className={monoInputCls}
+            />
+            <textarea
+              value={newContent}
+              onChange={(e) => setNewContent(e.target.value)}
+              rows={3}
+              placeholder="markdown content"
+              className={textareaCls}
+            />
+            <button onClick={createFile} disabled={!newPath.trim()} className={btnSecondary}>
+              Create file
+            </button>
+          </Panel>
+        </div>
 
-        <section className="space-y-4">
-          {error ? <p className="text-sm text-red-600">{error}</p> : null}
-          <div className="rounded-lg border border-zinc-200 bg-white p-3">
-            <div className="mb-2 flex items-center gap-2 text-sm">
-              <span className="font-mono text-xs">{selected ?? "—"}</span>
-              {file.data ? <Badge>v{file.data.version}</Badge> : null}
-              {file.data?.updated_by_run ? <Badge tone="blue">by run {file.data.updated_by_run.slice(0, 8)}</Badge> : null}
-              <div className="ml-auto flex gap-2">
+        <div className="space-y-5">
+          <Panel
+            title={selected ?? "Select a file"}
+            subtitle={file.data ? `updated ${new Date(file.data.updated_at).toISOString().slice(0, 19).replace("T", " ")}` : undefined}
+            action={
+              <>
+                {file.data ? <Badge tone="blue">v{file.data.version}</Badge> : null}
+                {file.data?.updated_by_run ? (
+                  <Badge tone="violet">run {file.data.updated_by_run.slice(0, 8)}</Badge>
+                ) : null}
                 {editing ? (
                   <>
-                    <button onClick={save} className="rounded bg-zinc-900 px-3 py-1 text-xs text-white">Save</button>
-                    <button onClick={() => setEditing(false)} className="rounded border border-zinc-300 px-3 py-1 text-xs">Cancel</button>
+                    <button onClick={save} className={btnPrimary}>
+                      Save
+                    </button>
+                    <button onClick={() => setEditing(false)} className={btnSecondary}>
+                      Cancel
+                    </button>
                   </>
                 ) : (
                   <button
@@ -135,44 +178,68 @@ export default function MemoryPage() {
                       setEditing(true);
                     }}
                     disabled={!file.data}
-                    className="rounded border border-zinc-300 px-3 py-1 text-xs hover:bg-zinc-50 disabled:opacity-40"
+                    className={btnSecondary}
                   >
                     Edit
                   </button>
                 )}
-              </div>
-            </div>
+              </>
+            }
+            bodyClassName="p-4"
+          >
             {editing ? (
-              <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={12} className="w-full rounded border border-zinc-300 p-2 font-mono text-xs" />
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                rows={16}
+                className={textareaCls}
+              />
             ) : (
-              <pre className="overflow-x-auto rounded bg-zinc-50 p-3 font-mono text-xs whitespace-pre-wrap">{file.data?.content ?? (file.loading ? "Loading…" : "Select a file")}</pre>
+              <pre className="max-h-[420px] overflow-auto rounded-lg border border-line/70 bg-ink-950/80 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap text-mist-dim">
+                {file.data?.content ?? (file.loading ? "Loading…" : "Select a file to inspect its content.")}
+              </pre>
             )}
-          </div>
+            {file.error ? <div className="mt-3"><InlineError>{file.error}</InlineError></div> : null}
+          </Panel>
 
-          <div className="rounded-lg border border-zinc-200 bg-white p-3">
-            <div className="mb-2 text-sm font-medium">Versions</div>
-            <ul className="space-y-1 text-xs">
-              {(versions.data ?? []).slice().reverse().map((v) => (
-                <li key={v.version} className="flex items-center gap-2">
-                  <button onClick={() => viewVersion(v.version)} className="rounded border border-zinc-300 px-2 py-0.5 font-mono hover:bg-zinc-50">
-                    v{v.version}
-                  </button>
-                  <Time ms={v.created_at} />
-                  <span className="text-zinc-500">{v.run_id ? `run ${v.run_id.slice(0, 8)}` : "user edit"}</span>
-                </li>
-              ))}
-              {(versions.data ?? []).length === 0 ? <li className="text-zinc-500">No versions.</li> : null}
-            </ul>
+          <Panel title="Version history" bodyClassName="p-4">
+            {(versions.data ?? []).length === 0 ? (
+              <EmptyState title="No versions." />
+            ) : (
+              <ul className="space-y-2">
+                {(versions.data ?? [])
+                  .slice()
+                  .reverse()
+                  .map((v) => (
+                    <li key={v.version} className="flex flex-wrap items-center gap-2 text-xs">
+                      <button onClick={() => viewVersion(v.version)} className={btnSmall}>
+                        v{v.version}
+                      </button>
+                      <Time ms={v.created_at} />
+                      <span className="text-mist-faint">
+                        {v.run_id ? `run ${v.run_id.slice(0, 8)}` : "user edit"}
+                      </span>
+                      <span className="text-mist-faint">· {v.content.length} chars</span>
+                    </li>
+                  ))}
+              </ul>
+            )}
             {viewed ? (
-              <div className="mt-3">
-                <div className="mb-1 text-xs text-zinc-500">
-                  content of v{viewed.version} <button onClick={() => setViewed(null)} className="ml-2 text-sky-700 hover:underline">close</button>
+              <div className="mt-4">
+                <div className="mb-1.5 flex items-center gap-2 text-xs text-mist-faint">
+                  <Badge tone="blue">v{viewed.version}</Badge>
+                  <span>snapshot</span>
+                  <button onClick={() => setViewed(null)} className="ml-auto text-sky hover:text-accent">
+                    close
+                  </button>
                 </div>
-                <pre className="overflow-x-auto rounded bg-zinc-50 p-3 font-mono text-xs whitespace-pre-wrap">{viewed.content}</pre>
+                <pre className="max-h-64 overflow-auto rounded-lg border border-line/70 bg-ink-950/80 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-mist-dim">
+                  {viewed.content || "(deleted)"}
+                </pre>
               </div>
             ) : null}
-          </div>
-        </section>
+          </Panel>
+        </div>
       </div>
     </div>
   );

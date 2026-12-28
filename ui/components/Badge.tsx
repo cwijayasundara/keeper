@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 
 const TONES: Record<string, string> = {
-  gray: "bg-zinc-100 text-zinc-700 border-zinc-200",
-  green: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  amber: "bg-amber-50 text-amber-800 border-amber-200",
-  red: "bg-red-50 text-red-700 border-red-200",
-  blue: "bg-sky-50 text-sky-700 border-sky-200",
+  gray: "border-line bg-ink-800/70 text-mist-dim",
+  green: "border-mint/30 bg-mint/10 text-mint",
+  amber: "border-accent/35 bg-accent/10 text-accent",
+  red: "border-rose/35 bg-rose/10 text-rose",
+  blue: "border-sky/30 bg-sky/10 text-sky",
+  violet: "border-violet/30 bg-violet/10 text-violet",
 };
 
 export type Tone = keyof typeof TONES;
@@ -13,7 +14,7 @@ export type Tone = keyof typeof TONES;
 export function Badge({ tone = "gray", children }: { tone?: Tone; children: ReactNode }) {
   return (
     <span
-      className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium ${TONES[tone] ?? TONES.gray}`}
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium tracking-wide ${TONES[tone] ?? TONES.gray}`}
     >
       {children}
     </span>
@@ -31,6 +32,7 @@ export function toneForStatus(status: string | null | undefined): Tone {
     case "quiet":
     case "cancelled":
     case "interrupted":
+    case "live":
       return "green";
     case "deferred":
     case "pending":
@@ -43,8 +45,6 @@ export function toneForStatus(status: string | null | undefined): Tone {
     case "aborted":
     case "error":
     case "expired":
-      return "red";
-    case "denied by user":
       return "red";
     default:
       return "gray";

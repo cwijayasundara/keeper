@@ -3,47 +3,36 @@ import Link from "next/link";
 import "./globals.css";
 import { LiveProvider } from "@/lib/live";
 import { ClockChip } from "@/components/ClockChip";
+import { Nav } from "@/components/Nav";
 
 export const metadata: Metadata = {
   title: "Keeper — always-on agent console",
-  description: "Test harness for the Keeper persistent agent sample",
+  description: "Operations console for the Keeper persistent agent sample",
 };
-
-const NAV = [
-  { href: "/", label: "Threads" },
-  { href: "/feed", label: "Feed" },
-  { href: "/runs", label: "Runs" },
-  { href: "/timers", label: "Timers" },
-  { href: "/memory", label: "Memory" },
-  { href: "/world", label: "World" },
-  { href: "/control", label: "Control" },
-];
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="h-full antialiased">
-      <body className="min-h-full bg-zinc-50 text-zinc-900">
+    <html lang="en" className="h-full">
+      <body className="min-h-full">
         <LiveProvider>
-          <header className="sticky top-0 z-10 border-b border-zinc-200 bg-white/90 backdrop-blur">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-4 py-2">
-              <Link href="/" className="text-sm font-semibold tracking-tight">
-                Keeper
+          <header className="sticky top-0 z-20 border-b border-line/70 bg-ink-950/80 backdrop-blur-xl">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3">
+              <Link href="/" className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-accent via-accent-soft to-rose text-sm font-black text-ink-950 shadow-[0_0_24px_rgba(255,180,84,0.35)]">
+                  K
+                </span>
+                <span className="leading-tight">
+                  <span className="block text-sm font-semibold tracking-wide text-mist">KEEPER</span>
+                  <span className="block text-[10px] uppercase tracking-[0.22em] text-mist-faint">
+                    agent ops console
+                  </span>
+                </span>
               </Link>
-              <nav className="flex flex-1 flex-wrap items-center gap-1 text-sm">
-                {NAV.map((item) => (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className="rounded px-2 py-1 text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
-                  >
-                    {item.label}
-                  </Link>
-                ))}
-              </nav>
+              <Nav />
               <ClockChip />
             </div>
           </header>
-          <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+          <main className="mx-auto max-w-7xl px-5 py-7">{children}</main>
         </LiveProvider>
       </body>
     </html>

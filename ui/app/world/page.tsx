@@ -3,8 +3,18 @@
 import { useEffect, useState } from "react";
 import { Badge, toneForStatus } from "@/components/Badge";
 import { Json } from "@/components/Json";
-import { PageHeader } from "@/components/PageHeader";
-import { Time } from "@/components/Time";
+import { Time, shortId } from "@/components/Time";
+import {
+  EmptyState,
+  InlineError,
+  PageHeader,
+  Panel,
+  btnPrimary,
+  btnSecondary,
+  inputCls,
+  monoInputCls,
+  textareaCls,
+} from "@/components/ui";
 import { getEvents, getNote, getNotes, getReminders, postEvent, putNote } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 
@@ -104,114 +114,171 @@ export default function WorldPage() {
     <div>
       <PageHeader
         title="World"
-        subtitle="The outside world: workspace notes, simulated external actions, raw inbox events."
+        subtitle="The agent's environment: workspace notes, simulated external actions, and the raw inbox."
+        meta={<Badge tone="blue">{events.data?.length ?? 0} events</Badge>}
       />
-      {error ? <p className="mb-3 text-sm text-red-600">{error}</p> : null}
+      {error ? <div className="mb-4"><InlineError>{error}</InlineError></div> : null}
 
-      <div className="mb-6 grid gap-4 md:grid-cols-[230px_1fr]">
-        <section className="rounded-lg border border-zinc-200 bg-white p-3">
-          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Notes</div>
+      <div className="mb-5 grid gap-5 lg:grid-cols-[300px_1fr]">
+        <Panel
+          title="Workspace notes"
+          subtitle="read-only inputs Keeper inspects"
+          bodyClassName="p-2"
+          action={<Badge tone="gray">{noteList.length}</Badge>}
+        >
           <ul className="space-y-1">
-            {noteList.map((n) => (
-              <li key={n.name}>
-                <button
-                  onClick={() => { setSelectedNote(n.name); setNoteResult(null); }}
-                  className={`w-full rounded px-2 py-1.5 text-left font-mono text-xs ${selectedNote === n.name ? "bg-zinc-900 text-white" : "hover:bg-zinc-100"}`}
-                >
-                  {n.name}
-                </button>
-              </li>
-            ))}
+            {noteList.map((n) => {
+              const active = selectedNote === n.name;
+              return (
+                <li key={n.name}>
+                  <button
+                    onClick={() => {
+                      setSelectedNote(n.name);
+                      setNoteResult(null);
+                    }}
+                    className={`w-full rounded-lg px-3 py-2 text-left font-mono text-xs transition ${
+                      active ? "bg-accent/10 text-accent ring-1 ring-accent/30" : "text-mist hover:bg-ink-800/70"
+                    }`}
+                  >
+                    {n.name}
+                    <span className="mt-0.5 block font-sans text-[11px] text-mist-faint">
+                      updated <Time ms={n.updated_at} />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
-          <div className="mt-4 border-t border-zinc-200 pt-3">
-            <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">New note</div>
-            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="note.md" className="mb-1 w-full rounded border border-zinc-300 px-2 py-1 font-mono text-xs" />
-            <textarea value={newContent} onChange={(e) => setNewContent(e.target.value)} rows={3} placeholder="content" className="mb-1 w-full rounded border border-zinc-300 px-2 py-1 text-xs" />
-            <button onClick={createNote} className="rounded border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-50">Create</button>
-          </div>
-        </section>
-
-        <section className="rounded-lg border border-zinc-200 bg-white p-3">
-          <div className="mb-2 flex items-center gap-2 text-sm">
-            <span className="font-mono text-xs">{selectedNote ?? "—"}</span>
-            <button onClick={saveNote} disabled={!selectedNote} className="ml-auto rounded bg-zinc-900 px-3 py-1 text-xs text-white disabled:opacity-40">
-              Save note
+          <div className="mt-3 space-y-2 border-t border-line/60 p-2 pt-3">
+            <div className="text-[11px] uppercase tracking-wider text-mist-faint">New note</div>
+            <input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="note.md"
+              className={monoInputCls}
+            />
+            <textarea
+              value={newContent}
+              onChange={(e) => setNewContent(e.target.value)}
+              rows={3}
+              placeholder="content"
+              className={textareaCls}
+            />
+            <button onClick={createNote} disabled={!newName.trim()} className={btnSecondary}>
+              Create note
             </button>
-            {noteResult ? <span className="text-xs text-zinc-500">{noteResult}</span> : null}
           </div>
-          <textarea value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} rows={8} className="w-full rounded border border-zinc-300 p-2 text-sm" />
-        </section>
+        </Panel>
+
+        <Panel
+          title={selectedNote ?? "Select a note"}
+          subtitle="saving changes emits a note_changed event for the agent"
+          action={
+            <>
+              {noteResult ? <span className="text-xs text-mint">{noteResult}</span> : null}
+              <button onClick={saveNote} disabled={!selectedNote} className={btnPrimary}>
+                Save note
+              </button>
+            </>
+          }
+          bodyClassName="p-4"
+        >
+          <textarea
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            rows={12}
+            className={`${textareaCls} font-sans text-sm`}
+          />
+        </Panel>
       </div>
 
-      <section className="mb-6">
-        <h2 className="mb-2 text-sm font-semibold">Sent reminders (simulated external action)</h2>
-        <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500">
-              <tr>
-                <th className="px-3 py-2">When</th>
-                <th className="px-3 py-2">Commitment</th>
-                <th className="px-3 py-2">Note</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(reminders.data ?? []).map((r) => (
-                <tr key={r.id} className="border-b border-zinc-100 last:border-0">
-                  <td className="px-3 py-2"><Time ms={r.sent_at} /></td>
-                  <td className="px-3 py-2">{r.commitment}</td>
-                  <td className="px-3 py-2 text-zinc-600">{r.note}</td>
+      <div className="mb-5 grid gap-5 lg:grid-cols-2">
+        <Panel title="Sent reminders" subtitle="simulated external action (ask-gated tool)" bodyClassName="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-line/70 text-[11px] uppercase tracking-[0.14em] text-mist-faint">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">When</th>
+                  <th className="px-3 py-2.5 font-medium">Commitment</th>
+                  <th className="px-3 py-2.5 font-medium">Note</th>
                 </tr>
-              ))}
-              {(reminders.data ?? []).length === 0 ? (
-                <tr><td colSpan={3} className="px-3 py-3 text-sm text-zinc-500">Nothing sent yet.</td></tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
-      </section>
+              </thead>
+              <tbody>
+                {(reminders.data ?? []).map((r) => (
+                  <tr key={r.id} className="border-b border-line/40 last:border-0">
+                    <td className="px-4 py-2.5"><Time ms={r.sent_at} /></td>
+                    <td className="px-3 py-2.5 text-xs text-mist">{r.commitment}</td>
+                    <td className="px-3 py-2.5 text-xs text-mist-dim">{r.note}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {(reminders.data ?? []).length === 0 ? (
+            <div className="p-4">
+              <EmptyState title="Nothing sent yet." hint="Approve a send_reminder tool call in Threads." />
+            </div>
+          ) : null}
+        </Panel>
 
-      <section className="mb-6 rounded-lg border border-zinc-200 bg-white p-3">
-        <h2 className="mb-2 text-sm font-semibold">Inject event</h2>
-        <div className="grid gap-2 md:grid-cols-4">
-          <input value={kind} onChange={(e) => setKind(e.target.value)} placeholder="kind (e.g. webhook, timer, note_changed)" className="rounded border border-zinc-300 px-2 py-1.5 font-mono text-xs" />
-          <input value={sessionId} onChange={(e) => setSessionId(e.target.value)} placeholder="session (blank = new thread)" className="rounded border border-zinc-300 px-2 py-1.5 font-mono text-xs" />
-          <input value={priority} onChange={(e) => setPriority(e.target.value)} placeholder="priority" className="rounded border border-zinc-300 px-2 py-1.5 font-mono text-xs" />
-          <input value={dedupe} onChange={(e) => setDedupe(e.target.value)} placeholder="dedupe key (optional)" className="rounded border border-zinc-300 px-2 py-1.5 font-mono text-xs" />
-          <textarea value={payload} onChange={(e) => setPayload(e.target.value)} rows={3} className="rounded border border-zinc-300 px-2 py-1.5 font-mono text-xs md:col-span-4" />
-        </div>
-        <div className="mt-2 flex items-center gap-3">
-          <button onClick={inject} className="rounded bg-zinc-900 px-3 py-1.5 text-sm text-white">Inject</button>
-          {eventResult ? <span className="text-xs text-zinc-600">{eventResult}</span> : null}
-        </div>
-      </section>
+        <Panel title="Inject event" subtitle="webhook-style entry point into the inbox" bodyClassName="p-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block text-[11px] uppercase tracking-wider text-mist-faint">Kind</span>
+              <input value={kind} onChange={(e) => setKind(e.target.value)} className={monoInputCls} />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] uppercase tracking-wider text-mist-faint">Session</span>
+              <input value={sessionId} onChange={(e) => setSessionId(e.target.value)} className={monoInputCls} />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] uppercase tracking-wider text-mist-faint">Priority</span>
+              <input value={priority} onChange={(e) => setPriority(e.target.value)} className={monoInputCls} />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] uppercase tracking-wider text-mist-faint">Dedupe key</span>
+              <input value={dedupe} onChange={(e) => setDedupe(e.target.value)} placeholder="optional" className={monoInputCls} />
+            </label>
+            <label className="block sm:col-span-2">
+              <span className="mb-1 block text-[11px] uppercase tracking-wider text-mist-faint">Payload (JSON)</span>
+              <textarea value={payload} onChange={(e) => setPayload(e.target.value)} rows={3} className={textareaCls} />
+            </label>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button onClick={inject} className={btnPrimary}>
+              Inject event
+            </button>
+            {eventResult ? <span className="text-xs text-mint">{eventResult}</span> : null}
+          </div>
+        </Panel>
+      </div>
 
-      <section>
-        <h2 className="mb-2 text-sm font-semibold">Inbox events</h2>
-        <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white">
+      <Panel title="Inbox events" subtitle="durable queue — priority, dedupe, attempts, status" bodyClassName="p-0">
+        <div className="max-h-[420px] overflow-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-zinc-200 uppercase tracking-wide text-zinc-500">
+            <thead className="sticky top-0 border-b border-line/70 bg-ink-900/95 text-[10px] uppercase tracking-[0.14em] text-mist-faint backdrop-blur">
               <tr>
-                <th className="px-2 py-2">#</th>
-                <th className="px-2 py-2">Source</th>
-                <th className="px-2 py-2">Kind</th>
-                <th className="px-2 py-2">Session</th>
-                <th className="px-2 py-2">Prio</th>
-                <th className="px-2 py-2">Status</th>
-                <th className="px-2 py-2">Att</th>
-                <th className="px-2 py-2">Created</th>
-                <th className="px-2 py-2">Payload</th>
+                <th className="px-3 py-2 font-medium">#</th>
+                <th className="px-2 py-2 font-medium">Source</th>
+                <th className="px-2 py-2 font-medium">Kind</th>
+                <th className="px-2 py-2 font-medium">Session</th>
+                <th className="px-2 py-2 text-right font-medium">Prio</th>
+                <th className="px-2 py-2 font-medium">Status</th>
+                <th className="px-2 py-2 text-right font-medium">Att</th>
+                <th className="px-2 py-2 font-medium">Created</th>
+                <th className="px-2 py-2 font-medium">Payload</th>
               </tr>
             </thead>
             <tbody>
               {(events.data ?? []).map((e) => (
-                <tr key={e.id} className="border-b border-zinc-100 align-top last:border-0">
-                  <td className="px-2 py-2 font-mono">{e.id}</td>
-                  <td className="px-2 py-2">{e.source}</td>
-                  <td className="px-2 py-2 font-mono">{e.kind}</td>
-                  <td className="px-2 py-2 font-mono">{e.session_id ?? "null"}</td>
-                  <td className="px-2 py-2 font-mono">{e.priority}</td>
+                <tr key={e.id} className="border-b border-line/40 align-top last:border-0 hover:bg-ink-850/50">
+                  <td className="px-3 py-2 font-mono text-mist-faint">{e.id}</td>
+                  <td className="px-2 py-2 text-mist-dim">{e.source}</td>
+                  <td className="px-2 py-2 font-mono text-mist">{e.kind}</td>
+                  <td className="px-2 py-2 font-mono text-mist-dim">{shortId(e.session_id)}</td>
+                  <td className="px-2 py-2 text-right font-mono text-mist-dim">{e.priority}</td>
                   <td className="px-2 py-2"><Badge tone={toneForStatus(e.status)}>{e.status}</Badge></td>
-                  <td className="px-2 py-2 font-mono">{e.attempts}</td>
+                  <td className="px-2 py-2 text-right font-mono text-mist-dim">{e.attempts}</td>
                   <td className="px-2 py-2"><Time ms={e.created_at} /></td>
                   <td className="max-w-[260px] px-2 py-2"><Json value={e.payload} collapsible summary="payload" /></td>
                 </tr>
@@ -219,7 +286,10 @@ export default function WorldPage() {
             </tbody>
           </table>
         </div>
-      </section>
+        {(events.data ?? []).length === 0 ? (
+          <div className="p-4"><EmptyState title="No events yet." /></div>
+        ) : null}
+      </Panel>
     </div>
   );
 }

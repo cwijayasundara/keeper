@@ -19,17 +19,20 @@ export function Json({
       : JSON.stringify(value, null, 2);
   if (collapsible) {
     return (
-      <details className="text-xs">
-        <summary className="cursor-pointer select-none text-zinc-500 hover:text-zinc-800">
+      <details className="group text-xs">
+        <summary className="inline-flex cursor-pointer select-none items-center gap-1 rounded-md border border-line/70 bg-ink-850/60 px-2 py-1 font-mono text-[11px] text-mist-faint transition hover:border-mist-faint/50 hover:text-mist-dim">
+          <span className="transition group-open:rotate-90">▸</span>
           {summary ?? "json"}
         </summary>
-        <pre className="mt-1 overflow-x-auto rounded bg-zinc-950 p-2 text-xs text-zinc-100">
+        <pre className="mt-1.5 max-h-72 overflow-auto rounded-lg border border-line/70 bg-ink-950/80 p-3 font-mono text-[11px] leading-relaxed text-mist-dim">
           {text}
         </pre>
       </details>
     );
   }
   return (
-    <pre className="overflow-x-auto rounded bg-zinc-950 p-2 text-xs text-zinc-100">{text}</pre>
+    <pre className="max-h-72 overflow-auto rounded-lg border border-line/70 bg-ink-950/80 p-3 font-mono text-[11px] leading-relaxed text-mist-dim">
+      {text}
+    </pre>
   );
 }

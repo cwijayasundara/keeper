@@ -3,8 +3,17 @@
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/Badge";
 import { Json } from "@/components/Json";
-import { PageHeader } from "@/components/PageHeader";
 import { Time } from "@/components/Time";
+import {
+  InlineError,
+  PageHeader,
+  Panel,
+  btnDanger,
+  btnPrimary,
+  btnSecondary,
+  btnSuccess,
+  monoInputCls,
+} from "@/components/ui";
 import { getControl, getMetrics, setClock, setKill } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 
@@ -18,6 +27,30 @@ const METRIC_KINDS = [
   "timer_changed",
   "control_changed",
 ];
+
+const STAT_ORDER: Array<[keyof NonNullable<ReturnType<typeof useMetricsData>>, string, string]> = [
+  ["runs_total", "runs total", "text-mist"],
+  ["runs_messaged", "messaged", "text-accent"],
+  ["runs_quiet", "quiet", "text-mint"],
+  ["runs_deferred", "deferred", "text-accent"],
+  ["runs_failed", "failed", "text-rose"],
+  ["runs_aborted", "aborted", "text-rose"],
+  ["messages_delivered", "delivered", "text-sky"],
+  ["approvals_pending", "approvals pending", "text-accent"],
+  ["approvals_decided", "approvals decided", "text-mint"],
+  ["events_pending", "events pending", "text-sky"],
+  ["events_failed", "events failed", "text-rose"],
+  ["timers_active", "timers active", "text-violet"],
+];
+
+type MetricsShape = {
+  runs_total: number; runs_messaged: number; runs_quiet: number; runs_deferred: number;
+  runs_failed: number; runs_aborted: number; messages_delivered: number; approvals_pending: number;
+  approvals_decided: number; events_pending: number; events_failed: number; timers_active: number;
+};
+function useMetricsData(): MetricsShape | null {
+  return null;
+}
 
 export default function ControlPage() {
   const control = useResource(getControl, CONTROL_KINDS);
@@ -67,91 +100,131 @@ export default function ControlPage() {
     <div>
       <PageHeader
         title="Control"
-        subtitle="Simulated clock, kill switch, budgets, provider, and counters."
+        subtitle="Simulated clock, kill switch, governance policy, and live counters."
+        meta={
+          <>
+            <Badge tone={ctl?.provider === "fireworks" ? "amber" : "blue"}>
+              provider {ctl?.provider ?? "—"}
+            </Badge>
+            <Badge tone={ctl?.kill_switch ? "red" : "green"}>
+              {ctl?.kill_switch ? "kill switch engaged" : "kill switch off"}
+            </Badge>
+          </>
+        }
       />
-      {error ? <p className="mb-3 text-sm text-red-600">{error}</p> : null}
-      <div className="mb-4 grid gap-4 md:grid-cols-2">
-        <section className="rounded-lg border border-zinc-200 bg-white p-3">
-          <h2 className="mb-2 text-sm font-semibold">Clock</h2>
-          <div className="mb-2 flex items-center gap-2 text-sm">
-            <span className="text-zinc-500">now</span>
-            <Time ms={ctl?.clock.now_ms} />
-            <span className="text-zinc-500">scale</span>
+      {error ? <div className="mb-4"><InlineError>{error}</InlineError></div> : null}
+
+      <div className="mb-5 grid gap-5 lg:grid-cols-2">
+        <Panel title="Simulated clock" subtitle="all timers and timestamps use this clock" bodyClassName="p-4">
+          <div className="mb-4 flex items-baseline gap-3">
+            <span className="font-mono text-2xl tracking-tight text-mist">
+              <Time ms={ctl?.clock.now_ms} />
+            </span>
             <Badge tone="blue">×{ctl?.clock.scale ?? "—"}</Badge>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <input value={scale} onChange={(e) => setScale(e.target.value)} className="w-24 rounded border border-zinc-300 px-2 py-1 font-mono text-sm" />
-            <button onClick={() => clock({ scale: Number(scale) })} disabled={busy || Number.isNaN(Number(scale))} className="rounded bg-zinc-900 px-3 py-1 text-sm text-white disabled:opacity-40">
+            <div className="w-28">
+              <input value={scale} onChange={(e) => setScale(e.target.value)} className={monoInputCls} />
+            </div>
+            <button
+              onClick={() => clock({ scale: Number(scale) })}
+              disabled={busy || Number.isNaN(Number(scale)) || scale.trim() === ""}
+              className={btnPrimary}
+            >
               Apply scale
             </button>
-            <button onClick={() => clock({ advance_ms: 60_000 })} disabled={busy} className="rounded border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-50">+1 min</button>
-            <button onClick={() => clock({ advance_ms: 3_600_000 })} disabled={busy} className="rounded border border-zinc-300 px-3 py-1 text-sm hover:bg-zinc-50">+1 h</button>
+            <button onClick={() => clock({ advance_ms: 60_000 })} disabled={busy} className={btnSecondary}>
+              +1 min
+            </button>
+            <button onClick={() => clock({ advance_ms: 3_600_000 })} disabled={busy} className={btnSecondary}>
+              +1 h
+            </button>
+            <button onClick={() => clock({ advance_ms: 86_400_000 })} disabled={busy} className={btnSecondary}>
+              +1 day
+            </button>
           </div>
-        </section>
+          <p className="mt-3 text-xs text-mist-faint">
+            Scale 1 = real time; 60 = one simulated minute per real second; 0 = frozen (step manually).
+          </p>
+        </Panel>
 
-        <section className="rounded-lg border border-zinc-200 bg-white p-3">
-          <h2 className="mb-2 text-sm font-semibold">Kill switch</h2>
-          <div className="flex items-center gap-3">
-            <Badge tone={ctl?.kill_switch ? "red" : "green"}>{ctl?.kill_switch ? "ENGAGED" : "off"}</Badge>
+        <Panel title="Kill switch" subtitle="halts claiming, aborts in-flight runs, queues resume events" bodyClassName="p-4">
+          <div className="flex items-center gap-4">
+            <div
+              className={`flex h-14 w-14 items-center justify-center rounded-full border-2 text-2xl ${
+                ctl?.kill_switch
+                  ? "border-rose bg-rose/15 text-rose shadow-[0_0_30px_-6px_rgba(255,107,122,0.7)]"
+                  : "border-mint/50 bg-mint/10 text-mint"
+              }`}
+            >
+              {ctl?.kill_switch ? "■" : "▶"}
+            </div>
+            <div>
+              <div className="text-sm font-medium text-mist">
+                {ctl?.kill_switch ? "Agent halted" : "Agent accepting work"}
+              </div>
+              <p className="mt-0.5 text-xs text-mist-faint">
+                {ctl?.kill_switch
+                  ? "Release to let the queued resume event continue from persisted history."
+                  : "Engage to freeze the worker immediately. State stays in SQLite."}
+              </p>
+            </div>
             <button
               onClick={() => toggleKill(!ctl?.kill_switch)}
               disabled={busy || !ctl}
-              className={`rounded px-3 py-1 text-sm text-white disabled:opacity-40 ${ctl?.kill_switch ? "bg-emerald-600 hover:bg-emerald-700" : "bg-red-600 hover:bg-red-700"}`}
+              className={`ml-auto ${ctl?.kill_switch ? btnSuccess : btnDanger}`}
             >
-              {ctl?.kill_switch ? "Release kill switch" : "Engage kill switch"}
+              {ctl?.kill_switch ? "Release" : "Engage"}
             </button>
           </div>
-          <p className="mt-2 text-xs text-zinc-500">
-            Engaged: the worker claims nothing and in-flight runs abort, enqueueing a resume event.
-          </p>
-        </section>
+        </Panel>
 
-        <section className="rounded-lg border border-zinc-200 bg-white p-3">
-          <h2 className="mb-2 text-sm font-semibold">Provider & budgets</h2>
-          <dl className="grid grid-cols-2 gap-y-1 text-sm">
-            <dt className="text-zinc-500">Provider</dt>
-            <dd className="font-mono text-xs">{ctl?.provider ?? "—"}</dd>
-            <dt className="text-zinc-500">Model calls last hour</dt>
-            <dd className="font-mono text-xs">{ctl?.budgets.model_calls_last_hour ?? "—"} / {policy?.budgets?.max_model_calls_per_hour ?? "—"}</dd>
-            <dt className="text-zinc-500">Max steps per run</dt>
-            <dd className="font-mono text-xs">{policy?.budgets?.max_steps_per_run ?? "—"}</dd>
+        <Panel title="Provider & budgets" bodyClassName="p-4">
+          <dl className="grid grid-cols-2 gap-y-3 text-sm">
+            <dt className="text-mist-faint">Provider</dt>
+            <dd className="text-right font-mono text-xs text-mist">{ctl?.provider ?? "—"}</dd>
+            <dt className="text-mist-faint">Model calls / hour</dt>
+            <dd className="text-right font-mono text-xs text-mist">
+              {ctl?.budgets.model_calls_last_hour ?? "—"} / {policy?.budgets?.max_model_calls_per_hour ?? "—"}
+            </dd>
+            <dt className="text-mist-faint">Max steps per run</dt>
+            <dd className="text-right font-mono text-xs text-mist">{policy?.budgets?.max_steps_per_run ?? "—"}</dd>
           </dl>
-        </section>
+          <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-ink-800">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-accent to-rose"
+              style={{
+                width: `${Math.min(
+                  100,
+                  ((ctl?.budgets.model_calls_last_hour ?? 0) /
+                    Math.max(1, policy?.budgets?.max_model_calls_per_hour ?? 1)) *
+                    100,
+                )}%`,
+              }}
+            />
+          </div>
+        </Panel>
 
-        <section className="rounded-lg border border-zinc-200 bg-white p-3">
-          <h2 className="mb-2 text-sm font-semibold">Policy (read-only)</h2>
-          <Json value={ctl?.policy ?? null} collapsible summary="policy.toml" />
-        </section>
+        <Panel title="Policy" subtitle="policy.toml — enforced in code, not prompt" bodyClassName="p-4">
+          <Json value={ctl?.policy ?? null} collapsible summary="view policy" />
+        </Panel>
       </div>
 
-      <section>
-        <h2 className="mb-2 text-sm font-semibold">Metrics</h2>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
-          {m
-            ? (
-                [
-                  ["runs_total", m.runs_total],
-                  ["runs_messaged", m.runs_messaged],
-                  ["runs_quiet", m.runs_quiet],
-                  ["runs_deferred", m.runs_deferred],
-                  ["runs_failed", m.runs_failed],
-                  ["runs_aborted", m.runs_aborted],
-                  ["messages_delivered", m.messages_delivered],
-                  ["approvals_pending", m.approvals_pending],
-                  ["approvals_decided", m.approvals_decided],
-                  ["events_pending", m.events_pending],
-                  ["events_failed", m.events_failed],
-                  ["timers_active", m.timers_active],
-                ] as Array<[string, number]>
-              ).map(([label, value]) => (
-                <div key={label} className="rounded-lg border border-zinc-200 bg-white p-3">
-                  <div className="text-xs text-zinc-500">{label}</div>
-                  <div className="font-mono text-lg">{value}</div>
-                </div>
-              ))
-            : null}
-        </div>
-      </section>
+      <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-mist-faint">Metrics</h2>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {m
+          ? STAT_ORDER.map(([key, label, tone]) => (
+              <div key={key} className="rounded-xl border border-line/80 bg-ink-900/70 p-4 backdrop-blur-sm">
+                <div className="text-[11px] uppercase tracking-wider text-mist-faint">{label}</div>
+                <div className={`mt-1 font-mono text-2xl ${tone}`}>{m[key]}</div>
+              </div>
+            ))
+          : null}
+      </div>
+      <p className="mt-4 text-xs text-mist-faint">
+        Use <span className="text-mist-dim">+1 h</span> to trigger the seeded heartbeat and{" "}
+        <span className="text-mist-dim">+1 day</span> for the nightly dream, then check Runs.
+      </p>
     </div>
   );
 }

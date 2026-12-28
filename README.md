@@ -96,7 +96,7 @@ cargo run --release -- serve --provider openai --base-url http://localhost:11434
 | **World** | Workspace notes editor (saving emits a `note_changed` event), sent reminders, inbox events table, "inject event" form |
 | **Control** | Simulated clock (now, scale, +1 min / +1 h), kill switch, provider + budgets, policy (read-only), metrics |
 
-The header shows the SSE connection state (`live` / `reconnecting`), simulated time, and clock scale. Pages fetch once and refetch on matching SSE invalidation events (debounced 50 ms) — including a `resync` on connect, on reconnect, and after a lagged stream.
+The console uses a dark "ops console" theme with a shared design system (`ui/components/ui.tsx`, `ui/components/Markdown.tsx`, `ui/components/Nav.tsx`). The header shows the SSE connection state (`live` / `reconnecting`), simulated time, and clock scale. Pages fetch once and refetch on matching SSE invalidation events (debounced 50 ms) — including a `resync` on connect, on reconnect, and after a lagged stream. Agent wake-up triggers (`[timer] …`, `[note_changed] …`) render as system chips in Threads; agent messages render markdown.
 
 ## How a run works
 
@@ -152,8 +152,10 @@ SQLite tables: `events`, `timers`, `sessions`, `messages`, `runs`, `steps`, `app
 
 ## Testing and verification
 
+**How to test the app by hand (step-by-step scenarios for every feature): see [TESTING.md](TESTING.md).**
+
 ```bash
-cargo test                                   # unit + integration (manual clock, scripted provider, fake HTTP servers)
+cargo test                                   # 90 unit + integration tests (manual clock, scripted provider, fake HTTP servers)
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 cd ui && npm run build                       # type-check + production build

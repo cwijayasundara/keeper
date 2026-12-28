@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { Badge, toneForStatus } from "@/components/Badge";
-import { PageHeader } from "@/components/PageHeader";
-import { Time } from "@/components/Time";
+import { Time, shortId } from "@/components/Time";
+import { EmptyState, InlineError, PageHeader, Panel } from "@/components/ui";
 import { getRuns } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 
@@ -15,52 +15,56 @@ export default function RunsPage() {
     <div>
       <PageHeader
         title="Runs"
-        subtitle="Every wake-up of the agent. Open a run to see its step-by-step trace."
+        subtitle="Every wake-up of the agent — events, timers, heartbeats, dreams and resumes."
+        meta={<Badge tone="blue">{list.length} runs</Badge>}
       />
-      {runs.error ? <p className="text-sm text-red-600">{runs.error}</p> : null}
-      <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500">
-            <tr>
-              <th className="px-3 py-2">Started</th>
-              <th className="px-3 py-2">Trigger</th>
-              <th className="px-3 py-2">Status</th>
-              <th className="px-3 py-2">Outcome</th>
-              <th className="px-3 py-2">Model calls</th>
-              <th className="px-3 py-2">Steps</th>
-              <th className="px-3 py-2">Duration</th>
-              <th className="px-3 py-2"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((r) => (
-              <tr key={r.id} className="border-b border-zinc-100 last:border-0">
-                <td className="px-3 py-2"><Time ms={r.started_at} /></td>
-                <td className="px-3 py-2"><Badge>{r.trigger}</Badge></td>
-                <td className="px-3 py-2"><Badge tone={toneForStatus(r.status)}>{r.status}</Badge></td>
-                <td className="px-3 py-2">{r.outcome ? <Badge tone={toneForStatus(r.outcome)}>{r.outcome}</Badge> : "—"}</td>
-                <td className="px-3 py-2 font-mono text-xs">{r.model_calls}</td>
-                <td className="px-3 py-2 font-mono text-xs">{r.steps_count}</td>
-                <td className="px-3 py-2 font-mono text-xs">
-                  {r.ended_at ? `${r.ended_at - r.started_at} ms` : "—"}
-                </td>
-                <td className="px-3 py-2">
-                  <Link href={`/runs/${r.id}`} className="text-sky-700 hover:underline">
-                    trace →
-                  </Link>
-                </td>
-              </tr>
-            ))}
-            {list.length === 0 ? (
+      {runs.error ? <InlineError>{runs.error}</InlineError> : null}
+      <Panel bodyClassName="p-0">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-line/70 text-[11px] uppercase tracking-[0.14em] text-mist-faint">
               <tr>
-                <td colSpan={8} className="px-3 py-4 text-sm text-zinc-500">
-                  No runs yet. Send a message or inject an event from World.
-                </td>
+                <th className="px-4 py-2.5 font-medium">Started</th>
+                <th className="px-3 py-2.5 font-medium">Trigger</th>
+                <th className="px-3 py-2.5 font-medium">Status</th>
+                <th className="px-3 py-2.5 font-medium">Outcome</th>
+                <th className="px-3 py-2.5 text-right font-medium">Model</th>
+                <th className="px-3 py-2.5 text-right font-medium">Steps</th>
+                <th className="px-3 py-2.5 text-right font-medium">Duration</th>
+                <th className="px-3 py-2.5"></th>
               </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {list.map((r) => (
+                <tr key={r.id} className="border-b border-line/40 transition last:border-0 hover:bg-ink-850/60">
+                  <td className="px-4 py-2.5"><Time ms={r.started_at} /></td>
+                  <td className="px-3 py-2.5"><Badge tone={r.trigger === "dream" ? "violet" : r.trigger === "resume" ? "blue" : "gray"}>{r.trigger}</Badge></td>
+                  <td className="px-3 py-2.5"><Badge tone={toneForStatus(r.status)}>{r.status}</Badge></td>
+                  <td className="px-3 py-2.5">{r.outcome ? <Badge tone={toneForStatus(r.outcome)}>{r.outcome}</Badge> : <span className="text-mist-faint">—</span>}</td>
+                  <td className="px-3 py-2.5 text-right font-mono text-xs text-mist-dim">{r.model_calls}</td>
+                  <td className="px-3 py-2.5 text-right font-mono text-xs text-mist-dim">{r.steps_count}</td>
+                  <td className="px-3 py-2.5 text-right font-mono text-xs text-mist-dim">
+                    {r.ended_at ? `${r.ended_at - r.started_at} ms` : "—"}
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <Link href={`/runs/${r.id}`} className="text-xs font-medium text-sky hover:text-accent">
+                      trace →
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {list.length === 0 ? (
+          <div className="p-4">
+            <EmptyState title="No runs yet." hint="Send a message in Threads or inject an event from World." />
+          </div>
+        ) : null}
+      </Panel>
+      <p className="mt-3 text-xs text-mist-faint">
+        Sessions: {Array.from(new Set(list.map((r) => r.session_id))).map((s) => shortId(s)).join(" · ") || "—"}
+      </p>
     </div>
   );
 }
