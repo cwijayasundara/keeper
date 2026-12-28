@@ -1,4 +1,4 @@
-use crate::db::Db;
+use keeper_core::db::Db;
 
 #[derive(Clone, Debug, serde::Serialize, sqlx::FromRow)]
 pub struct NoteMeta {
@@ -39,7 +39,7 @@ pub async fn get(db: &Db, name: &str) -> anyhow::Result<Option<String>> {
 
 /// Returns `true` when content was inserted or changed.
 pub async fn put(db: &Db, name: &str, content: &str, now: i64) -> anyhow::Result<bool> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     if !valid_name(name) {
         anyhow::bail!("invalid note name: {name}");
     }

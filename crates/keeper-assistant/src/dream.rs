@@ -1,6 +1,6 @@
-use crate::db::Db;
-use crate::model::ChatMessage;
-use crate::store::memory;
+use keeper_core::db::Db;
+use keeper_core::model::ChatMessage;
+use keeper_core::store::memory;
 use sqlx::Row;
 
 fn digest_section(title: &str, lines: Vec<String>) -> String {

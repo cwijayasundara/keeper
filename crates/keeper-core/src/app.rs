@@ -187,7 +187,7 @@ impl AppRegistry {
 
     pub async fn execute_tool(&self, ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
         match self.find_tool(&call.name) {
-            Some(tool) => tool.execute(ctx, call.args.clone()).await,
+            Some(tool) => tool.execute(ctx, call).await,
             None => ToolResult::err(format!("unknown tool: {}", call.name)),
         }
     }

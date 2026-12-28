@@ -17,10 +17,10 @@ pub struct SandboxSpec {
     pub credential_hosts: Vec<String>,
 }
 
-pub fn spec_for(policy: &crate::policy::Policy) -> SandboxSpec {
+pub fn spec_for(policy: &keeper_core::policy::Policy) -> SandboxSpec {
     SandboxSpec {
         egress_allow_hosts: policy.egress.allow_hosts.clone(),
-        credential_hosts: crate::secrets::hosts(),
+        credential_hosts: keeper_core::secrets::hosts(),
     }
 }
 
@@ -158,6 +158,15 @@ impl Sandbox for HttpSandbox {
 }
 
 static GLOBAL: OnceLock<Arc<dyn Sandbox>> = OnceLock::new();
+
+/// Initialize the process-wide sandbox from CLI flags (assistant app / legacy tools).
+pub fn init_from_cli(url: Option<&str>, token: Option<String>, cli: Option<std::path::PathBuf>) {
+    if let Some(program) = cli {
+        init(Arc::new(CliSandbox::new(program)));
+    } else if let Some(url) = url {
+        init(Arc::new(HttpSandbox::new(url, token)));
+    }
+}
 
 pub fn init(sb: Arc<dyn Sandbox>) {
     let _ = GLOBAL.set(sb);

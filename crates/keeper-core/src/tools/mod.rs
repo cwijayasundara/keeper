@@ -3,7 +3,7 @@
 //! App-specific tools live in app crates and are registered through `App::tools()`.
 use crate::clock::Clock;
 use crate::db::Db;
-use crate::model::ToolSpec;
+use crate::model::{ToolCall, ToolSpec};
 use crate::policy::Policy;
 use crate::store::{memory, timers};
 use async_trait::async_trait;
@@ -62,7 +62,7 @@ pub trait Tool: Send + Sync {
     fn mutates_memory(&self) -> bool {
         false
     }
-    async fn execute(&self, ctx: &ToolContext<'_>, args: Value) -> ToolResult;
+    async fn execute(&self, ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult;
 }
 
 pub fn empty_object() -> Value {
@@ -116,7 +116,7 @@ impl Tool for ListMemoryTool {
             empty_object(),
         )
     }
-    async fn execute(&self, ctx: &ToolContext<'_>, _args: Value) -> ToolResult {
+    async fn execute(&self, ctx: &ToolContext<'_>, _call: &ToolCall) -> ToolResult {
         match memory::list(ctx.db).await {
             Ok(list) => ToolResult::ok(serde_json::to_string(&list).unwrap_or_default()),
             Err(e) => ToolResult::err(e.to_string()),
@@ -139,8 +139,8 @@ impl Tool for ReadMemoryTool {
             }),
         )
     }
-    async fn execute(&self, ctx: &ToolContext<'_>, args: Value) -> ToolResult {
-        let args: PathArgs = match parse_args("read_memory", &args) {
+    async fn execute(&self, ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
+        let args: PathArgs = match parse_args("read_memory", &call.args) {
             Ok(a) => a,
             Err(e) => return e,
         };
@@ -170,8 +170,8 @@ impl Tool for WriteMemoryTool {
     fn mutates_memory(&self) -> bool {
         true
     }
-    async fn execute(&self, ctx: &ToolContext<'_>, args: Value) -> ToolResult {
-        let args: WriteMemoryArgs = match parse_args("write_memory", &args) {
+    async fn execute(&self, ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
+        let args: WriteMemoryArgs = match parse_args("write_memory", &call.args) {
             Ok(a) => a,
             Err(e) => return e,
         };
@@ -208,8 +208,8 @@ impl Tool for DeleteMemoryTool {
     fn mutates_memory(&self) -> bool {
         true
     }
-    async fn execute(&self, ctx: &ToolContext<'_>, args: Value) -> ToolResult {
-        let args: PathArgs = match parse_args("delete_memory", &args) {
+    async fn execute(&self, ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
+        let args: PathArgs = match parse_args("delete_memory", &call.args) {
             Ok(a) => a,
             Err(e) => return e,
         };
@@ -239,8 +239,8 @@ impl Tool for ScheduleFollowupTool {
             }),
         )
     }
-    async fn execute(&self, ctx: &ToolContext<'_>, args: Value) -> ToolResult {
-        let args: FollowupArgs = match parse_args("schedule_followup", &args) {
+    async fn execute(&self, ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
+        let args: FollowupArgs = match parse_args("schedule_followup", &call.args) {
             Ok(a) => a,
             Err(e) => return e,
         };
@@ -283,8 +283,8 @@ impl Tool for ScheduleRecurringTool {
             }),
         )
     }
-    async fn execute(&self, ctx: &ToolContext<'_>, args: Value) -> ToolResult {
-        let args: RecurringArgs = match parse_args("schedule_recurring", &args) {
+    async fn execute(&self, ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
+        let args: RecurringArgs = match parse_args("schedule_recurring", &call.args) {
             Ok(a) => a,
             Err(e) => return e,
         };

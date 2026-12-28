@@ -1,4 +1,4 @@
-use crate::db::Db;
+use keeper_core::db::Db;
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::FromRow;
@@ -22,7 +22,7 @@ pub async fn record(
     detail: Value,
     now: i64,
 ) -> anyhow::Result<i64> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     let res =
         sqlx::query("INSERT INTO feedback(at, actor, kind, target, detail) VALUES(?,?,?,?,?)")
             .bind(now)

@@ -1,6 +1,6 @@
 //! Goal-oriented metrics: deterministic, database-computed scores the model cannot forge.
-use crate::db::Db;
 use crate::store::goals as store;
+use keeper_core::db::Db;
 
 #[derive(Clone, Copy, Debug)]
 pub struct MetricDef {

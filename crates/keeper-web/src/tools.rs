@@ -3,7 +3,7 @@ use crate::net::{FetchError, fetch_with_headers};
 use crate::paging::{excerpt, to_text};
 use crate::search::global;
 use async_trait::async_trait;
-use keeper_core::model::ToolSpec;
+use keeper_core::model::{ToolCall, ToolSpec};
 use keeper_core::secrets::{global as secrets_global, headers_for_url};
 use keeper_core::tools::{Tool, ToolContext, ToolResult, empty_object, parse_args, spec};
 use serde::Deserialize;
@@ -46,8 +46,8 @@ impl Tool for FetchUrlTool {
             }),
         )
     }
-    async fn execute(&self, ctx: &ToolContext<'_>, args: Value) -> ToolResult {
-        let args: FetchArgs = match parse_args("fetch_url", &args) {
+    async fn execute(&self, ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
+        let args: FetchArgs = match parse_args("fetch_url", &call.args) {
             Ok(a) => a,
             Err(e) => return e,
         };
@@ -116,8 +116,8 @@ impl Tool for WebSearchTool {
             }),
         )
     }
-    async fn execute(&self, _ctx: &ToolContext<'_>, args: Value) -> ToolResult {
-        let args: WebSearchArgs = match parse_args("web_search", &args) {
+    async fn execute(&self, _ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
+        let args: WebSearchArgs = match parse_args("web_search", &call.args) {
             Ok(a) => a,
             Err(e) => return e,
         };
@@ -148,8 +148,8 @@ impl Tool for WebFetchTool {
             ),
         )
     }
-    async fn execute(&self, _ctx: &ToolContext<'_>, args: Value) -> ToolResult {
-        let args: WebFetchArgs = match parse_args("web_fetch", &args) {
+    async fn execute(&self, _ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
+        let args: WebFetchArgs = match parse_args("web_fetch", &call.args) {
             Ok(a) => a,
             Err(e) => return e,
         };

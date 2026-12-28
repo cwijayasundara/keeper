@@ -1,4 +1,4 @@
-use crate::db::Db;
+use keeper_core::db::Db;
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::FromRow;
@@ -38,7 +38,7 @@ pub struct NewGoal {
 }
 
 pub async fn create(db: &Db, g: NewGoal, now: i64) -> anyhow::Result<Goal> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query(
         "INSERT INTO goals(id, title, description, metric_key, target, comparison, horizon, status, created_at, updated_at)
@@ -89,7 +89,7 @@ pub async fn get(db: &Db, id: &str) -> anyhow::Result<Option<Goal>> {
 }
 
 pub async fn update_status(db: &Db, id: &str, status: &str, now: i64) -> anyhow::Result<bool> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     let res = sqlx::query("UPDATE goals SET status=?, updated_at=? WHERE id=?")
         .bind(status)
         .bind(now)
@@ -108,7 +108,7 @@ pub async fn add_snapshot(
     note: Option<&str>,
     now: i64,
 ) -> anyhow::Result<GoalSnapshot> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let res = sqlx::query(
         "INSERT INTO goal_snapshots(goal_id, value, evidence, taken_at, run_id, note) VALUES(?,?,?,?,?,?)",
