@@ -77,7 +77,7 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
     };
 
     // Available tools come from the app registry; denied tools are hidden entirely.
-    let tools: Vec<crate::model::ToolSpec> = deps.apps.available_specs(&deps.policy, memory_only);
+    let tools: Vec<crate::model::ToolSpec> = deps.apps.available_specs(deps.policy, memory_only);
     let mut history = sessions::history(deps.db, &session_id, context::HISTORY_LIMIT).await?;
     let memory_text = context::memory_block(deps.db).await?;
     context::maybe_compact(

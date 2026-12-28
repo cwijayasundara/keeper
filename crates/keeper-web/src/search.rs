@@ -1,5 +1,5 @@
 //! Search: site APIs and, for the open web, Bing's result page. Everything returned is untrusted.
-use crate::web::net::{FetchError, Fetcher, NetFetcher, Page};
+use crate::net::{FetchError, Fetcher, NetFetcher, Page};
 use regex::Regex;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -36,7 +36,7 @@ fn strip_tags(text: &str) -> String {
             _ => {}
         }
     }
-    crate::web::paging::decode_entities(&out)
+    crate::paging::decode_entities(&out)
 }
 
 fn plain(text: &str, max: usize) -> String {
@@ -109,7 +109,7 @@ pub fn source_url(source: &str, query: &str) -> Option<String> {
 }
 
 fn bing_target(href: &str) -> String {
-    let href_un = crate::web::paging::decode_entities(href);
+    let href_un = crate::paging::decode_entities(href);
     let Ok(parsed) = reqwest::Url::parse(&href_un) else {
         return href_un;
     };
