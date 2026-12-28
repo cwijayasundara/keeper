@@ -30,6 +30,12 @@ pub struct NewsConfig {
     pub x_bearer_token: Option<String>,
     /// Base URL of the X API (override for mock servers in tests; default https://api.x.com).
     pub x_api_base: String,
+    /// Base URL of the Bluesky public API (override for mock servers in tests).
+    pub bluesky_api_base: String,
+    /// Base URL of the Hacker News Algolia API (override for mock servers in tests).
+    pub hn_api_base: String,
+    /// Optional `follow.toml` path synced into sources on startup.
+    pub follow_file: Option<std::path::PathBuf>,
 }
 
 impl std::fmt::Debug for NewsConfig {
@@ -42,6 +48,9 @@ impl std::fmt::Debug for NewsConfig {
                 &self.x_bearer_token.as_ref().map(|_| "<redacted>"),
             )
             .field("x_api_base", &self.x_api_base)
+            .field("bluesky_api_base", &self.bluesky_api_base)
+            .field("hn_api_base", &self.hn_api_base)
+            .field("follow_file", &self.follow_file)
             .finish()
     }
 }
@@ -53,6 +62,9 @@ impl Default for NewsConfig {
             seed_default_sources: true,
             x_bearer_token: None,
             x_api_base: crate::x::DEFAULT_X_API_BASE.to_string(),
+            bluesky_api_base: crate::bluesky::DEFAULT_BLUESKY_API_BASE.to_string(),
+            hn_api_base: crate::hn::DEFAULT_HN_API_BASE.to_string(),
+            follow_file: None,
         }
     }
 }
@@ -145,6 +157,25 @@ impl App for NewsApp {
 
     async fn seed(&self, db: &Db, clock: &Clock, data_dir: &Path) -> anyhow::Result<()> {
         seed_news(db, clock, data_dir, self.config.seed_default_sources).await?;
+        // Pause previously-seeded default X accounts when no X token is configured (paid X is
+        // optional); user-added or config-managed X accounts are never touched.
+        if self
+            .config
+            .x_bearer_token
+            .as_deref()
+            .map(|t| t.trim().is_empty())
+            .unwrap_or(true)
+        {
+            for s in crate::store::sources::list(db).await? {
+                if s.kind == "x" && s.seeded == 1 && s.enabled == 1 {
+                    crate::store::sources::set_enabled(db, &s.id, false, clock.now_ms()).await?;
+                    tracing::info!(source = %s.name, "paused seeded default X source (no X_BEARER_TOKEN configured)");
+                }
+            }
+        }
+        if let Some(path) = &self.config.follow_file {
+            crate::follow::sync_follow_config(db, path, clock.now_ms()).await?;
+        }
         Ok(())
     }
 

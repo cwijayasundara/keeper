@@ -122,7 +122,7 @@ async fn generate_locked(state: &AppState, date: &str, now: i64) -> anyhow::Resu
         .collect();
     let x_ids: HashSet<String> = srcs
         .iter()
-        .filter(|s| s.kind == "x")
+        .filter(|s| matches!(s.kind.as_str(), "x" | "bluesky"))
         .map(|s| s.id.clone())
         .collect();
     let (x_items, web_items): (Vec<NewsItem>, Vec<NewsItem>) = all_items

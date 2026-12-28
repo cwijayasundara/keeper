@@ -118,15 +118,36 @@ fn like_needle(raw: &str) -> String {
     )
 }
 
+fn kind_list(v: &Option<String>) -> Vec<String> {
+    v.as_deref()
+        .unwrap_or("")
+        .split(',')
+        .map(|k| k.trim().to_ascii_lowercase())
+        .filter(|k| !k.is_empty())
+        .collect()
+}
+
+fn placeholders(n: usize) -> String {
+    vec!["?"; n].join(",")
+}
+
 fn push_scope_filters(sql: &mut String, f: &ItemFilter) {
     if f.source_id.is_some() {
         sql.push_str(" AND source_id=?");
     }
-    if f.source_kind.is_some() {
-        sql.push_str(" AND source_id IN (SELECT id FROM sources WHERE kind=?)");
+    let inc = kind_list(&f.source_kind);
+    if !inc.is_empty() {
+        sql.push_str(&format!(
+            " AND source_id IN (SELECT id FROM sources WHERE kind IN ({}))",
+            placeholders(inc.len())
+        ));
     }
-    if f.exclude_source_kind.is_some() {
-        sql.push_str(" AND source_id NOT IN (SELECT id FROM sources WHERE kind=?)");
+    let exc = kind_list(&f.exclude_source_kind);
+    if !exc.is_empty() {
+        sql.push_str(&format!(
+            " AND source_id NOT IN (SELECT id FROM sources WHERE kind IN ({}))",
+            placeholders(exc.len())
+        ));
     }
     if f.q.as_ref().map(|q| !q.trim().is_empty()).unwrap_or(false) {
         sql.push_str(" AND (title LIKE ? ESCAPE '\\' OR COALESCE(summary,'') LIKE ? ESCAPE '\\')");
@@ -145,15 +166,15 @@ pub async fn list(db: &Db, f: &ItemFilter) -> anyhow::Result<Vec<NewsItem>> {
     if f.before_id.is_some() {
         sql.push_str(" AND id < ?");
     }
-    sql.push_str(" ORDER BY first_seen_at DESC, id DESC LIMIT ?");
+    sql.push_str(" ORDER BY COALESCE(published_at, first_seen_at) DESC, id DESC LIMIT ?");
     let mut q = sqlx::query_as::<_, NewsItem>(sqlx::AssertSqlSafe(sql));
     if let Some(s) = &f.source_id {
         q = q.bind(s);
     }
-    if let Some(k) = &f.source_kind {
+    for k in kind_list(&f.source_kind) {
         q = q.bind(k);
     }
-    if let Some(k) = &f.exclude_source_kind {
+    for k in kind_list(&f.exclude_source_kind) {
         q = q.bind(k);
     }
     if let Some(raw) = f.q.as_ref().filter(|q| !q.trim().is_empty()) {
@@ -179,10 +200,10 @@ pub async fn unread_count_filtered(db: &Db, f: &ItemFilter) -> anyhow::Result<i6
     if let Some(s) = &f.source_id {
         q = q.bind(s);
     }
-    if let Some(k) = &f.source_kind {
+    for k in kind_list(&f.source_kind) {
         q = q.bind(k);
     }
-    if let Some(k) = &f.exclude_source_kind {
+    for k in kind_list(&f.exclude_source_kind) {
         q = q.bind(k);
     }
     if let Some(raw) = f.q.as_ref().filter(|q| !q.trim().is_empty()) {
@@ -221,20 +242,38 @@ pub async fn mark_all_read(
     if source_id.is_some() {
         sql.push_str(" AND source_id=?");
     }
-    if source_kind.is_some() {
-        sql.push_str(" AND source_id IN (SELECT id FROM sources WHERE kind=?)");
+    let inc: Vec<String> = source_kind
+        .unwrap_or("")
+        .split(',')
+        .map(|k| k.trim().to_ascii_lowercase())
+        .filter(|k| !k.is_empty())
+        .collect();
+    if !inc.is_empty() {
+        sql.push_str(&format!(
+            " AND source_id IN (SELECT id FROM sources WHERE kind IN ({}))",
+            placeholders(inc.len())
+        ));
     }
-    if exclude_source_kind.is_some() {
-        sql.push_str(" AND source_id NOT IN (SELECT id FROM sources WHERE kind=?)");
+    let exc: Vec<String> = exclude_source_kind
+        .unwrap_or("")
+        .split(',')
+        .map(|k| k.trim().to_ascii_lowercase())
+        .filter(|k| !k.is_empty())
+        .collect();
+    if !exc.is_empty() {
+        sql.push_str(&format!(
+            " AND source_id NOT IN (SELECT id FROM sources WHERE kind IN ({}))",
+            placeholders(exc.len())
+        ));
     }
     let mut q = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(now);
     if let Some(s) = source_id {
         q = q.bind(s);
     }
-    if let Some(k) = source_kind {
+    for k in inc {
         q = q.bind(k);
     }
-    if let Some(k) = exclude_source_kind {
+    for k in exc {
         q = q.bind(k);
     }
     let res = q.execute(db).await?;

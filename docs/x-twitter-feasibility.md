@@ -1,8 +1,11 @@
 # Can Keeper consume feeds from X (Twitter)? — Feasibility (checked 2026-12-28)
 
-> **Status: implemented** as the `x` source kind (`crates/keeper-news/src/x.rs`), seeded with
-> @hwchase17, @LangChain, @AnthropicAI, @addyosmani, @OpenAI, with a separate **X Feed** page,
-> Today "From X" strip and digest "From X" section. See README "Monitoring X (Twitter) accounts".
+> **Status:** paid X support is implemented as the optional `x` source kind
+> (`crates/keeper-news/src/x.rs`), and the **free-first stack is implemented**:
+> `bluesky` source kind (Bluesky public API, including X→Bluesky mirrors), `hn` source kind
+> (HN Algolia API), extra RSS defaults, a shared **Following** page/feed, and `follow.toml`
+> config sync. Default seeds are free; seeded X defaults are paused without `X_BEARER_TOKEN`.
+> See README "Following people: free sources (Bluesky, Hacker News, RSS) + optional X".
 
 **Short answer: yes, via the official X API v2 using an app-only Bearer token and pay-per-use
 credits. There is no real RSS feed for X accounts.** Direct HTML scraping of x.com requires

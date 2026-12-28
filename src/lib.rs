@@ -48,7 +48,7 @@ pub mod agent {
 }
 
 pub mod news {
-    pub use keeper_news::{digest, parse, poller, render, settings, url, x};
+    pub use keeper_news::{bluesky, digest, follow, hn, parse, poller, render, settings, url, x};
 }
 
 pub mod web {

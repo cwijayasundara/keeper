@@ -34,13 +34,21 @@ const DEFAULT_NEWS_SOURCES: [(&str, &str, &str); 5] = [
     ),
 ];
 
-/// Default X (Twitter) accounts seeded as `kind = "x"` sources (editable/deletable in the UI).
-const DEFAULT_X_SOURCES: [(&str, &str); 5] = [
-    ("@hwchase17", "hwchase17"),
-    ("@LangChain", "langchain"),
-    ("@AnthropicAI", "anthropicai"),
-    ("@addyosmani", "addyosmani"),
-    ("@OpenAI", "openai"),
+/// Default free social sources seeded on a fresh data dir: Bluesky accounts / X→Bluesky
+/// mirrors for the labs and people we follow (free public API, no token), plus HN searches.
+const DEFAULT_BLUESKY_SOURCES: [(&str, &str); 5] = [
+    ("OpenAI (Bluesky mirror)", "openai.xmirror.bot"),
+    ("Anthropic (Bluesky mirror)", "anthropicai.xmirror.bot"),
+    ("Addy Osmani (Bluesky bot)", "addyosmanibot.bsky.social"),
+    ("LangChain (Bluesky)", "langchain.bsky.social"),
+    ("Addy Osmani (Bluesky)", "addyosmani.bsky.social"),
+];
+
+const DEFAULT_HN_QUERIES: [&str; 3] = ["OpenAI", "Anthropic", "AI agents"];
+
+const DEFAULT_FREE_RSS: [(&str, &str, &str); 2] = [
+    ("LangChain Blog", "https://blog.langchain.com/rss.xml", "AI"),
+    ("Addy Osmani Blog", "https://addyosmani.com/feed.xml", "AI"),
 ];
 
 #[derive(Deserialize)]
@@ -61,9 +69,9 @@ struct SourceEntry {
     include_pattern: Option<String>,
 }
 
-async fn seed_x_defaults(db: &Db, now: i64) -> anyhow::Result<()> {
-    for (name, handle) in DEFAULT_X_SOURCES {
-        let url = crate::x::profile_url(handle);
+async fn seed_free_defaults(db: &Db, now: i64) -> anyhow::Result<()> {
+    for (name, handle) in DEFAULT_BLUESKY_SOURCES {
+        let url = crate::bluesky::profile_url(handle);
         if sources::get_by_url(db, &url).await?.is_some() {
             continue;
         }
@@ -72,8 +80,48 @@ async fn seed_x_defaults(db: &Db, now: i64) -> anyhow::Result<()> {
             sources::NewSource {
                 name: name.to_string(),
                 url,
-                kind: Some("x".into()),
-                category: Some("X".into()),
+                kind: Some("bluesky".into()),
+                category: Some("AI".into()),
+                enabled: Some(true),
+                seeded: true,
+                ..Default::default()
+            },
+            now,
+        )
+        .await?;
+    }
+    for query in DEFAULT_HN_QUERIES {
+        let url = crate::hn::query_url(query);
+        if sources::get_by_url(db, &url).await?.is_some() {
+            continue;
+        }
+        sources::create(
+            db,
+            sources::NewSource {
+                name: format!("HN: {query}"),
+                url,
+                kind: Some("hn".into()),
+                category: Some("Hacker News".into()),
+                enabled: Some(true),
+                seeded: true,
+                ..Default::default()
+            },
+            now,
+        )
+        .await?;
+    }
+    for (name, url, category) in DEFAULT_FREE_RSS {
+        let url = crate::url::canonical(url, None).unwrap_or_else(|| url.to_string());
+        if sources::get_by_url(db, &url).await?.is_some() {
+            continue;
+        }
+        sources::create(
+            db,
+            sources::NewSource {
+                name: name.to_string(),
+                url,
+                kind: Some("rss".into()),
+                category: Some(category.to_string()),
                 enabled: Some(true),
                 seeded: true,
                 ..Default::default()
@@ -113,7 +161,7 @@ async fn seed_sources(
         }
     }
     if seed_default_sources {
-        seed_x_defaults(db, now).await?;
+        seed_free_defaults(db, now).await?;
     }
     let file = data_dir.join("sources.toml");
     if let Ok(raw) = std::fs::read_to_string(&file) {
@@ -173,13 +221,15 @@ pub async fn seed_news(
     let now = clock.now_ms();
     if meta::get(db, "seeded:news").await?.as_deref() == Some("1") {
         // Existing news installation: never re-seed web sources, but upgrade old installs once
-        // with the default X accounts (guarded by `seeded:news:x`).
-        if meta::get(db, "seeded:news:x").await?.as_deref() != Some("1") {
+        // with the default free social sources (Bluesky / HN / RSS).
+        if meta::get(db, "seeded:news:free").await?.as_deref() != Some("1") {
             if seed_default_sources {
-                seed_x_defaults(db, now).await?;
-                tracing::info!("added default X accounts to existing news data dir");
+                seed_free_defaults(db, now).await?;
+                tracing::info!(
+                    "added default free follows (Bluesky/HN/RSS) to existing news data dir"
+                );
             }
-            meta::set(db, "seeded:news:x", "1").await?;
+            meta::set(db, "seeded:news:free", "1").await?;
         }
         return Ok(false);
     }
@@ -187,11 +237,11 @@ pub async fn seed_news(
     if existing_profile.as_deref() == Some("news") {
         // Existing news installation (older binary or restart after user edits): never re-seed.
         meta::set(db, "seeded:news", "1").await?;
-        if meta::get(db, "seeded:news:x").await?.as_deref() != Some("1") {
+        if meta::get(db, "seeded:news:free").await?.as_deref() != Some("1") {
             if seed_default_sources {
-                seed_x_defaults(db, now).await?;
+                seed_free_defaults(db, now).await?;
             }
-            meta::set(db, "seeded:news:x", "1").await?;
+            meta::set(db, "seeded:news:free", "1").await?;
         }
         return Ok(false);
     }
@@ -206,7 +256,7 @@ pub async fn seed_news(
         seed_sources(seed_default_sources, db, data_dir, now).await?;
         meta::set(db, "profile", "news").await?;
         meta::set(db, "seeded:news", "1").await?;
-        meta::set(db, "seeded:news:x", "1").await?;
+        meta::set(db, "seeded:news:free", "1").await?;
         tracing::info!("upgraded existing data dir to the news profile");
         return Ok(true);
     }
@@ -220,6 +270,6 @@ pub async fn seed_news(
     meta::set(db, "profile", "news").await?;
     meta::set(db, "seeded", "1").await?;
     meta::set(db, "seeded:news", "1").await?;
-    meta::set(db, "seeded:news:x", "1").await?;
+    meta::set(db, "seeded:news:free", "1").await?;
     Ok(true)
 }

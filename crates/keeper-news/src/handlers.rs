@@ -30,17 +30,55 @@ pub struct SourceBody {
 /// Normalize an `x` source: accept `@handle`, `handle`, `x.com/handle`, `twitter.com/handle`
 /// or a profile/post URL; store the canonical `https://x.com/<handle>` and default the name.
 fn normalize_x_source(s: &mut sources::NewSource) -> Result<(), ApiError> {
-    if s.kind.as_deref() != Some("x") {
-        return Ok(());
-    }
-    let handle = crate::x::parse_handle(&s.url).ok_or_else(|| {
-        ApiError::bad(
-            "X source URL must be an X handle or profile URL (e.g. @OpenAI or https://x.com/OpenAI)",
-        )
-    })?;
-    s.url = crate::x::profile_url(&handle);
-    if s.name.trim().is_empty() {
-        s.name = format!("@{handle}");
+    match s.kind.as_deref() {
+        Some("x") => {
+            let handle = crate::x::parse_handle(&s.url).ok_or_else(|| {
+                ApiError::bad(
+                    "X source URL must be an X handle or profile URL (e.g. @OpenAI or https://x.com/OpenAI)",
+                )
+            })?;
+            s.url = crate::x::profile_url(&handle);
+            if s.name.trim().is_empty() {
+                s.name = format!("@{handle}");
+            }
+        }
+        Some("bluesky") => {
+            let handle = crate::bluesky::parse_handle(&s.url).ok_or_else(|| {
+                ApiError::bad(
+                    "Bluesky source must be a handle or profile URL (e.g. @openai.xmirror.bot or https://bsky.app/profile/openai.xmirror.bot)",
+                )
+            })?;
+            s.url = crate::bluesky::profile_url(&handle);
+            if s.name.trim().is_empty() {
+                s.name = format!("@{handle}");
+            }
+            if s.category
+                .as_deref()
+                .map(|c| c.trim().is_empty())
+                .unwrap_or(true)
+            {
+                s.category = Some("Bluesky".into());
+            }
+        }
+        Some("hn") => {
+            let query = crate::hn::parse_query(&s.url).ok_or_else(|| {
+                ApiError::bad(
+                    "Hacker News source must be a search query (e.g. OpenAI) or hn.algolia.com/?query=OpenAI URL",
+                )
+            })?;
+            s.url = crate::hn::query_url(&query);
+            if s.name.trim().is_empty() {
+                s.name = format!("HN: {query}");
+            }
+            if s.category
+                .as_deref()
+                .map(|c| c.trim().is_empty())
+                .unwrap_or(true)
+            {
+                s.category = Some("Hacker News".into());
+            }
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -56,7 +94,9 @@ fn validate_source(s: &sources::NewSource) -> Result<(), ApiError> {
     }
     let kind = s.kind.as_deref().unwrap_or("auto");
     if !sources::KINDS.contains(&kind) {
-        return Err(ApiError::bad("kind must be auto|rss|atom|html|x"));
+        return Err(ApiError::bad(
+            "kind must be auto|rss|atom|html|x|bluesky|hn",
+        ));
     }
     if let Some(i) = s.fetch_interval_minutes
         && !(5..=1440).contains(&i)

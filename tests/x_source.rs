@@ -31,6 +31,7 @@ fn x_cfg(api_base: &str, token: Option<&str>) -> NewsConfig {
         seed_default_sources: false,
         x_bearer_token: token.map(|s| s.to_string()),
         x_api_base: api_base.to_string(),
+        ..Default::default()
     }
 }
 
@@ -571,14 +572,14 @@ async fn x_items_are_separate_in_queries_and_digest() {
         .unwrap();
     assert_eq!(digest.item_count, 2);
     let html = &digest.html;
-    let from_x_at = html.find("<h2>From X</h2>").expect("From X section");
+    let from_x_at = html.find("<h2>Following</h2>").expect("Following section");
     let web_at = html.find("Web Source").expect("web section");
     assert!(web_at < from_x_at, "X section must come after web sections");
     let x_part = &html[from_x_at..];
     assert!(x_part.contains("Full tweet one text"), "{x_part}");
     assert!(x_part.contains("@openai"), "{x_part}");
     assert!(x_part.contains("https://x.com/openai/status/1900000000000000001"));
-    assert!(digest.markdown.contains("## From X"));
+    assert!(digest.markdown.contains("## Following"));
     assert!(digest.markdown.contains("**@openai**"));
     // digest_items contains both items
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM digest_items WHERE digest_id=?")

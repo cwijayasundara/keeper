@@ -3,17 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  IconFollowing,
   IconItems,
   IconRuns,
   IconSettings,
   IconSources,
   IconToday,
-  IconXLogo,
 } from "./Icons";
 
 const NAV = [
   { href: "/", label: "Today", Icon: IconToday },
-  { href: "/x", label: "X Feed", Icon: IconXLogo },
+  { href: "/following", label: "Following", Icon: IconFollowing },
   { href: "/sources", label: "Sources", Icon: IconSources },
   { href: "/items", label: "Items", Icon: IconItems },
   { href: "/runs", label: "Runs", Icon: IconRuns },

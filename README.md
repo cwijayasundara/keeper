@@ -10,8 +10,11 @@ original assistant/GTM demo remains available behind `--profile assistant`.
   `sources.toml`): RSS/Atom feeds are auto-discovered; plain HTML news pages fall
   back to headline-link extraction. A fresh data dir starts with five example
   sources (Anthropic Engineering/Research, Claude Dev, OpenAI Engineering,
-  Google DeepMind) plus five X accounts (@hwchase17, @LangChain, @AnthropicAI,
-  @addyosmani, @OpenAI) — all editable/deletable in the UI.
+  Google DeepMind) plus free follows: Bluesky accounts (Bluesky/X-mirror accounts for
+  OpenAI, Anthropic, Addy Osmani, LangChain), three Hacker News searches and two extra
+  RSS feeds (LangChain Blog, Addy Osmani Blog) — all editable/deletable in the UI and
+  extensible from `follow.toml`. Paid X accounts remain optional via
+  `X_BEARER_TOKEN`.
 - **Deterministic ingestion** — polling runs in Rust with no model involved:
   SSRF-safe fetch (`crates/keeper-web/src/net.rs`), feed parsing (`feed-rs`), HTML extraction
   (`scraper`), canonical-URL dedupe (tracking params stripped).
@@ -228,6 +231,9 @@ With only `FIREWORKS_API_KEY` in `./.env`, `keeper serve` uses
 | `--news-allow-private-hosts` `KEEPER_NEWS_ALLOW_PRIVATE_HOSTS` | `false` | opt-in for intranet/tests: allow loopback/private IPs and non-80/443 ports |
 | `--x-bearer-token` `KEEPER_X_BEARER_TOKEN` (or `X_BEARER_TOKEN` in `.env`) | none | app-only X API v2 Bearer token for `kind = "x"` sources |
 | `--x-api-base` `KEEPER_X_API_BASE` | `https://api.x.com` | X API base URL override (tests/mock servers) |
+| `--bluesky-api-base` `KEEPER_BLUESKY_API_BASE` | `https://public.api.bsky.app` | Bluesky public API base URL override (tests/mock servers) |
+| `--hn-api-base` `KEEPER_HN_API_BASE` | `https://hn.algolia.com` | Hacker News Algolia API base URL override (tests/mock servers) |
+| `--follow-config` `KEEPER_FOLLOW_CONFIG` | auto: `<data-dir>/follow.toml` else `./follow.toml` | declarative `follow.toml` synced into sources on startup |
 | `--clock-scale`, `--clock-start` | `1.0`, now | simulated clock (e.g. `--clock-scale 0` freezes time for demos/tests) |
 | `--ui-origin` | `http://localhost:3000` | allowed console origin(s), comma-separated; loopback aliases (`localhost`, `127.0.0.1`, `[::1]`) on the same port are added automatically |
 | `--run-workers` | `4` | legacy agent loop workers (unused by news polling) |
@@ -247,20 +253,26 @@ A fresh `news` data dir seeds (marked `seeded=1`, editable/deletable in **Source
 - OpenAI Engineering — https://openai.com/news/engineering/
 - Google DeepMind — https://blog.google/innovation-and-ai/models-and-research/google-deepmind/
 
-Default **X accounts** (`kind = "x"`, category `X`) are also seeded:
+Default **free follows** are also seeded (no tokens needed):
 
-- @hwchase17 — https://x.com/hwchase17
-- @LangChain — https://x.com/langchain
-- @AnthropicAI — https://x.com/anthropicai
-- @addyosmani — https://x.com/addyosmani
-- @OpenAI — https://x.com/openai
+- **Bluesky** (`kind = "bluesky"`): OpenAI (Bluesky mirror) `openai.xmirror.bot`, Anthropic
+  (Bluesky mirror) `anthropicai.xmirror.bot`, Addy Osmani (Bluesky bot)
+  `addyosmanibot.bsky.social`, LangChain (Bluesky) `langchain.bsky.social`, Addy Osmani
+  (Bluesky) `addyosmani.bsky.social`.
+- **Hacker News** (`kind = "hn"`): searches `OpenAI`, `Anthropic`, `AI agents`.
+- **RSS** (`kind = "rss"`): LangChain Blog `https://blog.langchain.com/rss.xml`,
+  Addy Osmani Blog `https://addyosmani.com/feed.xml`.
+
+Paid **X accounts** (`kind = "x"`) are no longer seeded by default. Seeded X sources from an
+earlier default are paused automatically when `X_BEARER_TOKEN` is not configured (they stay in
+Sources, editable, if you later add credits).
 
 Existing data directories from the legacy `assistant` profile are upgraded on the
 first start with the news profile: the default sources are imported once and the
 old assistant tables are left in place (hidden from the news UI). A data dir
 already running the news profile is never re-seeded for web sources; older news data dirs
-receive the five default X accounts once on the next startup (guarded separately, so a deleted
-X account is not restored).
+receive the default free follows once on the next startup (guarded separately, so a deleted
+account is not restored).
 
 You can also drop a `<data-dir>/sources.toml` before first start:
 
@@ -276,74 +288,104 @@ max_items = 20
 # include_pattern = "/news/"    # optional URL substring filter
 ```
 
-## Monitoring X (Twitter) accounts
+## Following people: free sources (Bluesky, Hacker News, RSS) + optional X
 
-X has no RSS feed; Keeper uses the **official X API v2** with an app-only Bearer token and
-pay-per-use credits. X posts are stored as normal items (`source_kind = "x"`) but are always
-**shown separately** from website stories:
+Keeper keeps people/lab updates in a separate **Following** feed, distinct from website stories.
+The **free stack** needs no API keys or credits:
 
-- **X Feed** page (`/x`) — dedicated feed with account chips, unread toggle, optimistic
-  read state and mark-all-read scoped to X.
-- **Today** — "From X" strip after the brief; web "Latest stories" exclude X.
-- **Items** — web archive only (X sources are hidden from its filter and mark-all-read).
-- **Daily brief** — website sections as before plus a separate **From X** section in the HTML
-  and Markdown (deterministic, chronological; the model only ranks web stories).
+- **Bluesky** (`kind = "bluesky"`) — free, keyless public API
+  (`https://public.api.bsky.app`). Covers official accounts and X→Bluesky mirror bots:
+  `openai.xmirror.bot`, `anthropicai.xmirror.bot`, `addyosmanibot.bsky.social`,
+  `langchain.bsky.social`, `addyosmani.bsky.social`. Mirror bots are third-party/unofficial —
+  they work today but could lag or stop; use two mirrors for the labs plus official blogs for
+  redundancy.
+- **Hacker News** (`kind = "hn"`) — free keyless Algolia API (`https://hn.algolia.com`) with an
+  incremental `created_at_i` cursor per query. Default queries: `OpenAI`, `Anthropic`,
+  `AI agents`. HN stories are links/news, so they appear in the web **Items**/Latest stories and
+  the main brief sections (not in Following).
+- **Direct RSS/Atom** — LangChain Blog (`https://blog.langchain.com/rss.xml`) covers
+  @LangChain; Addy Osmani Blog (`https://addyosmani.com/feed.xml`); plus existing web sources
+  (Anthropic Engineering/Research, Claude Dev, OpenAI Engineering, Google DeepMind).
+- **Optional extras** — `https://simonwillison.net/atom/everything/` (high-volume AI link blog,
+  commented example in `follow.toml`), Hugging Face blog
+  `https://huggingface.co/blog/feed.xml`, Lobsters `https://lobste.rs/rss`.
 
-### Setup
+### Adding more people from `follow.toml` (config)
 
-1. Create an X developer account + app at `console.x.com` / `developer.x.com`, add a small
-   amount of **pay-per-use credits** (new payers get $20 free credits after adding a card and
-   first purchase). Pricing: **$0.005 per post read**, **$0.010 per user lookup**; the same
-   resource re-requested within a UTC day is not billed again. See
+Drop people in **`follow.toml`** and restart Keeper — no UI clicking required. The repo root
+ships a `follow.toml`; Keeper resolves it as: `--follow-config <path>` /
+`KEEPER_FOLLOW_CONFIG` → `<data-dir>/follow.toml` → `./follow.toml` in the working directory
+(auto-detected only when default seeding is on). On every startup it **upserts** entries by
+normalized URL: creates missing sources and updates name/category/enabled/kind; it never deletes
+sources (UI-added sources and entries removed from the file stay in Sources). Invalid entries
+are logged and skipped.
+
+```toml
+[[bluesky]]
+handle = "someone.bsky.social"     # or https://bsky.app/profile/<handle>
+name = "Someone"                    # optional (defaults to @handle)
+category = "AI"
+# enabled = true                    # optional; omit to preserve the UI pause state
+
+[[hn]]
+query = "LangChain"                 # raw query or hn.algolia.com/?query=...
+
+[[rss]]
+name = "Some Blog"
+url = "https://example.com/feed.xml"
+category = "AI"
+
+# Optional paid X accounts (needs X_BEARER_TOKEN + credits):
+# [[x]]
+# handle = "@OpenAI"
+```
+
+You can also add people in the console: **Sources → New source** with type
+**`bluesky — Bluesky (free)`** (enter `@handle` or profile URL), **`hn — Hacker News search (free)`**
+(enter a query), **`x — X (Twitter, paid)`**, or standard `auto`/`rss`/`atom`/`html`.
+
+### Where followed accounts appear
+
+- **Following** page (`/following`; legacy `/x` redirects here) — dedicated feed for X + Bluesky
+  sources: platform avatars (blue Bluesky / black X), account filter chips, All/Unread toggle,
+  optimistic mark read/unread, mark-all-read scoped to social accounts.
+- **Today** — "From people you follow" strip with the latest 3 social posts; web "Latest stories"
+  exclude X/Bluesky.
+- **Items** — web archive (websites, RSS, Hacker News); social accounts hidden from its filter
+  and mark-all-read.
+- **Daily brief** — website/HN sections as before plus a separate **Following** section at the
+  end of the HTML and Markdown (social posts, newest first; model only ranks web/HN stories).
+
+### Optional paid X (Twitter) accounts
+
+Complete X coverage still needs the official X API v2 with pay-per-use credits; it fits the
+same Following feed. Setup:
+
+1. X developer account + app (`console.x.com` / `developer.x.com`), add pay-per-use credits
+   ($0.005 per post read, $0.010 per user lookup; same resource within a UTC day not billed
+   again; new payers get $20 free credits after adding a card + first purchase). See
    `docs/x-twitter-feasibility.md`.
-2. Generate an **app-only Bearer token** for the app (read access is enough).
-3. Put it in `./.env` (never commit it) and restart the API:
+2. Generate an app-only Bearer token and add it to `./.env`, then restart:
+   `echo 'X_BEARER_TOKEN=your_app_bearer_token' >> .env` (never commit it). Also accepted:
+   `KEEPER_X_BEARER_TOKEN`, `--x-bearer-token`.
+3. Add X accounts via Sources (type `x`, `@handle` / `x.com/handle` / profile URL) or `[[x]]`
+   in `follow.toml`.
 
-```bash
-echo 'X_BEARER_TOKEN=your_app_bearer_token' >> .env
-./target/release/keeper serve
-```
-
-(Keeper also accepts `KEEPER_X_BEARER_TOKEN` or `--x-bearer-token <token>`. Without a token
-the X sources show a clear error on **Sources** / **X Feed**; website sources keep working.)
-
-### Adding accounts from the UI
-
-**Sources → New source**: choose type **`x — X (Twitter)`**, enter `@handle`, `handle`,
-`x.com/handle`, `twitter.com/handle` or a profile URL, name optional (defaults to `@handle`),
-then **Add source**. Same via API:
-
-```bash
-curl -s -X POST http://127.0.0.1:8787/api/sources -H 'content-type: application/json' \
-  -d '{"kind":"x","url":"@karpathy","category":"X"}'
-```
-
-Edit/Pause/Poll now/Delete work like any other source. `Poll now` costs at most one incremental
-timeline request (plus one user lookup the first time per handle, cached in `meta`).
-
-### Cost & scheduling notes
-
-- Polling stores a `since_id` cursor per X source (`meta` key `news:x:since:<source_id>`), so
-  only newly published posts are returned and billed; empty polls return no post resources.
-- Poll interval is editable per source (minimum 5 minutes in validation); **15–60 minutes** is
-  recommended for X. Example: 10 accounts polled every 30 minutes with ~50 new posts/day total
-  ≈ **$0.25/day (~$7.50/month)**; first-run backfill costs `max_items` (min 5) posts per
-  account. Avoid polling the full timeline repeatedly without a cursor.
-- Excludes replies and retweets (`exclude=replies,retweets`); text-only (media is not
-  downloaded); `t.co` links in post text are expanded to their destination URLs; tweet URL is
-  `https://x.com/<handle>/status/<id>`.
-- Errors are recorded on the source row: missing token (`X_BEARER_TOKEN` hint), 401/403
-  (credentials/app access), 429 (rate/credit limit), 5xx/network — the poller retries on the
-  next interval.
+Incremental `since_id` cursors mean only new posts are billed; 15–60 minute intervals are
+recommended (~$0.25/day for 10 accounts at ~50 new posts/day). Without a token, X sources show
+a clear error on Sources/Following; free sources continue normally. X polling excludes
+replies/retweets, expands `t.co` links, and maps posts to
+`https://x.com/<handle>/status/<id>`.
 
 ## How polling works
 
 1. A background loop (every tick, disabled while the KILL switch is engaged)
    claims sources whose interval elapsed (`fetch_interval_minutes`, default 60,
    range 5–1440; `max_items` default 25, range 1–100) and polls up to 8 at a time
-   with bounded concurrency (4). `kind = "x"` sources take the official X API v2 path
-   described above (cached user id + `since_id` cursor); everything else uses the
-   feed/HTML path below.
+   with bounded concurrency (4). `kind = "x"` uses the official X API v2 (cached user
+   id + `since_id`), `kind = "bluesky"` the public Bluesky AppView API, `kind = "hn"`
+   the Algolia HN search API (`since` cursor); everything else uses the feed/HTML path
+   below (RSS/Atom entries are capped to the source `max_items`).
 2. **Auto discovery**: fetch the source URL. If the body parses as a feed, use it.
    Otherwise look for `<link rel="alternate" type="application/rss+xml|atom+xml">`
    and for feed-like `href`s (`/rss/`, `/feed.xml`, `…`), preferring one in the
@@ -383,10 +425,10 @@ integration tests.
   parsed leniently (code fences stripped) and validated: only real item ids,
   no duplicates, ≤ `top_n`, non-empty sections/blurbs, lengths capped. The model
   never writes HTML.
-- **X posts**: items from `kind = "x"` sources are excluded from the model prompt and
-  rendered in a separate **From X** section at the end of the HTML and Markdown (author
-  badge + post text/link). If there are only X posts, no model call is made and the
-  fallback edition still carries the From X section.
+- **Followed accounts**: items from social sources (`x` and `bluesky`) are excluded from
+  the model prompt and rendered in a separate **Following** section at the end of the HTML
+  and Markdown (author badge + post text/link). If there are only social posts, no model
+  call is made and the fallback edition still carries the Following section.
 - **Render**: Rust builds the Markdown (outbox/webhook payload) and a
   self-contained HTML document (inline CSS, light editorial styling + print styles, all dynamic text
   HTML-escaped, non-http(s) URLs rendered inert, `target="_blank"
@@ -414,12 +456,13 @@ dependencies were added.
 - **Today** (`/`) — editorial date header, status badges (sources/unread/edition type),
   embedded HTML brief (`iframe` with `srcDoc` + CSP/sandbox), **Open HTML** / **Download**
   (standalone file `keeper-brief-YYYY-MM-DD.html`) / **Run digest now**; fallback
-  reason when applicable; "Latest stories" feed with source monograms; coverage stats and
-  source health rail.
-- **X Feed** (`/x`) — dedicated feed for X accounts: account filter chips, All/Unread
-  toggle, post cards with X badge/author/time/text and "View on X", optimistic mark
-  read/unread and mark-all-read scoped to X; "Add X account" links to Sources.
-- **Sources** (`/sources`) — add/edit form (name, URL, category, type (auto/rss/atom/html/x), poll
+  reason when applicable; "From people you follow" strip; web "Latest stories" feed;
+  coverage stats and source health rail.
+- **Following** (`/following`) — dedicated feed for X + Bluesky accounts: platform avatars
+  (blue Bluesky / black X), account filter chips, All/Unread toggle, post cards with
+  author/time/text and "View on Bluesky"/"View on X", optimistic mark read/unread and
+  mark-all-read scoped to social accounts; "Add account" links to Sources.
+- **Sources** (`/sources`) — add/edit form (name, URL, category, type (auto/rss/atom/html/x/bluesky/hn), poll
   interval, max items, advanced CSS selector + URL filter, enabled), per-source
   status/error/last-polled/counts, Poll now, Pause/Enable, Edit, Delete.
 - **Items** (`/items`) — source filter, debounced search, unread-only toggle,
@@ -444,13 +487,18 @@ News:
   `POST /api/sources`; `GET|PUT|DELETE /api/sources/{id}`;
   `POST /api/sources/{id}/poll` (synchronous poll result `{status,new_items,error}`)
 - `GET /api/news/items?source_id=&kind=&exclude_kind=&q=&unread=1&limit=&before_id=&since=` →
-  `{items:[{…, source_name, source_kind}], unread_total}` (`kind=x` for X posts,
-  `exclude_kind=x` for web items; `unread_total` reflects the same scope)
+  `{items:[{…, source_name, source_kind}], unread_total}` (`kind`/`exclude_kind` accept
+  comma-separated kinds, e.g. `kind=x,bluesky` for the Following feed and
+  `exclude_kind=x,bluesky` for the web archive; `unread_total` reflects the same scope)
 - `POST /api/news/items/{id}/read` `{"read":true|false}`;
   `POST /api/news/read-all` `{"source_id"?, "kind"?, "exclude_kind"?}` (e.g.
-  `{"kind":"x"}` marks only X posts read; `{"exclude_kind":"x"}` only web items)
-- X source validation: `kind:"x"` accepts `@handle` / handle / x.com/twitter.com URL,
-  stores `https://x.com/<handle>`, defaults name to `@handle`
+  `{"kind":"x,bluesky"}` marks only followed posts read; `{"exclude_kind":"x,bluesky"}`
+  only web/HN items)
+- Source validation/normalization: `kind:"x"` accepts `@handle` / handle / x.com/twitter.com
+  URL → `https://x.com/<handle>`; `kind:"bluesky"` accepts `@handle` / handle / bsky.app
+  profile URL → `https://bsky.app/profile/<handle>`; `kind:"hn"` accepts a raw query (or
+  `hn.algolia.com/?query=…`) → `https://hn.algolia.com/?query=<encoded>`; missing names
+  default to `@handle` / `HN: query`
 - `GET|PUT /api/news/settings` (`digest_time`, `tz_offset_minutes`, `top_n`,
   `interests`)
 - `GET /api/digests?limit=30`; `GET /api/digests/latest`;
@@ -481,9 +529,11 @@ plus the legacy kinds.
 `timers`, `sessions`, `messages`, `runs`, `steps`, `approvals`, `outbox`,
 `memory_files`, `memory_versions`, `model_usage`, `tool_effects`, `audit_log`,
 `meta`. News app tables (`crates/keeper-news`): `sources`, `news_items` (unique
-canonical `url`; X posts use `https://x.com/<handle>/status/<id>` URLs), `digests`
-(unique `digest_date`), `digest_items`, settings in
-`meta` (`news.settings`). Assistant app tables (`crates/keeper-assistant`):
+canonical `url`; X posts use `https://x.com/<handle>/status/<id>`, Bluesky
+`https://bsky.app/profile/<handle>/post/<rkey>`, HN story URLs or `news.ycombinator.com/item`),
+`digests`
+(unique `digest_date`), `digest_items`, settings and cursors in `meta`
+(`news.settings`, `news:x:uid:*`, `news:x:since:*`, `news:hn:since:*`). Assistant app tables (`crates/keeper-assistant`):
 `goals`, `goal_snapshots`, `feedback`, `workspace_notes`, `sent_reminders`.
 Digest files live in `<data-dir>/digests/`. `keeper backup --data-dir ./data --out
 snap.db` takes a consistent online snapshot (`VACUUM INTO`).
@@ -491,7 +541,7 @@ snap.db` takes a consistent online snapshot (`VACUUM INTO`).
 ## Testing and verification
 
 ```bash
-cargo test --workspace                       # full suite incl. framework extension test + X mock-API tests (tests/x_source.rs)
+cargo test --workspace                       # full suite incl. framework extension test + social/free-source mock tests (tests/x_source.rs, tests/free_sources.rs)
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 cd ui && npm run build                       # TypeScript + production build
@@ -544,9 +594,10 @@ scripts/ci.sh                                # fmt + clippy + tests + UI build +
   DNS pinning, redirect and content-type rules still apply.
 - The legacy `assistant` profile (notes/goals/approvals/dream/chat) keeps its
   backend modules and APIs but has no console pages in the news UI.
-- X integration requires an X developer app with pay-per-use credits and an app-only Bearer
-  token; replies/retweets and media are not collected, and without credits/token X sources
-  report errors while website sources continue normally.
+- Free Following relies on third-party X→Bluesky mirror bots for OpenAI/Anthropic/Addy and
+  has no mirror for @hwchase17; mirror accounts can lag or disappear. Paid X optionally fills
+  the gap (requires X developer app + pay-per-use credits + Bearer token; replies/retweets and
+  media are not collected). Hacker News search covers lab news/links rather than personal posts.
 
 ## Source articles
 

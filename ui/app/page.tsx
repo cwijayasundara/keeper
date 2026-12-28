@@ -6,8 +6,10 @@ import { Badge } from "@/components/Badge";
 import { Time } from "@/components/Time";
 import {
   IconArrowRight,
+  IconBluesky,
   IconDownload,
   IconExternal,
+  IconFollowing,
   IconInbox,
   IconSpark,
   IconXLogo,
@@ -129,16 +131,16 @@ export default function TodayPage() {
   );
   const sources = useResource(getSources, ["source_changed", "source_polled", "resync"], [], "sources");
   const items = useResource(
-    () => getNewsItems({ limit: 8, exclude_kind: "x" }),
+    () => getNewsItems({ limit: 8, exclude_kind: "x,bluesky" }),
     ["news_items_added", "news_item_read", "digest_published", "resync"],
     [],
     "items:latest:web",
   );
   const xPosts = useResource(
-    () => getNewsItems({ kind: "x", limit: 3 }),
+    () => getNewsItems({ kind: "x,bluesky", limit: 3 }),
     ["news_items_added", "news_item_read", "resync"],
     [],
-    "items:latest:x",
+    "items:latest:following",
   );
 
   const meta = brief.data?.meta ?? null;
@@ -308,14 +310,14 @@ export default function TodayPage() {
 
       <div className="mt-8">
         <Panel
-          eyebrow="X"
-          title="From X"
+          eyebrow="Following"
+          title="From people you follow"
           action={
             <Link
-              href="/x"
+              href="/following"
               className="inline-flex items-center gap-1 text-xs font-medium text-blue hover:underline"
             >
-              Open X feed <IconArrowRight size={13} />
+              Open Following <IconArrowRight size={13} />
             </Link>
           }
           bodyClassName="p-4"
@@ -328,14 +330,13 @@ export default function TodayPage() {
             </div>
           ) : xLatest.length === 0 ? (
             <div className="flex flex-wrap items-center gap-3 rounded-xl bg-canvas px-4 py-4">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-white">
-                <IconXLogo size={14} />
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1185fe] text-white">
+                <IconBluesky size={16} />
               </span>
               <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted">
-                No X posts yet. Add accounts in Sources and set{" "}
-                <code className="font-mono text-[11px] text-ink">X_BEARER_TOKEN</code> in{" "}
-                <code className="font-mono text-[11px] text-ink">.env</code> to poll the official X
-                API.
+                No posts from followed accounts yet. Add Bluesky accounts (free) or X accounts in
+                Sources — or list people in{" "}
+                <code className="font-mono text-[11px] text-ink">follow.toml</code>.
               </p>
               <Link href="/sources" className={btnSecondary}>
                 Manage accounts
@@ -349,8 +350,16 @@ export default function TodayPage() {
                   className="flex flex-col rounded-xl border border-line bg-surface-2/60 p-4 transition hover:border-line-strong hover:shadow-lift"
                 >
                   <div className="flex items-center gap-2.5">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink text-white">
-                      <IconXLogo size={12} />
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white ${
+                        post.source_kind === "bluesky" ? "bg-[#1185fe]" : "bg-ink"
+                      }`}
+                    >
+                      {post.source_kind === "bluesky" ? (
+                        <IconBluesky size={14} />
+                      ) : (
+                        <IconXLogo size={12} />
+                      )}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">
                       {post.source_name}
@@ -372,7 +381,8 @@ export default function TodayPage() {
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 text-[11px] font-medium text-blue hover:underline"
                       >
-                        View on X <IconExternal size={11} />
+                        {post.source_kind === "bluesky" ? "View on Bluesky" : "View on X"}{" "}
+                        <IconExternal size={11} />
                       </a>
                     ) : null}
                   </div>

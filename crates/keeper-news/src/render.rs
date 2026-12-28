@@ -29,7 +29,7 @@ pub struct RenderInput<'a> {
     pub window_start: i64,
     pub window_end: i64,
     pub items: &'a [NewsItem],
-    /// Posts from `kind = "x"` sources, rendered in their own "From X" section.
+    /// Posts from social sources (`x` / `bluesky`), rendered in their own "Following" section.
     pub x_items: &'a [NewsItem],
     pub source_names: &'a HashMap<String, String>,
     pub settings: &'a NewsSettings,
@@ -295,7 +295,7 @@ fn render_markdown(
         out.push('\n');
     }
     if !input.x_items.is_empty() {
-        out.push_str("## From X\n\n");
+        out.push_str("## Following\n\n");
         for item in input.x_items {
             let author = item
                 .author
@@ -437,7 +437,7 @@ fn render_html(
         }
     }
     if !input.x_items.is_empty() {
-        body.push_str("<h2>From X</h2><ul class=\"xfeed\">");
+        body.push_str("<h2>Following</h2><ul class=\"xfeed\">");
         for item in input.x_items {
             let author = esc(&item
                 .author

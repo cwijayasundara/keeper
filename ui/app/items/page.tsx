@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/Badge";
 import { Time } from "@/components/Time";
-import { IconCheck, IconInbox, IconSearch, IconXLogo } from "@/components/Icons";
+import { IconCheck, IconFollowing, IconInbox, IconSearch } from "@/components/Icons";
 import {
   Monogram,
   PageHeader,
@@ -117,7 +117,7 @@ export default function ItemsPage() {
   const items = useResource(
     () =>
       getNewsItems({
-        exclude_kind: "x",
+        exclude_kind: "x,bluesky",
         source_id: sourceId || undefined,
         q: debounced || undefined,
         unread: unreadOnly,
@@ -128,7 +128,9 @@ export default function ItemsPage() {
     itemsKey,
   );
 
-  const sourceList: Source[] = (sources.data?.sources ?? []).filter((s) => s.kind !== "x");
+  const sourceList: Source[] = (sources.data?.sources ?? []).filter(
+    (s) => s.kind !== "x" && s.kind !== "bluesky",
+  );
   const rows: NewsItemView[] = items.data?.items ?? [];
   const unreadTotal = items.data?.unread_total ?? 0;
 
@@ -176,7 +178,7 @@ export default function ItemsPage() {
       return { items: itemsNext, unread_total: 0 };
     });
     try {
-      await markAllRead({ exclude_kind: "x", source_id: sourceId || undefined });
+      await markAllRead({ exclude_kind: "x,bluesky", source_id: sourceId || undefined });
       sources.refresh();
       void before;
     } catch (e) {
@@ -190,17 +192,17 @@ export default function ItemsPage() {
       <PageHeader
         eyebrow="Web Feed"
         title="Items"
-        subtitle="Stories collected from your monitored websites. Posts from X accounts live in the X feed."
+        subtitle="Stories collected from monitored websites and Hacker News. Posts from people you follow live in Following."
         meta={
           <>
             <Badge tone={unreadTotal > 0 ? "red" : "gray"} dot={unreadTotal > 0}>
               {unreadTotal} unread
             </Badge>
             <Link
-              href="/x"
+              href="/following"
               className="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-ink px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-ink-2"
             >
-              <IconXLogo size={12} /> Open X feed
+              <IconFollowing size={13} /> Open Following
             </Link>
           </>
         }

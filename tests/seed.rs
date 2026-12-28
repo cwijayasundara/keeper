@@ -132,10 +132,10 @@ url = "https://www.anthropic.com/engineering"
     assert_eq!(settings.top_n, 8);
 
     let list = keeper::store::sources::list(&db).await.unwrap();
-    // 5 default web sites + 5 default X accounts + 1 custom; duplicate Anthropic URL skipped
+    // 5 default web sites + 10 default free follows (5 Bluesky + 3 HN + 2 RSS) + 1 custom
     assert_eq!(
         list.len(),
-        11,
+        16,
         "{:?}",
         list.iter().map(|s| &s.url).collect::<Vec<_>>()
     );
@@ -152,21 +152,42 @@ url = "https://www.anthropic.com/engineering"
             .unwrap();
         assert_eq!(s.seeded, 1);
     }
-    for (name, url) in [
-        ("@hwchase17", "https://x.com/hwchase17"),
-        ("@LangChain", "https://x.com/langchain"),
-        ("@AnthropicAI", "https://x.com/anthropicai"),
-        ("@addyosmani", "https://x.com/addyosmani"),
-        ("@OpenAI", "https://x.com/openai"),
+    for url in [
+        "https://bsky.app/profile/openai.xmirror.bot",
+        "https://bsky.app/profile/anthropicai.xmirror.bot",
+        "https://bsky.app/profile/addyosmanibot.bsky.social",
+        "https://bsky.app/profile/langchain.bsky.social",
+        "https://bsky.app/profile/addyosmani.bsky.social",
     ] {
-        let xs = keeper::store::sources::get_by_url(&db, url)
+        let s = keeper::store::sources::get_by_url(&db, url)
             .await
             .unwrap()
-            .unwrap_or_else(|| panic!("missing seeded X source {url}"));
-        assert_eq!(xs.kind, "x");
-        assert_eq!(xs.name, name);
-        assert_eq!(xs.category.as_deref(), Some("X"));
-        assert_eq!(xs.seeded, 1);
+            .unwrap_or_else(|| panic!("missing seeded bluesky source {url}"));
+        assert_eq!(s.kind, "bluesky");
+        assert_eq!(s.seeded, 1);
+    }
+    for url in [
+        "https://hn.algolia.com/?query=OpenAI",
+        "https://hn.algolia.com/?query=Anthropic",
+        "https://hn.algolia.com/?query=AI+agents",
+    ] {
+        let s = keeper::store::sources::get_by_url(&db, url)
+            .await
+            .unwrap()
+            .unwrap_or_else(|| panic!("missing seeded HN source {url}"));
+        assert_eq!(s.kind, "hn");
+        assert_eq!(s.seeded, 1);
+    }
+    for url in [
+        "https://blog.langchain.com/rss.xml",
+        "https://addyosmani.com/feed.xml",
+    ] {
+        let s = keeper::store::sources::get_by_url(&db, url)
+            .await
+            .unwrap()
+            .unwrap_or_else(|| panic!("missing seeded RSS source {url}"));
+        assert_eq!(s.kind, "rss");
+        assert_eq!(s.seeded, 1);
     }
     let custom = keeper::store::sources::get_by_url(&db, "https://custom.example/feed.xml")
         .await
@@ -212,7 +233,7 @@ async fn legacy_data_dir_upgrades_to_news_sources_once() {
     let list = keeper::store::sources::list(&db).await.unwrap();
     assert_eq!(
         list.len(),
-        10,
+        15,
         "{:?}",
         list.iter().map(|s| &s.url).collect::<Vec<_>>()
     );
@@ -232,7 +253,7 @@ async fn legacy_data_dir_upgrades_to_news_sources_once() {
 
     // second start is a no-op (no duplicates)
     assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
-    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 10);
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 15);
 }
 
 #[tokio::test]
@@ -243,13 +264,17 @@ async fn existing_news_dir_does_not_reseed_deleted_sources() {
     let clock = Clock::manual(t0());
     assert!(seed_news(&db, &clock, dir.path(), true).await.unwrap());
     let list = keeper::store::sources::list(&db).await.unwrap();
-    assert_eq!(list.len(), 10);
+    assert_eq!(list.len(), 15);
     // user deletes one web source in the UI
-    let web = list.iter().find(|s| s.kind != "x").unwrap().clone();
+    let web = list
+        .iter()
+        .find(|s| !matches!(s.kind.as_str(), "x" | "bluesky" | "hn"))
+        .unwrap()
+        .clone();
     assert!(keeper::store::sources::delete(&db, &web.id).await.unwrap());
-    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 9);
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 14);
     // simulate an older news binary (profile=news, seeded=1, but no seeded:news key)
-    sqlx::query("DELETE FROM meta WHERE key='seeded:news'")
+    sqlx::query("DELETE FROM meta WHERE key IN ('seeded:news','seeded:news:free')")
         .execute(&db)
         .await
         .unwrap();
@@ -257,8 +282,8 @@ async fn existing_news_dir_does_not_reseed_deleted_sources() {
     let after = keeper::store::sources::list(&db).await.unwrap();
     assert_eq!(
         after.len(),
-        9,
-        "deleted web source must not come back, existing X sources kept"
+        14,
+        "deleted web source must not come back, existing free follows kept"
     );
     assert!(after.iter().all(|s| s.id != web.id));
     assert_eq!(
@@ -271,33 +296,40 @@ async fn existing_news_dir_does_not_reseed_deleted_sources() {
 }
 
 #[tokio::test]
-async fn existing_news_dir_gains_default_x_accounts_once() {
+async fn existing_news_dir_gains_default_free_follows_once() {
     let dir = tempfile::tempdir().unwrap();
     let db = connect(&dir.path().join("t.db")).await.unwrap();
     migrate(&db).await.unwrap();
     let clock = Clock::manual(t0());
     assert!(seed_news(&db, &clock, dir.path(), true).await.unwrap());
-    // simulate an old news install that predates X support: remove X sources + migration marker
+    // simulate an old news install predating free follows: remove Bluesky/HN/free-RSS defaults + marker
     for src in keeper::store::sources::list(&db).await.unwrap() {
-        if src.kind == "x" {
+        if matches!(src.kind.as_str(), "bluesky" | "hn")
+            || (src.kind == "rss"
+                && matches!(
+                    src.url.as_str(),
+                    "https://blog.langchain.com/rss.xml" | "https://addyosmani.com/feed.xml"
+                ))
+        {
             keeper::store::sources::delete(&db, &src.id).await.unwrap();
         }
     }
-    sqlx::query("DELETE FROM meta WHERE key='seeded:news:x'")
+    sqlx::query("DELETE FROM meta WHERE key='seeded:news:free'")
         .execute(&db)
         .await
         .unwrap();
     assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 5);
-    // next start imports the five default X accounts once
+    // next start imports the free follows once
     assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
     let after = keeper::store::sources::list(&db).await.unwrap();
-    assert_eq!(after.len(), 10);
-    assert_eq!(after.iter().filter(|s| s.kind == "x").count(), 5);
-    // a later restart never re-adds a deleted X account
-    let x = after.iter().find(|s| s.kind == "x").unwrap().clone();
-    keeper::store::sources::delete(&db, &x.id).await.unwrap();
+    assert_eq!(after.len(), 15);
+    assert_eq!(after.iter().filter(|s| s.kind == "bluesky").count(), 5);
+    assert_eq!(after.iter().filter(|s| s.kind == "hn").count(), 3);
+    // a later restart never re-adds a deleted free source
+    let b = after.iter().find(|s| s.kind == "bluesky").unwrap().clone();
+    keeper::store::sources::delete(&db, &b.id).await.unwrap();
     assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
-    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 9);
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 14);
 }
 
 #[tokio::test]

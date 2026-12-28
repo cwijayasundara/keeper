@@ -3,7 +3,7 @@ use keeper_core::db::Db;
 use serde::Serialize;
 use sqlx::FromRow;
 
-pub const KINDS: [&str; 5] = ["auto", "rss", "atom", "html", "x"];
+pub const KINDS: [&str; 7] = ["auto", "rss", "atom", "html", "x", "bluesky", "hn"];
 
 #[derive(Clone, Debug, Serialize, FromRow)]
 pub struct Source {
@@ -189,5 +189,17 @@ pub async fn mark_polled(
     .bind(id)
     .execute(db)
     .await?;
+    Ok(())
+}
+
+/// Enable or pause a source (used by config migrations).
+pub async fn set_enabled(db: &Db, id: &str, enabled: bool, now: i64) -> anyhow::Result<()> {
+    let _w = keeper_core::db::write_guard().await;
+    sqlx::query("UPDATE sources SET enabled=?, updated_at=? WHERE id=?")
+        .bind(if enabled { 1 } else { 0 })
+        .bind(now)
+        .bind(id)
+        .execute(db)
+        .await?;
     Ok(())
 }

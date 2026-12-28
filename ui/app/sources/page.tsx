@@ -35,7 +35,8 @@ import {
 import { useResource } from "@/lib/useResource";
 import type { PollOutcome, Source, SourceInput } from "@/lib/types";
 
-const KINDS = ["auto", "rss", "atom", "html", "x"];
+const KINDS = ["auto", "rss", "atom", "html", "x", "bluesky", "hn"];
+const HANDLE_KINDS = new Set(["x", "bluesky", "hn"]);
 
 interface FormState {
   name: string;
@@ -367,40 +368,75 @@ export default function SourcesPage() {
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-ink-2">
                   Name
-                  {form.kind === "x" ? (
-                    <span className="ml-1 font-normal text-faint">(optional — defaults to @handle)</span>
+                  {HANDLE_KINDS.has(form.kind) ? (
+                    <span className="ml-1 font-normal text-faint">
+                      (optional — defaults to{" "}
+                      {form.kind === "hn" ? "HN: query" : "@handle"})
+                    </span>
                   ) : null}
                 </span>
                 <input
                   className={inputCls}
-                  required={form.kind !== "x"}
+                  required={!HANDLE_KINDS.has(form.kind)}
                   maxLength={100}
-                  placeholder={form.kind === "x" ? "@OpenAI" : "e.g. Anthropic Engineering"}
+                  placeholder={
+                    form.kind === "x"
+                      ? "@OpenAI"
+                      : form.kind === "bluesky"
+                        ? "OpenAI (Bluesky mirror)"
+                        : form.kind === "hn"
+                          ? "HN: OpenAI"
+                          : "e.g. Anthropic Engineering"
+                  }
                   value={form.name}
                   onChange={(e) => set("name", e.target.value)}
                 />
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-ink-2">
-                  {form.kind === "x" ? "X handle or profile URL" : "URL"}
+                  {form.kind === "x"
+                    ? "X handle or profile URL"
+                    : form.kind === "bluesky"
+                      ? "Bluesky handle or profile URL"
+                      : form.kind === "hn"
+                        ? "Hacker News search query"
+                        : "URL"}
                 </span>
                 <input
                   className={inputCls}
                   required
-                  type={form.kind === "x" ? "text" : "url"}
+                  type={HANDLE_KINDS.has(form.kind) ? "text" : "url"}
                   placeholder={
                     form.kind === "x"
                       ? "@OpenAI or https://x.com/OpenAI"
-                      : "https://www.anthropic.com/engineering"
+                      : form.kind === "bluesky"
+                        ? "@openai.xmirror.bot or https://bsky.app/profile/..."
+                        : form.kind === "hn"
+                          ? "OpenAI, AI agents, LangChain…"
+                          : "https://www.anthropic.com/engineering"
                   }
                   value={form.url}
                   onChange={(e) => set("url", e.target.value)}
                 />
                 {form.kind === "x" ? (
                   <span className="mt-1.5 block text-[11px] leading-relaxed text-muted">
-                    Posts are fetched from the official X API v2 using{" "}
+                    Paid official X API v2 — requires{" "}
                     <code className="font-mono text-[10.5px] text-ink">X_BEARER_TOKEN</code>{" "}
-                    (pay-per-use credits). They appear in the separate X feed, not in web items.
+                    (pay-per-use credits). Shown separately in Following, not in web items.
+                  </span>
+                ) : null}
+                {form.kind === "bluesky" ? (
+                  <span className="mt-1.5 block text-[11px] leading-relaxed text-muted">
+                    Free — polls the public Bluesky API (no token). Use official accounts or
+                    X→Bluesky mirrors such as{" "}
+                    <code className="font-mono text-[10.5px] text-ink">openai.xmirror.bot</code>{" "}
+                    or <code className="font-mono text-[10.5px] text-ink">anthropicai.xmirror.bot</code>.
+                  </span>
+                ) : null}
+                {form.kind === "hn" ? (
+                  <span className="mt-1.5 block text-[11px] leading-relaxed text-muted">
+                    Free — monitors Hacker News stories matching this query via the Algolia API.
+                    New stories appear in your web items.
                   </span>
                 ) : null}
               </label>
@@ -414,7 +450,15 @@ export default function SourcesPage() {
                   >
                     {KINDS.map((k) => (
                       <option key={k} value={k}>
-                        {k === "auto" ? "Auto" : k === "x" ? "x — X (Twitter)" : k}
+                        {k === "auto"
+                          ? "Auto"
+                          : k === "x"
+                            ? "x — X (Twitter, paid)"
+                            : k === "bluesky"
+                              ? "bluesky — Bluesky (free)"
+                              : k === "hn"
+                                ? "hn — Hacker News search (free)"
+                                : k}
                       </option>
                     ))}
                   </select>
@@ -462,7 +506,7 @@ export default function SourcesPage() {
                 />
               </label>
 
-              {form.kind !== "x" ? (
+              {!HANDLE_KINDS.has(form.kind) ? (
               <button
                 type="button"
                 onClick={() => setAdvanced((v) => !v)}
@@ -475,7 +519,7 @@ export default function SourcesPage() {
                 />
               </button>
               ) : null}
-              {advanced && form.kind !== "x" ? (
+              {advanced && !HANDLE_KINDS.has(form.kind) ? (
                 <div className="space-y-3.5 rounded-xl border border-line bg-surface-2 p-3.5">
                   <label className="block">
                     <span className="mb-1.5 block text-xs font-medium text-ink-2">

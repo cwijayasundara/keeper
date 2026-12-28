@@ -50,9 +50,12 @@ scripts/smoke.sh                        # real binary, mock, no-network flow →
 scripts/ci.sh                           # fmt + clippy + tests + UI build + smoke + eval gate + export → ALL CHECKS PASSED
 ```
 
-What the suite covers (news): `tests/x_source.rs` (X handle parsing, mock X API polling with
-Bearer auth, `since_id`/cached user id, `t.co` expansion, 401/429/missing-token errors,
-separate X queries/digest section), `tests/news_store.rs` (sources CRUD/due/cascade,
+What the suite covers (news): `tests/free_sources.rs` (Bluesky handle/HN query parsing, mock
+Bluesky/HN APIs, dedupe, HN incremental cursor, errors, API normalization + comma kind filters
++ scoped mark-all-read, `follow.toml` sync, seed migration + pausing seeded X without token),
+`tests/x_source.rs` (X handle parsing, mock X API polling with Bearer auth, `since_id`/cached
+user id, `t.co` expansion, 401/429/missing-token errors, separate social/digest section),
+`tests/news_store.rs` (sources CRUD/due/cascade,
 items dedupe/filter/read, digest upsert/items), `tests/news_parse.rs` (canonical
 URL, RSS/Atom parsing, feed discovery incl. feed-like anchors & section
 preference, HTML extraction/filters/nav-skipping, escaping), `tests/news_poll.rs`
@@ -206,25 +209,32 @@ Run from a fresh data dir with the server + console started (§0).
    refetch on the `resync` frame; raw reconnects with `Last-Event-ID` replay
    missed events when they fit in the ring buffer.
 
-### S23 · X (Twitter) feed (optional, needs X API token)
-1. Add `X_BEARER_TOKEN=...` to `./.env` (X developer app with pay-per-use credits; see
-   `docs/x-twitter-feasibility.md`) and restart `keeper serve`. Default X accounts (@hwchase17,
-   @LangChain, @AnthropicAI, @addyosmani, @OpenAI) are seeded automatically (existing news data
-   dirs receive them once on restart).
-2. Open **X Feed** (`/x`): account chips, unread count, post cards with X avatar, author,
-   time, post text with expanded links and **View on X**; filter by account; Mark read/unread
-   updates immediately; **Mark all read** only affects X posts.
-3. **Today**: website **Latest stories** has no X posts; a separate **From X** card shows the
-   latest 3 posts and links to `/x`; the embedded brief ends with a separate **From X** section.
-4. **Items**: only website items (X sources are absent from the source dropdown); **Open X
-   feed** button is in the header.
-5. **Sources**: add an X account with type **x — X (Twitter)** and URL `@karpathy` (name
-   optional, defaults to `@karpathy`) → card shows kind `x`, polls via the X API; **Poll now**
-   updates posts; without a token the card shows the `X_BEARER_TOKEN` error while web sources
-   still work. Try `@bad handle` → 400.
-6. API: `GET /api/news/items?kind=x` returns only X posts (`source_kind: "x"`);
-   `?exclude_kind=x` returns only web items; `POST /api/news/read-all {"kind":"x"}` marks only
-   X posts read.
+### S23 · Free Following feed (Bluesky + Hacker News) and `follow.toml`
+1. Fresh start (`rm -rf data`, `keeper serve`): Sources seeds the 5 web sites plus 5 Bluesky
+   accounts, 3 HN searches (`OpenAI`, `Anthropic`, `AI agents`) and 2 RSS blogs (LangChain,
+   Addy Osmani). After one poll round all 15 show `ok` (no tokens needed).
+2. **Following** (`/following`, also reached from the `Following` nav): posts from the Bluesky
+   accounts with blue Bluesky avatars, account filter chips, All/Unread toggle, optimistic
+   Mark read/unread and Mark all read (only affects followed accounts). `/x` redirects here.
+3. **Today**: web **Latest stories** contain no Bluesky/X posts; a separate **From people you
+   follow** strip shows the latest 3 social posts and links to Following; the brief ends with a
+   separate **Following** section.
+4. **Items**: website + HN + RSS items only (no Bluesky/X in list or source dropdown); header
+   has **Open Following**.
+5. **Sources → New source**:
+   - type **`bluesky — Bluesky (free)`**, URL `@bsky.app` (name optional) → card kind `bluesky`,
+     `https://bsky.app/profile/bsky.app`, polls via the public API.
+   - type **`hn — Hacker News search (free)`**, URL/query `LangChain` → card `HN: LangChain`,
+     `https://hn.algolia.com/?query=LangChain`; new matching stories appear in Items.
+   - invalid handles/queries → 400.
+6. **`follow.toml`**: add an entry to `follow.toml` in the repo root (e.g. a `[[bluesky]]`
+   handle or `[[rss]]` feed), restart `keeper serve` → the source appears/updates in Sources
+   (name/category/enabled/kind), existing poll settings preserved; removing an entry from the
+   file does not delete the source. Invalid entries log a warning and are skipped.
+7. Optional paid **X** (with `X_BEARER_TOKEN` and credits): add type `x` with `@OpenAI` or
+   `[[x]]` in `follow.toml` → posts join the same Following feed with black X avatars; without a
+   token, previously seeded default X sources stay paused and new X sources show the
+   `X_BEARER_TOKEN` error while free sources continue.
 
 ---
 

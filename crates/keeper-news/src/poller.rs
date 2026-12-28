@@ -84,7 +84,11 @@ async fn collect(source: &Source, allow_private: bool) -> Result<Collected, Stri
         let page = fetch_page(feed_url, allow_private).await?;
         let feed = parse_feed(page.body.as_bytes()).ok_or("feed could not be parsed")?;
         return Ok(Collected {
-            raw: feed.items,
+            raw: feed
+                .items
+                .into_iter()
+                .take(source.max_items.max(1) as usize)
+                .collect(),
             base_url: page.url.clone(),
             feed_url: None,
             kind: Some(detect_feed_kind(&page.body).to_string()),
@@ -95,7 +99,11 @@ async fn collect(source: &Source, allow_private: bool) -> Result<Collected, Stri
             let page = fetch_page(&source.url, allow_private).await?;
             let feed = parse_feed(page.body.as_bytes()).ok_or("feed could not be parsed")?;
             Ok(Collected {
-                raw: feed.items,
+                raw: feed
+                    .items
+                    .into_iter()
+                    .take(source.max_items.max(1) as usize)
+                    .collect(),
                 base_url: page.url,
                 feed_url: None,
                 kind: None,
@@ -121,7 +129,11 @@ async fn collect(source: &Source, allow_private: bool) -> Result<Collected, Stri
             let page = fetch_page(&source.url, allow_private).await?;
             if let Some(feed) = parse_feed(page.body.as_bytes()) {
                 return Ok(Collected {
-                    raw: feed.items,
+                    raw: feed
+                        .items
+                        .into_iter()
+                        .take(source.max_items.max(1) as usize)
+                        .collect(),
                     base_url: page.url.clone(),
                     feed_url: None,
                     kind: Some(detect_feed_kind(&page.body).to_string()),
@@ -136,7 +148,11 @@ async fn collect(source: &Source, allow_private: bool) -> Result<Collected, Stri
                 };
                 if let Some(feed) = parse_feed(feed_page.body.as_bytes()) {
                     return Ok(Collected {
-                        raw: feed.items,
+                        raw: feed
+                            .items
+                            .into_iter()
+                            .take(source.max_items.max(1) as usize)
+                            .collect(),
                         base_url: feed_page.url.clone(),
                         feed_url: Some(link),
                         kind: Some(detect_feed_kind(&feed_page.body).to_string()),
@@ -170,6 +186,12 @@ pub async fn poll_source(
 ) -> anyhow::Result<PollOutcome> {
     if source.kind == "x" {
         return poll_x_source(db, bus, source, cfg, now).await;
+    }
+    if source.kind == "bluesky" {
+        return poll_bluesky_source(db, bus, source, cfg, now).await;
+    }
+    if source.kind == "hn" {
+        return poll_hn_source(db, bus, source, cfg, now).await;
     }
     match collect(source, cfg.allow_private_hosts).await {
         Ok(c) => {
@@ -349,6 +371,137 @@ async fn poll_x_source(
             })
         }
     }
+}
+
+async fn finish_source_poll(
+    db: &Db,
+    bus: &EventBus,
+    source: &Source,
+    result: Result<usize, String>,
+    now: i64,
+) -> anyhow::Result<PollOutcome> {
+    match result {
+        Ok(n) => {
+            if n > 0 {
+                bus.publish(
+                    "news_items_added",
+                    json!({"source_id": source.id, "count": n}),
+                );
+            }
+            sources::mark_polled(db, &source.id, "ok", None, n as i64, None, None, now).await?;
+            bus.publish("source_changed", json!({"source_id": source.id}));
+            bus.publish(
+                "source_polled",
+                json!({"source_id": source.id, "status": "ok", "new_items": n, "error": null}),
+            );
+            Ok(PollOutcome {
+                source_id: source.id.clone(),
+                status: "ok".into(),
+                new_items: n,
+                error: None,
+            })
+        }
+        Err(err) => {
+            sources::mark_polled(db, &source.id, "error", Some(&err), 0, None, None, now).await?;
+            bus.publish("source_changed", json!({"source_id": source.id}));
+            bus.publish(
+                "source_polled",
+                json!({"source_id": source.id, "status": "error", "new_items": 0, "error": err}),
+            );
+            Ok(PollOutcome {
+                source_id: source.id.clone(),
+                status: "error".into(),
+                new_items: 0,
+                error: Some(err),
+            })
+        }
+    }
+}
+
+fn store_raw_items(source_id: &str, raw: Vec<RawItem>) -> Vec<NewNewsItem> {
+    let mut sorted = raw;
+    sorted.sort_by_key(|r| r.published_at);
+    sorted
+        .into_iter()
+        .filter_map(|r| {
+            let url = canonical(&r.url, None)?;
+            let title = truncate(r.title.trim(), 300);
+            if title.is_empty() {
+                return None;
+            }
+            Some(NewNewsItem {
+                source_id: source_id.to_string(),
+                url,
+                title,
+                summary: r
+                    .summary
+                    .map(|s| truncate(s.trim(), 500))
+                    .filter(|s| !s.is_empty()),
+                author: r.author,
+                published_at: r.published_at,
+            })
+        })
+        .collect()
+}
+
+/// Poll a Bluesky account through the free public AppView API (no token required).
+async fn poll_bluesky_source(
+    db: &Db,
+    bus: &EventBus,
+    source: &Source,
+    cfg: &NewsConfig,
+    now: i64,
+) -> anyhow::Result<PollOutcome> {
+    let result: Result<usize, String> = async {
+        let handle = crate::bluesky::parse_handle(&source.url)
+            .ok_or_else(|| format!("invalid Bluesky handle: {}", source.url))?;
+        let raw =
+            crate::bluesky::fetch_posts(&handle, &cfg.bluesky_api_base, source.max_items).await?;
+        let items = store_raw_items(&source.id, raw);
+        let inserted = news_items::insert_ignore(db, &items, now)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(inserted.len())
+    }
+    .await;
+    finish_source_poll(db, bus, source, result, now).await
+}
+
+/// Poll a Hacker News search query through the free Algolia API with an incremental cursor.
+async fn poll_hn_source(
+    db: &Db,
+    bus: &EventBus,
+    source: &Source,
+    cfg: &NewsConfig,
+    now: i64,
+) -> anyhow::Result<PollOutcome> {
+    let result: Result<usize, String> = async {
+        let query = crate::hn::parse_query(&source.url)
+            .ok_or_else(|| format!("invalid Hacker News query: {}", source.url))?;
+        let cursor_key = format!("news:hn:since:{}", source.id);
+        let since = keeper_core::store::meta::get(db, &cursor_key)
+            .await
+            .map_err(|e| e.to_string())?
+            .and_then(|v| v.trim().parse::<i64>().ok());
+        let fetched =
+            crate::hn::fetch_stories(&query, &cfg.hn_api_base, since, now, source.max_items)
+                .await?;
+        let items = store_raw_items(&source.id, fetched.items);
+        let inserted = news_items::insert_ignore(db, &items, now)
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Some(newest) = fetched.newest_created_i {
+            let should_update = since.map(|cur| newest > cur).unwrap_or(true);
+            if should_update {
+                keeper_core::store::meta::set(db, &cursor_key, &newest.to_string())
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(inserted.len())
+    }
+    .await;
+    finish_source_poll(db, bus, source, result, now).await
 }
 
 /// Poll up to `limit` sources whose interval has elapsed, with bounded concurrency.

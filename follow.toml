@@ -1,0 +1,87 @@
+# Keeper follow list
+# ------------------
+# Declarative list of people/sources to follow. Keeper syncs this file into Sources on
+# startup (when running `keeper serve` from this directory, or pass --follow-config <path>;
+# you can also copy it to <data-dir>/follow.toml). Existing entries are updated in place
+# (name/category/enabled/kind) and nothing is deleted; sources added in the UI are kept.
+#
+# Free sources need no tokens. Paid X accounts ([[x]]) require X_BEARER_TOKEN in ./.env.
+# The free defaults below are already seeded automatically; they are listed here so you can
+# see the format and keep names in one place. Add more people under [[bluesky]], [[hn]] or
+# [[rss]], then restart Keeper.
+
+# ---- Bluesky (free public API, no token) ------------------------------------------------
+# Official accounts or X->Bluesky mirror bots (e.g. *.xmirror.bot, *.extwitter.link).
+[[bluesky]]
+handle = "openai.xmirror.bot"
+name = "OpenAI (Bluesky mirror)"
+category = "AI"
+
+[[bluesky]]
+handle = "anthropicai.xmirror.bot"
+name = "Anthropic (Bluesky mirror)"
+category = "AI"
+
+[[bluesky]]
+handle = "addyosmanibot.bsky.social"
+name = "Addy Osmani (Bluesky bot)"
+category = "AI"
+
+[[bluesky]]
+handle = "langchain.bsky.social"
+name = "LangChain (Bluesky)"
+category = "AI"
+
+[[bluesky]]
+handle = "addyosmani.bsky.social"
+name = "Addy Osmani (Bluesky)"
+category = "AI"
+
+# Add more people like this (handle or https://bsky.app/profile/<handle>):
+# [[bluesky]]
+# handle = "simonwillison.net"
+# name = "Simon Willison"
+# category = "AI"
+
+# ---- Hacker News searches (free Algolia API, no token) ----------------------------------
+[[hn]]
+query = "OpenAI"
+
+[[hn]]
+query = "Anthropic"
+
+[[hn]]
+query = "AI agents"
+
+# More searches:
+# [[hn]]
+# query = "LangChain"
+# name = "HN: LangChain"
+
+# ---- Blogs / RSS / Atom feeds (free) ----------------------------------------------------
+[[rss]]
+name = "LangChain Blog"
+url = "https://blog.langchain.com/rss.xml"
+category = "AI"
+
+[[rss]]
+name = "Addy Osmani Blog"
+url = "https://addyosmani.com/feed.xml"
+category = "AI"
+
+# More feeds (e.g. high-volume link blogs): 
+# [[rss]]
+# name = "Simon Willison"
+# url = "https://simonwillison.net/atom/everything/"
+# category = "AI"
+
+# More feeds:
+# [[rss]]
+# name = "Example Blog"
+# url = "https://example.com/feed.xml"
+# category = "AI"
+
+# ---- Optional paid X accounts (needs X_BEARER_TOKEN + credits) --------------------------
+# [[x]]
+# handle = "@OpenAI"
+# name = "@OpenAI"

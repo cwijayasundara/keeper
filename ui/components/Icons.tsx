@@ -81,5 +81,14 @@ export const IconXLogo = ({ size = 18, ...props }: IconProps) => (
   </svg>
 );
 
+export const IconBluesky = ({ size = 18, ...props }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...props}>
+    <path d="M12 10.8c-1.9-3.7-5.6-6.9-7.6-5.7-1.6 1-1.9 4.6-1.1 7.3.6 2 1.8 3.4 3.2 4.2-1.5.4-2.8 1.4-2.4 3.1.4 1.8 2.6 2.2 4.2 1.2 2-1.2 3.2-3.5 3.7-5.1.5 1.6 1.7 3.9 3.7 5.1 1.6 1 3.8.6 4.2-1.2.4-1.7-.9-2.7-2.4-3.1 1.4-.8 2.6-2.2 3.2-4.2.8-2.7.5-6.3-1.1-7.3-2-1.2-5.7 2-7.6 5.7Z" />
+  </svg>
+);
+
+export const IconFollowing = (p: IconProps) =>
+  base(p, <><circle cx="9" cy="8" r="3.2" /><path d="M3.5 20a5.5 5.5 0 0 1 11 0" /><circle cx="17" cy="9.5" r="2.4" /><path d="M15.8 14.6A4.6 4.6 0 0 1 20.5 19" /></>);
+
 export const IconAlert = (p: IconProps) =>
   base(p, <><path d="M12 4 3 20h18L12 4Z" /><path d="M12 10v4M12 17v.5" /></>);

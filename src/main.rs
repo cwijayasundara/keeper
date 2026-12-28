@@ -132,6 +132,15 @@ struct ServeArgs {
     /// X API base URL (default https://api.x.com; override for mock servers/tests)
     #[arg(long, env = "KEEPER_X_API_BASE")]
     x_api_base: Option<String>,
+    /// Bluesky public API base URL (default https://public.api.bsky.app)
+    #[arg(long, env = "KEEPER_BLUESKY_API_BASE")]
+    bluesky_api_base: Option<String>,
+    /// Hacker News Algolia API base URL (default https://hn.algolia.com)
+    #[arg(long, env = "KEEPER_HN_API_BASE")]
+    hn_api_base: Option<String>,
+    /// Path to follow.toml (default: <data-dir>/follow.toml, else ./follow.toml when seeding is on)
+    #[arg(long, env = "KEEPER_FOLLOW_CONFIG")]
+    follow_config: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -271,6 +280,29 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         });
     let x_api_base = pick(args.x_api_base, "KEEPER_X_API_BASE")
         .unwrap_or_else(|| keeper::news::x::DEFAULT_X_API_BASE.to_string());
+    let bluesky_api_base = pick(args.bluesky_api_base, "KEEPER_BLUESKY_API_BASE")
+        .unwrap_or_else(|| keeper::news::bluesky::DEFAULT_BLUESKY_API_BASE.to_string());
+    let hn_api_base = pick(args.hn_api_base, "KEEPER_HN_API_BASE")
+        .unwrap_or_else(|| keeper::news::hn::DEFAULT_HN_API_BASE.to_string());
+    // follow.toml: explicit flag/env > <data-dir>/follow.toml > ./follow.toml (only when default
+    // seeding is enabled, so smoke/CI runs with --news-seed-default-sources false stay offline).
+    let follow_arg = args
+        .follow_config
+        .as_ref()
+        .map(|p| p.to_string_lossy().to_string());
+    let follow_file = if let Some(p) = pick(follow_arg, "KEEPER_FOLLOW_CONFIG") {
+        Some(PathBuf::from(p))
+    } else if args.news_seed_default_sources {
+        let in_data = args.data_dir.join("follow.toml");
+        if in_data.exists() {
+            Some(in_data)
+        } else {
+            let cwd = PathBuf::from("follow.toml");
+            if cwd.exists() { Some(cwd) } else { None }
+        }
+    } else {
+        None
+    };
     let apps = apps::for_profile(
         profile,
         NewsConfig {
@@ -278,6 +310,9 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
             seed_default_sources: args.news_seed_default_sources,
             x_bearer_token,
             x_api_base,
+            bluesky_api_base,
+            hn_api_base,
+            follow_file,
         },
     );
 
