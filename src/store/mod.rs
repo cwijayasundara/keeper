@@ -1,6 +1,7 @@
 pub mod approvals;
 pub mod audit;
 pub mod events;
+pub mod goals;
 pub mod memory;
 pub mod meta;
 pub mod notes;

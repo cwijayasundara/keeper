@@ -2,7 +2,7 @@ use crate::clock::Clock;
 use crate::db::Db;
 use crate::model::{ToolCall, ToolSpec};
 use crate::policy::Policy;
-use crate::store::{memory, notes, timers};
+use crate::store::{memory, notes, outbox, timers};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -163,6 +163,59 @@ pub fn all_specs() -> Vec<ToolSpec> {
                 "required": ["url"]
             }),
         ),
+        spec(
+            "list_goals",
+            "List active goals with their deterministic metric value, target, latest snapshot and on-track status.",
+            empty_object(),
+        ),
+        spec(
+            "record_goal_progress",
+            "Recompute a goal's deterministic database metric and record a snapshot. The value is computed by the server from the database and cannot be supplied or inflated by you.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "goal_id": {"type": "string"},
+                    "note": {"type": "string", "description": "short note about why you checked"}
+                },
+                "required": ["goal_id"]
+            }),
+        ),
+        spec(
+            "revise_plan",
+            "Write or replace the plan for a goal in memory (plans/<goal>.md). Use when a goal is off track or the approach changes.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "goal_id": {"type": "string"},
+                    "plan": {"type": "string", "description": "markdown plan: next steps, owners, dates"}
+                },
+                "required": ["goal_id", "plan"]
+            }),
+        ),
+        spec(
+            "escalate",
+            "Raise a goal at risk to the user immediately through the outbox (use sparingly, only when the user must decide or act).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "goal_id": {"type": "string"},
+                    "reason": {"type": "string"}
+                },
+                "required": ["goal_id", "reason"]
+            }),
+        ),
+        spec(
+            "sandbox_exec",
+            "Run a shell command in this session's sandbox (isolated external runtime; only offered when a sandbox gateway is configured). Returns exit_code, stdout and stderr (truncated).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string"},
+                    "timeout_secs": {"type": "integer", "minimum": 1, "maximum": 120}
+                },
+                "required": ["command"]
+            }),
+        ),
     ]
 }
 
@@ -226,6 +279,30 @@ struct WebSearchArgs {
 struct WebFetchArgs {
     url: String,
     find: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RecordProgressArgs {
+    goal_id: String,
+    note: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RevisePlanArgs {
+    goal_id: String,
+    plan: String,
+}
+
+#[derive(Deserialize)]
+struct EscalateArgs {
+    goal_id: String,
+    reason: String,
+}
+
+#[derive(Deserialize)]
+struct SandboxExecArgs {
+    command: String,
+    timeout_secs: Option<u64>,
 }
 
 const UNTRUSTED_MARK: &str = "UNTRUSTED WEB CONTENT";
@@ -457,6 +534,164 @@ pub async fn execute(ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
                     }
                 }
                 Err(e) => ToolResult::err(e.to_string()),
+            }
+        }
+        "list_goals" => {
+            let now = ctx.clock.now_ms();
+            let goals = match crate::store::goals::list(ctx.db).await {
+                Ok(g) => g,
+                Err(e) => return ToolResult::err(e.to_string()),
+            };
+            let mut out = Vec::new();
+            for g in goals {
+                let current = crate::goals::compute_metric(ctx.db, &g.metric_key, now)
+                    .await
+                    .unwrap_or(f64::NAN);
+                let latest = crate::store::goals::latest_snapshot(ctx.db, &g.id)
+                    .await
+                    .ok()
+                    .flatten();
+                out.push(json!({
+                    "id": g.id,
+                    "title": g.title,
+                    "status": g.status,
+                    "metric_key": g.metric_key,
+                    "current": current,
+                    "target": g.target,
+                    "comparison": g.comparison,
+                    "on_track": crate::goals::is_on_track(current, &g.comparison, g.target),
+                    "latest_snapshot": latest.map(|s| json!({"value": s.value, "taken_at": s.taken_at})),
+                }));
+            }
+            ToolResult::ok(serde_json::to_string(&out).unwrap_or_default())
+        }
+        "record_goal_progress" => {
+            let args: RecordProgressArgs = match parse_args("record_goal_progress", &call.args) {
+                Ok(a) => a,
+                Err(e) => return e,
+            };
+            let Some(goal) = crate::store::goals::get(ctx.db, &args.goal_id)
+                .await
+                .ok()
+                .flatten()
+            else {
+                return ToolResult::err(format!("goal not found: {}", args.goal_id));
+            };
+            let now = ctx.clock.now_ms();
+            let value = match crate::goals::compute_metric(ctx.db, &goal.metric_key, now).await {
+                Ok(v) => v,
+                Err(e) => return ToolResult::err(e.to_string()),
+            };
+            let evidence = json!({"metric": goal.metric_key, "source": "database"});
+            if let Err(e) = crate::store::goals::add_snapshot(
+                ctx.db,
+                &goal.id,
+                value,
+                evidence,
+                Some(ctx.run_id),
+                args.note.as_deref(),
+                now,
+            )
+            .await
+            {
+                return ToolResult::err(e.to_string());
+            }
+            let track = if crate::goals::is_on_track(value, &goal.comparison, goal.target) {
+                "on track"
+            } else {
+                "OFF TRACK"
+            };
+            ToolResult::ok(format!(
+                "goal '{}': {} = {:.3} (target {} {:.3}) — {}; snapshot recorded",
+                goal.title, goal.metric_key, value, goal.comparison, goal.target, track
+            ))
+        }
+        "revise_plan" => {
+            let args: RevisePlanArgs = match parse_args("revise_plan", &call.args) {
+                Ok(a) => a,
+                Err(e) => return e,
+            };
+            let Some(goal) = crate::store::goals::get(ctx.db, &args.goal_id)
+                .await
+                .ok()
+                .flatten()
+            else {
+                return ToolResult::err(format!("goal not found: {}", args.goal_id));
+            };
+            let short: String = goal.id.chars().take(8).collect();
+            let path = format!("plans/{short}.md");
+            let content = format!(
+                "# Plan — {}\n\n_metric: {} (target {} {:.3})_\n\n{}\n",
+                goal.title, goal.metric_key, goal.comparison, goal.target, args.plan
+            );
+            match memory::put(
+                ctx.db,
+                &path,
+                &content,
+                Some(ctx.run_id),
+                ctx.clock.now_ms(),
+            )
+            .await
+            {
+                Ok(f) => ToolResult::ok(format!("plan updated: {} (v{})", f.path, f.version)),
+                Err(e) => ToolResult::err(e.to_string()),
+            }
+        }
+        "escalate" => {
+            let args: EscalateArgs = match parse_args("escalate", &call.args) {
+                Ok(a) => a,
+                Err(e) => return e,
+            };
+            let Some(goal) = crate::store::goals::get(ctx.db, &args.goal_id)
+                .await
+                .ok()
+                .flatten()
+            else {
+                return ToolResult::err(format!("goal not found: {}", args.goal_id));
+            };
+            let body = format!("⚠ Goal at risk — {}: {}", goal.title, args.reason);
+            match outbox::push(
+                ctx.db,
+                Some(ctx.run_id),
+                ctx.session_id,
+                &body,
+                ctx.clock.now_ms(),
+            )
+            .await
+            {
+                Ok(_) => ToolResult::ok("escalated to user via outbox"),
+                Err(e) => ToolResult::err(e.to_string()),
+            }
+        }
+        "sandbox_exec" => {
+            let args: SandboxExecArgs = match parse_args("sandbox_exec", &call.args) {
+                Ok(a) => a,
+                Err(e) => return e,
+            };
+            let Some(sb) = crate::sandbox::global() else {
+                return ToolResult::err(
+                    "sandbox is not configured (set KEEPER_SANDBOX_URL / --sandbox-url)",
+                );
+            };
+            let id = crate::sandbox::sandbox_id_for(ctx.session_id);
+            let timeout = args.timeout_secs.unwrap_or(30).clamp(1, 120);
+            match sb.exec(&id, &args.command, timeout).await {
+                Ok(res) => {
+                    let redact = |t: &str| -> String {
+                        crate::secrets::global()
+                            .redact(t)
+                            .chars()
+                            .take(8000)
+                            .collect::<String>()
+                    };
+                    ToolResult::ok(format!(
+                        "exit_code: {}\nstdout:\n{}\nstderr:\n{}",
+                        res.exit_code,
+                        redact(&res.stdout),
+                        redact(&res.stderr)
+                    ))
+                }
+                Err(e) => ToolResult::err(format!("SANDBOX FAILED: {e}")),
             }
         }
         "web_search" => {

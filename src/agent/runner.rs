@@ -79,6 +79,8 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
             crate::policy::Decision::Deny(_)
         )
     })
+    // Sandbox tools are only offered when a sandbox gateway is configured.
+    .filter(|t| t.name != "sandbox_exec" || crate::sandbox::is_configured())
     .collect();
     let mut history = sessions::history(deps.db, &session_id, context::HISTORY_LIMIT).await?;
     let memory_text = context::memory_block(deps.db).await?;
@@ -123,7 +125,8 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
     let system = if is_dream {
         crate::agent::dream::dream_prompt(deps.db, now).await?
     } else {
-        context::system_prompt(now, &memory_text, session.summary.as_deref())
+        let goals_text = crate::goals::goals_block(deps.db, now).await?;
+        context::system_prompt(now, &memory_text, session.summary.as_deref(), &goals_text)
     };
     let mut steps_taken = runs::model_step_count(deps.db, &run.id).await?;
 

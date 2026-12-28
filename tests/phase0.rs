@@ -289,7 +289,7 @@ async fn health_ready_metrics_and_dlq_retry() {
     );
     let ready = body_json(c.get(format!("{base}/readyz")).send().await.unwrap()).await;
     assert_eq!(ready["ok"], true);
-    assert_eq!(ready["schema_version"], 2);
+    assert_eq!(ready["schema_version"], 3);
 
     // failed event in the dead-letter state can be requeued by admin (auth disabled here)
     let res = sqlx::query(
@@ -507,7 +507,7 @@ async fn backup_snapshot_and_schema_migration_for_existing_db() {
         .fetch_one(&db)
         .await
         .unwrap();
-    assert_eq!(version, "2");
+    assert_eq!(version, "3");
 
     sessions::create_with_id(&db, "main", "Keeper", 1)
         .await

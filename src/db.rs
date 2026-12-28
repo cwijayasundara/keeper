@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS model_usage(hour INTEGER PRIMARY KEY, calls INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS tool_effects(key TEXT PRIMARY KEY, tool TEXT NOT NULL, run_id TEXT, call_id TEXT, result TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, detail TEXT, request_id TEXT);
+CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT, metric_key TEXT NOT NULL, target REAL NOT NULL, comparison TEXT NOT NULL DEFAULT 'gte', horizon TEXT, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS goal_snapshots(id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, value REAL NOT NULL, evidence TEXT, taken_at INTEGER NOT NULL, run_id TEXT, note TEXT);
+CREATE INDEX IF NOT EXISTS idx_goal_snapshots_goal ON goal_snapshots(goal_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_events_status_session ON events(status, session_id, priority);
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
 CREATE INDEX IF NOT EXISTS idx_runs_session_status ON runs(session_id, status);
@@ -70,7 +73,7 @@ pub async fn connect(path: &Path) -> anyhow::Result<Db> {
         .with_context(|| format!("connect sqlite at {}", path.display()))
 }
 
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 async fn ensure_column(db: &Db, table: &str, column: &str, decl: &str) -> anyhow::Result<()> {
     // table/column/decl are compile-time constants from migrate(); values are never user input.

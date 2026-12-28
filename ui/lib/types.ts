@@ -173,3 +173,49 @@ export interface SessionDetail {
   pending_approval: Approval | null;
   active_run: Run | null;
 }
+
+export interface GoalSnapshot {
+  id: number;
+  goal_id: string;
+  value: number;
+  evidence: string | null;
+  taken_at: number;
+  run_id: string | null;
+  note: string | null;
+}
+
+export interface GoalRow {
+  id: string;
+  title: string;
+  description: string | null;
+  metric_key: string;
+  target: number;
+  comparison: "gte" | "lte";
+  horizon: string | null;
+  status: string;
+  created_at: number;
+  updated_at: number;
+  current: number;
+  on_track: boolean;
+  latest_snapshot: GoalSnapshot | null;
+}
+
+export interface GoalMetricDef {
+  key: string;
+  description: string;
+  unit: string;
+  default_comparison: "gte" | "lte";
+}
+
+export interface GoalsResponse {
+  goals: GoalRow[];
+  available_metrics: GoalMetricDef[];
+}
+
+export interface GoalDetail {
+  goal: GoalRow;
+  current: number;
+  on_track: boolean;
+  latest_snapshot: GoalSnapshot | null;
+  snapshots: GoalSnapshot[];
+}

@@ -116,7 +116,20 @@ The console uses a dark "ops console" theme with a shared design system (`ui/com
 
 ## Tools
 
-`list_notes`, `read_note`, `list_memory`, `read_memory`, `write_memory`, `delete_memory`, `schedule_followup`, `schedule_recurring`, `send_reminder` (**ask** by default), `fetch_url` (egress allowlist, 8 KB cap, 10 s timeout), `web_search`, `web_fetch`. Malformed args / unknown tools come back as tool-error results; the run continues.
+`list_notes`, `read_note`, `list_memory`, `read_memory`, `write_memory`, `delete_memory`, `schedule_followup`, `schedule_recurring`, `send_reminder` (**ask** by default), `fetch_url` (egress allowlist, 8 KB cap, 10 s timeout), `web_search`, `web_fetch`, `list_goals`, `record_goal_progress`, `revise_plan`, `escalate`, `sandbox_exec` (only advertised when a sandbox gateway is configured). Malformed args / unknown tools come back as tool-error results; the run continues.
+
+### Goal-oriented operation
+
+Goals are first-class rows (`goals`, `goal_snapshots`) scored by **deterministic SQL metrics** the model cannot forge:
+
+- Metrics registry: `commitments_tracked` (tasks/*.md files), `quiet_ratio` (quiet / quiet+messaged runs), `approval_acceptance_rate` (approved / decided), `messages_delivered`, `runs_completed`.
+- Every wake-up injects a **Goals block** into the system prompt (metric, current value, target, on-track status, last snapshot). Tools: `list_goals`, `record_goal_progress` (server recomputes the metric and records a snapshot — any model-supplied value is ignored; `plans/<id>.md`/`escalate` go through `revise_plan` and an outbox escalation), `revise_plan`, `escalate`.
+- Seeded goals + a **weekly goal-review schedule** (`0 8 * * 5`): the agent snapshots each metric, compares to target, updates plans, schedules follow-ups and only messages the user if attention is needed.
+- API: `GET/POST /api/goals`, `GET /api/goals/{id}`, `POST /api/goals/{id}/status`, `POST /api/goals/{id}/snapshot`; Console tab **Goals** (progress bars vs target, history, snapshot/pause/abandon controls, create form).
+
+### Sandbox seam (Phase 1)
+
+`--sandbox-url` / `KEEPER_SANDBOX_URL` (plus optional `--sandbox-token`) points Keeper at a sandbox gateway (e.g. an OpenShell gateway adapter). Contract: `POST {base}/v1/sandboxes/{session_id}/exec {"command","timeout_secs"}` → `{"stdout","stderr","exit_code"}`. When configured, `sandbox_exec` is advertised to the model and streams output through `secrets.redact()`; when not configured the tool is neither advertised nor executable. The `sandbox::Sandbox` trait is the swap point for OpenShell / Firecracker / gVisor drivers (see `docs/production-readiness.md`).
 
 ### Web access (`web_search`, `web_fetch`)
 

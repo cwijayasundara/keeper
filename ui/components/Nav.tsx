@@ -8,6 +8,7 @@ const NAV = [
   { href: "/feed", label: "Feed" },
   { href: "/runs", label: "Runs" },
   { href: "/timers", label: "Timers" },
+  { href: "/goals", label: "Goals" },
   { href: "/memory", label: "Memory" },
   { href: "/world", label: "World" },
   { href: "/control", label: "Control" },

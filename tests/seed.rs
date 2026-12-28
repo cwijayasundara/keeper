@@ -21,7 +21,7 @@ async fn seed_populates_everything_once() {
     assert_eq!(memory::list(&db).await.unwrap().len(), 4);
     assert_eq!(notes::list(&db).await.unwrap().len(), 3);
     let ts = timers::list(&db).await.unwrap();
-    assert_eq!(ts.len(), 2);
+    assert_eq!(ts.len(), 3);
     assert!(ts.iter().any(|t| t.action == "agent"
         && t.seeded
         && t.cron.as_deref() == Some("*/30 * * * *")
@@ -30,6 +30,11 @@ async fn seed_populates_everything_once() {
         ts.iter()
             .any(|t| t.action == "dream" && t.seeded && t.cron.as_deref() == Some("0 3 * * *"))
     );
+    assert!(
+        ts.iter()
+            .any(|t| t.action == "agent" && t.seeded && t.cron.as_deref() == Some("0 8 * * 5"))
+    );
+    assert_eq!(keeper::store::goals::list(&db).await.unwrap().len(), 2);
     let evs = events::list(&db, Some("pending"), 10).await.unwrap();
     assert_eq!(evs.len(), 1);
     assert_eq!(evs[0].kind, "note_changed");

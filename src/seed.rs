@@ -91,6 +91,51 @@ pub async fn seed(db: &Db, clock: &Clock, data_dir: &Path) -> anyhow::Result<boo
     )
     .await?;
 
+    // Goal-oriented setup: two measurable goals (deterministic DB metrics) and a weekly review.
+    let _ = crate::store::goals::create(
+        db,
+        crate::store::goals::NewGoal {
+            title: "Nothing I've committed to slips".into(),
+            description: Some("Every open commitment is tracked in tasks/*.md".into()),
+            metric_key: "commitments_tracked".into(),
+            target: SEED_NOTES.len() as f64,
+            comparison: "gte".into(),
+            horizon: Some("ongoing".into()),
+        },
+        now,
+    )
+    .await?;
+    let _ = crate::store::goals::create(
+        db,
+        crate::store::goals::NewGoal {
+            title: "Speak only when it matters".into(),
+            description: Some("Prefer silent runs; the weekly review checks the ratio".into()),
+            metric_key: "quiet_ratio".into(),
+            target: 0.5,
+            comparison: "gte".into(),
+            horizon: Some("ongoing".into()),
+        },
+        now,
+    )
+    .await?;
+    let weekly_cron = "0 8 * * 5";
+    let weekly_fire = timers::next_cron_after(weekly_cron, clock.now())?.timestamp_millis();
+    timers::create(
+        db,
+        NewTimer {
+            kind: "schedule".into(),
+            action: "agent".into(),
+            prompt: "Weekly goal review: for every active goal use list_goals and record_goal_progress to snapshot its deterministic metric, compare against the target, use revise_plan to update plans for anything off track, schedule follow-ups for at-risk commitments, and message the user only with a brief status if something needs their attention.".into(),
+            session_id: Some("main".into()),
+            fire_at: weekly_fire,
+            cron: Some(weekly_cron.into()),
+            seeded: true,
+            created_by_run: None,
+        },
+        now,
+    )
+    .await?;
+
     events::enqueue(
         db,
         NewEvent {

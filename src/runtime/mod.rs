@@ -100,6 +100,13 @@ impl Runtime {
             tracing::info!(path = %secrets_path.display(), "credential proxy secrets loaded (values never logged)");
             crate::secrets::init(secrets);
         }
+        if let Some(url) = &config.sandbox_url {
+            crate::sandbox::init(Arc::new(crate::sandbox::HttpSandbox::new(
+                url,
+                config.sandbox_token.clone(),
+            )));
+            tracing::info!(gateway = %url, "sandbox gateway configured (sandbox_exec advertised)");
+        }
         let config = Arc::new(config);
         let state = Arc::new(AppState {
             db,

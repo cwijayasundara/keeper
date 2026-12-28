@@ -163,3 +163,47 @@ Integration sketch for Keeper Phase 1:
 **Bottom line**: Firecracker is an isolation primitive; OpenShell is an agent sandbox runtime with policy
 and credential handling. For Keeper's next phase, adopt OpenShell, keep the sandbox driver behind a trait,
 and revisit Firecracker only for cloud-scale untrusted multi-tenant isolation.
+
+## Phase 1 — started
+
+### Goal-oriented operation (shipped)
+- `goals` / `goal_snapshots` tables (schema v3); deterministic SQL metric registry
+  (`commitments_tracked`, `quiet_ratio`, `approval_acceptance_rate`, `messages_delivered`,
+  `runs_completed`) in `src/goals.rs` — the model cannot supply or inflate a value.
+- Prompt: every wake-up includes a compact Goals block (metric, current, target, on-track, last snapshot).
+- Tools: `list_goals`, `record_goal_progress` (server computes the metric + records a snapshot with
+  `run_id`; unknown/extra arguments ignored), `revise_plan` (writes `plans/<id>.md` memory file),
+  `escalate` (outbox message to the user). Dream runs keep the memory-only tool set.
+- Seed: two example goals + a weekly review schedule (`0 8 * * 5`) whose prompt runs the
+  measure → compare → plan → follow-up loop.
+- API: `GET/POST /api/goals`, `GET /api/goals/{id}`, `POST /api/goals/{id}/status`,
+  `POST /api/goals/{id}/snapshot` (operator), audit entries `goal.created`, `goal.snapshot_recorded`,
+  `goal.status_changed`, SSE `goal_changed`; Console **Goals** tab (progress bars, history, controls).
+- Still to do for full goal maturity: delayed outcome attribution (linking metric changes to the
+  actions that caused them), user-editable goal prompts/KPI definitions, weekly digest message.
+
+### Sandbox seam + OpenShell integration path (shipped seam, gateway adapter contract)
+- `src/sandbox.rs`: `Sandbox` trait (`exec(sandbox_id, command, timeout_secs) -> ExecResult`) +
+  `HttpSandbox` gateway adapter:
+  `POST {base}/v1/sandboxes/{id}/exec` with `{"command","timeout_secs"}` and optional bearer token
+  → `{"stdout","stderr","exit_code"}`. Configure with `--sandbox-url` / `KEEPER_SANDBOX_URL`
+  (+ `--sandbox-token` / `KEEPER_SANDBOX_TOKEN`); `sandbox_id_for(session)` is one sandbox per thread
+  (`keeper-<session>`).
+- Tool `sandbox_exec {command, timeout_secs?}` (clamped 1–120 s): advertised to the model **only**
+  when the gateway is configured; output truncated to 8 KB per stream and passed through
+  `secrets.redact()`; gateway errors become `SANDBOX FAILED: …` tool errors.
+- To wire **OpenShell**: point `KEEPER_SANDBOX_URL` at an adapter that translates the contract above
+  to the OpenShell gateway (create sandbox via OpenShell policy for the session, exec inside it,
+  apply fs/network policy and credential providers there). Because OpenShell enforces kernel-level
+  fs/syscall/network policy per sandbox and injects credentials only at approved endpoints, Keeper's
+  runner keeps holding the durable state and policy, while code execution and egress move behind
+  the OpenShell boundary. The `Sandbox` trait keeps a Firecracker/Kata/gVisor driver a drop-in
+  later (see the Phase 1 decision above).
+
+### Remaining Phase 1 items (not yet built)
+- OpenShell gateway-specific adapter (sandbox create/sleep/snapshot lifecycle, policy sync, approval
+  routing for new egress grants), browser/file tools inside the sandbox.
+- Evals: offline dataset from traces, online judges, CI gates; memory feedback extraction from user
+  edits; delayed outcome attribution; vector retrieval over memory.
+- Real-world connectors (signed webhooks for GitHub/Slack/email/calendar) and outbound channel
+  adapters over the outbox; token streaming over SSE.

@@ -116,6 +116,9 @@ pub struct Config {
     pub provider_timeout_secs: u64,
     pub breaker_failures: u32,
     pub breaker_open_secs: u64,
+    /// Base URL of a sandbox gateway (OpenShell or compatible). None disables sandbox tools.
+    pub sandbox_url: Option<String>,
+    pub sandbox_token: Option<String>,
 }
 
 impl Config {
@@ -141,6 +144,8 @@ impl Config {
             provider_timeout_secs: 60,
             breaker_failures: 5,
             breaker_open_secs: 30,
+            sandbox_url: None,
+            sandbox_token: None,
         }
     }
 }

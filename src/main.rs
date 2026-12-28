@@ -75,6 +75,11 @@ struct ServeArgs {
     breaker_failures: u32,
     #[arg(long, default_value_t = 30)]
     breaker_open_secs: u64,
+    /// Base URL of a sandbox gateway (e.g. OpenShell). When set, sandbox_exec is offered to the model.
+    #[arg(long, env = "KEEPER_SANDBOX_URL")]
+    sandbox_url: Option<String>,
+    #[arg(long, env = "KEEPER_SANDBOX_TOKEN")]
+    sandbox_token: Option<String>,
 }
 
 #[tokio::main]
@@ -152,6 +157,8 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     config.provider_timeout_secs = args.provider_timeout_secs;
     config.breaker_failures = args.breaker_failures;
     config.breaker_open_secs = args.breaker_open_secs;
+    config.sandbox_url = args.sandbox_url;
+    config.sandbox_token = args.sandbox_token;
 
     tracing::info!(
         provider = config.provider.name(),

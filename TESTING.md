@@ -157,6 +157,14 @@ curl -N localhost:8787/api/stream            # SSE: resync on connect, then live
 5. If Bing answers with a bot check: `SEARCH FAILED: web: no results (blocked, changed page, or nothing found)` — use `github`/`wikipedia`/`hn`/`arxiv` sources or retry later.
 6. Network tests for the ported util (optional): `cargo test --test web -- --ignored --nocapture`.
 
+### S16 · Goals (goal-oriented operation)
+1. Start with a fresh data dir → **Goals** tab shows two seeded goals ("Nothing I've committed to slips" tracked via `commitments_tracked` target 3, "Speak only when it matters" via `quiet_ratio` target 0.5), both initially off-track (0 progress).
+2. Click **Record snapshot** on a goal → bar updates, "last snapshot" timestamp appears, **history** shows the snapshot row. Pause/Activate/Abandon change status; creating a goal with any metric from the dropdown works (unknown metric via API → 400).
+3. **World** note: after the agent scans notes and writes `tasks/*.md` (or add a memory file `tasks/x.md` in Memory), `commitments_tracked` rises toward its target — metric values come from SQL, not from the model.
+4. With a real model send: `Review your goals: record progress for each, and update the plan for any that are off track.` → run trace shows `list_goals` → `record_goal_progress` (value equals the DB metric) → `revise_plan` (creates `plans/<id>.md` in Memory); an `escalate` call lands in **Feed** as "⚠ Goal at risk — …".
+5. **Timers** shows the seeded weekly goal review (`0 8 * * 5`). Advance the clock to Friday 08:00 → a `timer` run wakes with the review prompt.
+6. Sandbox (optional): without `KEEPER_SANDBOX_URL` the model is never offered `sandbox_exec`; with a gateway URL set, run traces show `sandbox_exec` calls; `curl -X POST /api/events`-style injection works as before.
+
 ## 5. Reading the server logs
 
 `keeper serve` logs to stdout. Default level is `info`; override with `RUST_LOG` (e.g. `RUST_LOG=debug` for per-request health/preflight lines, or `RUST_LOG=keeper::agent=trace`).

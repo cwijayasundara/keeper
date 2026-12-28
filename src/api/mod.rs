@@ -204,6 +204,13 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/control/clock", post(handlers::control_clock))
         .route("/api/metrics", get(handlers::metrics))
         .route("/api/audit", get(handlers::audit_list))
+        .route(
+            "/api/goals",
+            get(handlers::goals_list).post(handlers::goals_create),
+        )
+        .route("/api/goals/{id}", get(handlers::goal_get))
+        .route("/api/goals/{id}/status", post(handlers::goal_status))
+        .route("/api/goals/{id}/snapshot", post(handlers::goal_snapshot))
         .route("/api/stream", get(handlers::stream))
         .layer(middleware::from_fn_with_state(state.clone(), auth_mw))
         .layer(middleware::from_fn_with_state(state.clone(), log_requests))

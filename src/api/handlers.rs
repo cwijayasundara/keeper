@@ -5,6 +5,7 @@ use crate::metrics::Metrics;
 use crate::model::{ChatMessage, Role};
 use crate::runtime::{AppState, kill_switch_enabled};
 use crate::store::events::{self, NewEvent};
+use crate::store::goals as goals_store;
 use crate::store::runs;
 use crate::store::{approvals, audit, memory, notes, outbox, reminders, sessions, timers};
 use axum::Extension;
@@ -798,6 +799,223 @@ pub async fn metrics(State(state): State<Arc<AppState>>) -> Result<Json<Value>, 
         "events_pending": count(db, "SELECT COUNT(*) FROM events WHERE status='pending'").await?,
         "events_failed": count(db, "SELECT COUNT(*) FROM events WHERE status='failed'").await?,
         "timers_active": count(db, "SELECT COUNT(*) FROM timers WHERE status='active'").await?,
+    })))
+}
+
+fn goal_view(
+    g: &goals_store::Goal,
+    current: f64,
+    latest: Option<goals_store::GoalSnapshot>,
+) -> Value {
+    json!({
+        "id": g.id,
+        "title": g.title,
+        "description": g.description,
+        "metric_key": g.metric_key,
+        "target": g.target,
+        "comparison": g.comparison,
+        "horizon": g.horizon,
+        "status": g.status,
+        "created_at": g.created_at,
+        "updated_at": g.updated_at,
+        "current": current,
+        "on_track": crate::goals::is_on_track(current, &g.comparison, g.target),
+        "latest_snapshot": latest,
+    })
+}
+
+pub async fn goals_list(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let now = state.clock.now_ms();
+    let goals = goals_store::list(&state.db).await?;
+    let mut out = Vec::new();
+    for g in goals {
+        let current = crate::goals::compute_metric(&state.db, &g.metric_key, now).await?;
+        let latest = goals_store::latest_snapshot(&state.db, &g.id).await?;
+        out.push(goal_view(&g, current, latest));
+    }
+    let metrics: Vec<Value> = crate::goals::METRICS
+        .iter()
+        .map(|m| {
+            json!({
+                "key": m.key,
+                "description": m.description,
+                "unit": m.unit,
+                "default_comparison": m.default_comparison
+            })
+        })
+        .collect();
+    Ok(Json(json!({"goals": out, "available_metrics": metrics})))
+}
+
+#[derive(Deserialize)]
+pub struct GoalBody {
+    title: String,
+    description: Option<String>,
+    metric_key: String,
+    target: f64,
+    comparison: Option<String>,
+    horizon: Option<String>,
+}
+
+pub async fn goals_create(
+    State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
+    Json(body): Json<GoalBody>,
+) -> Result<Json<Value>, ApiError> {
+    if body.title.trim().is_empty() {
+        return Err(ApiError::bad("title must not be empty"));
+    }
+    let Some(def) = crate::goals::metric_def(&body.metric_key) else {
+        return Err(ApiError::bad(format!(
+            "unknown metric '{}' (available: {})",
+            body.metric_key,
+            crate::goals::METRICS
+                .iter()
+                .map(|m| m.key)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    };
+    if !body.target.is_finite() {
+        return Err(ApiError::bad("target must be a finite number"));
+    }
+    let comparison = body
+        .comparison
+        .unwrap_or_else(|| def.default_comparison.to_string());
+    if comparison != "gte" && comparison != "lte" {
+        return Err(ApiError::bad("comparison must be 'gte' or 'lte'"));
+    }
+    let now = state.clock.now_ms();
+    let g = goals_store::create(
+        &state.db,
+        goals_store::NewGoal {
+            title: body.title.trim().to_string(),
+            description: body.description,
+            metric_key: body.metric_key,
+            target: body.target,
+            comparison,
+            horizon: body.horizon,
+        },
+        now,
+    )
+    .await?;
+    let current = crate::goals::compute_metric(&state.db, &g.metric_key, now).await?;
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "goal.created",
+        &g.id,
+        json!({"title": g.title, "metric": g.metric_key, "target": g.target}),
+    )
+    .await;
+    state.bus.publish("goal_changed", json!({"goal_id": g.id}));
+    Ok(Json(goal_view(&g, current, None)))
+}
+
+pub async fn goal_get(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let Some(g) = goals_store::get(&state.db, &id).await? else {
+        return Err(ApiError::not_found(format!("goal not found: {id}")));
+    };
+    let now = state.clock.now_ms();
+    let current = crate::goals::compute_metric(&state.db, &g.metric_key, now).await?;
+    let latest = goals_store::latest_snapshot(&state.db, &g.id).await?;
+    let snapshots = goals_store::snapshots(&state.db, &g.id, 50).await?;
+    Ok(Json(json!({
+        "goal": g,
+        "current": current,
+        "on_track": crate::goals::is_on_track(current, &g.comparison, g.target),
+        "latest_snapshot": latest,
+        "snapshots": snapshots,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct GoalStatusBody {
+    status: String,
+}
+
+pub async fn goal_status(
+    State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
+    Path(id): Path<String>,
+    Json(body): Json<GoalStatusBody>,
+) -> Result<Json<Value>, ApiError> {
+    if !matches!(
+        body.status.as_str(),
+        "active" | "paused" | "achieved" | "abandoned"
+    ) {
+        return Err(ApiError::bad(
+            "status must be active|paused|achieved|abandoned",
+        ));
+    }
+    let now = state.clock.now_ms();
+    if !goals_store::update_status(&state.db, &id, &body.status, now).await? {
+        return Err(ApiError::not_found(format!("goal not found: {id}")));
+    }
+    let g = goals_store::get(&state.db, &id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("goal"))?;
+    let current = crate::goals::compute_metric(&state.db, &g.metric_key, now).await?;
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "goal.status_changed",
+        &id,
+        json!({"status": body.status}),
+    )
+    .await;
+    state.bus.publish("goal_changed", json!({"goal_id": id}));
+    Ok(Json(goal_view(&g, current, None)))
+}
+
+#[derive(Deserialize)]
+pub struct GoalSnapshotBody {
+    note: Option<String>,
+}
+
+pub async fn goal_snapshot(
+    State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
+    Path(id): Path<String>,
+    Json(body): Json<GoalSnapshotBody>,
+) -> Result<Json<Value>, ApiError> {
+    let Some(g) = goals_store::get(&state.db, &id).await? else {
+        return Err(ApiError::not_found(format!("goal not found: {id}")));
+    };
+    let now = state.clock.now_ms();
+    let value = crate::goals::compute_metric(&state.db, &g.metric_key, now).await?;
+    let snap = goals_store::add_snapshot(
+        &state.db,
+        &g.id,
+        value,
+        json!({"metric": g.metric_key, "source": "database", "requested_by": actor.name}),
+        None,
+        body.note.as_deref(),
+        now,
+    )
+    .await?;
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "goal.snapshot_recorded",
+        &id,
+        json!({"value": value}),
+    )
+    .await;
+    state.bus.publish("goal_changed", json!({"goal_id": id}));
+    Ok(Json(json!({
+        "value": value,
+        "on_track": crate::goals::is_on_track(value, &g.comparison, g.target),
+        "snapshot": snap,
     })))
 }
 

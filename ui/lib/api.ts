@@ -2,6 +2,9 @@ import type {
   Approval,
   ControlState,
   EventRow,
+  GoalDetail,
+  GoalRow,
+  GoalsResponse,
   MemoryFile,
   MemoryMeta,
   MemoryVersion,
@@ -138,3 +141,22 @@ export const setKill = (enabled: boolean) =>
 export const setClock = (input: { scale?: number; advance_ms?: number }) =>
   post<{ now_ms: number; scale: number }>("/api/control/clock", input);
 export const getMetrics = () => api<Metrics>("/api/metrics");
+
+export const getGoals = () => api<GoalsResponse>("/api/goals");
+export interface GoalInput {
+  title: string;
+  description?: string;
+  metric_key: string;
+  target: number;
+  comparison?: "gte" | "lte";
+  horizon?: string;
+}
+export const createGoal = (input: GoalInput) => post<GoalRow>("/api/goals", input);
+export const getGoal = (id: string) => api<GoalDetail>(`/api/goals/${encodeURIComponent(id)}`);
+export const setGoalStatus = (id: string, status: string) =>
+  post<GoalRow>(`/api/goals/${encodeURIComponent(id)}/status`, { status });
+export const snapshotGoal = (id: string, note?: string) =>
+  post<{ value: number; on_track: boolean; snapshot: unknown }>(
+    `/api/goals/${encodeURIComponent(id)}/snapshot`,
+    { note },
+  );
