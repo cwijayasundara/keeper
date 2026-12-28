@@ -1,6 +1,7 @@
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use keeper::api;
+use keeper::apps::{self, NewsConfig, Profile};
 use keeper::config::{Config, read_dotenv, resolve_provider};
 use keeper::runtime::Runtime;
 use std::net::SocketAddr;
@@ -243,17 +244,25 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     config.provider_timeout_secs = args.provider_timeout_secs;
     config.breaker_failures = args.breaker_failures;
     config.breaker_open_secs = args.breaker_open_secs;
-    config.sandbox_url = args.sandbox_url;
-    config.sandbox_token = args.sandbox_token;
-    config.sandbox_cli = args.sandbox_cli;
     config.webhook_secret = args.webhook_secret;
     config.outbox_webhook_url = args.outbox_webhook_url;
     config.outbox_webhook_token = args.outbox_webhook_token;
     config.outbox_max_attempts = args.outbox_max_attempts;
     config.outbox_retry_base_ms = args.outbox_retry_base_ms;
-    config.profile = keeper::config::Profile::parse(&args.profile).map_err(anyhow::Error::msg)?;
-    config.news_allow_private_hosts = args.news_allow_private_hosts;
-    config.news_seed_default_sources = args.news_seed_default_sources;
+    let profile = Profile::parse(&args.profile).map_err(anyhow::Error::msg)?;
+    // Optional sandbox capability (used by the legacy assistant tools when configured).
+    keeper::sandbox::init_from_cli(
+        args.sandbox_url.as_deref(),
+        args.sandbox_token.clone(),
+        args.sandbox_cli.clone(),
+    );
+    let apps = apps::for_profile(
+        profile,
+        NewsConfig {
+            allow_private_hosts: args.news_allow_private_hosts,
+            seed_default_sources: args.news_seed_default_sources,
+        },
+    );
 
     tracing::info!(
         provider = config.provider.name(),
@@ -261,10 +270,11 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         base_url = %config.base_url,
         data_dir = %config.data_dir.display(),
         clock_scale = config.clock_scale,
+        profile = profile.name(),
         "starting keeper"
     );
 
-    let runtime = Runtime::start(config.clone()).await?;
+    let runtime = Runtime::start(config.clone(), apps).await?;
     let listener = tokio::net::TcpListener::bind(config.addr)
         .await
         .with_context(|| format!("bind {}", config.addr))?;
