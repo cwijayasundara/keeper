@@ -28,6 +28,27 @@ enum Cmd {
         #[arg(long)]
         out: std::path::PathBuf,
     },
+    /// Run live end-to-end eval checks against a running Keeper server (exit 1 on failure)
+    Eval {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        base: String,
+        #[arg(long, env = "KEEPER_API_TOKEN")]
+        token: Option<String>,
+        /// Write the check results as JSON to this file
+        #[arg(long)]
+        out: Option<std::path::PathBuf>,
+    },
+    /// Export recorded runs + steps as JSONL regression cases (golden cards)
+    EvalExport {
+        #[arg(long, default_value = "http://127.0.0.1:8787")]
+        base: String,
+        #[arg(long, env = "KEEPER_API_TOKEN")]
+        token: Option<String>,
+        #[arg(long, default_value_t = 200)]
+        limit: i64,
+        #[arg(long)]
+        out: Option<std::path::PathBuf>,
+    },
 }
 
 #[derive(clap::Args)]
@@ -80,6 +101,21 @@ struct ServeArgs {
     sandbox_url: Option<String>,
     #[arg(long, env = "KEEPER_SANDBOX_TOKEN")]
     sandbox_token: Option<String>,
+    /// CLI sandbox driver (e.g. scripts/openshell-shim.sh wrapping the openshell CLI)
+    #[arg(long, env = "KEEPER_SANDBOX_CLI")]
+    sandbox_cli: Option<std::path::PathBuf>,
+    /// HMAC secret for signed inbound webhooks (X-Keeper-Signature: sha256=...)
+    #[arg(long, env = "KEEPER_WEBHOOK_SECRET")]
+    webhook_secret: Option<String>,
+    /// Webhook URL that outbox messages are POSTed to (retries + dead-letter)
+    #[arg(long, env = "KEEPER_OUTBOX_WEBHOOK_URL")]
+    outbox_webhook_url: Option<String>,
+    #[arg(long, env = "KEEPER_OUTBOX_WEBHOOK_TOKEN")]
+    outbox_webhook_token: Option<String>,
+    #[arg(long, default_value_t = 5)]
+    outbox_max_attempts: u32,
+    #[arg(long, default_value_t = 5000)]
+    outbox_retry_base_ms: u64,
 }
 
 #[tokio::main]
@@ -112,6 +148,47 @@ async fn main() -> anyhow::Result<()> {
             keeper::db::migrate(&db).await?;
             keeper::db::backup(&db, &out).await?;
             println!("backup written to {}", out.display());
+            Ok(())
+        }
+        Cmd::Eval { base, token, out } => {
+            let checks = keeper::evals::run_evals(&base, token).await;
+            let passed = checks.iter().filter(|c| c.passed).count();
+            for c in &checks {
+                println!(
+                    "{} {:<30} {}",
+                    if c.passed { "PASS" } else { "FAIL" },
+                    c.name,
+                    c.detail
+                );
+            }
+            println!("\n{passed}/{} checks passed", checks.len());
+            if let Some(path) = out {
+                std::fs::write(path, serde_json::to_string_pretty(&checks)?)?;
+            }
+            if passed != checks.len() {
+                anyhow::bail!("{} eval check(s) failed", checks.len() - passed);
+            }
+            Ok(())
+        }
+        Cmd::EvalExport {
+            base,
+            token,
+            limit,
+            out,
+        } => {
+            let cases = keeper::evals::export_dataset(&base, token, limit).await?;
+            let mut text = String::new();
+            for c in &cases {
+                text.push_str(&serde_json::to_string(c)?);
+                text.push('\n');
+            }
+            match out {
+                Some(path) => {
+                    std::fs::write(&path, &text)?;
+                    println!("exported {} cases to {}", cases.len(), path.display());
+                }
+                None => print!("{text}"),
+            }
             Ok(())
         }
     }
@@ -159,6 +236,12 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     config.breaker_open_secs = args.breaker_open_secs;
     config.sandbox_url = args.sandbox_url;
     config.sandbox_token = args.sandbox_token;
+    config.sandbox_cli = args.sandbox_cli;
+    config.webhook_secret = args.webhook_secret;
+    config.outbox_webhook_url = args.outbox_webhook_url;
+    config.outbox_webhook_token = args.outbox_webhook_token;
+    config.outbox_max_attempts = args.outbox_max_attempts;
+    config.outbox_retry_base_ms = args.outbox_retry_base_ms;
 
     tracing::info!(
         provider = config.provider.name(),

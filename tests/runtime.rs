@@ -71,9 +71,14 @@ async fn worker_tick_runs_batch_and_stops_when_idle() {
     assert_eq!(out[0].status, "pending");
     let now = state.clock.now_ms();
     assert_eq!(
-        keeper::runtime::dispatcher::dispatch_pending(&state.db, &state.bus, now)
-            .await
-            .unwrap(),
+        keeper::runtime::dispatcher::dispatch_pending(
+            &state.db,
+            &state.bus,
+            now,
+            &Default::default()
+        )
+        .await
+        .unwrap(),
         1
     );
     assert!(!worker_tick(&state).await.unwrap());

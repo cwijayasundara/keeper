@@ -119,6 +119,15 @@ pub struct Config {
     /// Base URL of a sandbox gateway (OpenShell or compatible). None disables sandbox tools.
     pub sandbox_url: Option<String>,
     pub sandbox_token: Option<String>,
+    /// CLI sandbox driver (e.g. scripts/openshell-shim.sh) — takes precedence over sandbox_url.
+    pub sandbox_cli: Option<PathBuf>,
+    /// HMAC secret for signed inbound webhooks (`POST /api/events`).
+    pub webhook_secret: Option<String>,
+    /// Optional webhook URL that outbox messages are delivered to (with retries).
+    pub outbox_webhook_url: Option<String>,
+    pub outbox_webhook_token: Option<String>,
+    pub outbox_max_attempts: u32,
+    pub outbox_retry_base_ms: u64,
 }
 
 impl Config {
@@ -146,6 +155,12 @@ impl Config {
             breaker_open_secs: 30,
             sandbox_url: None,
             sandbox_token: None,
+            sandbox_cli: None,
+            webhook_secret: None,
+            outbox_webhook_url: None,
+            outbox_webhook_token: None,
+            outbox_max_attempts: 5,
+            outbox_retry_base_ms: 5000,
         }
     }
 }

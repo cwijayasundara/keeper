@@ -12,8 +12,9 @@ use crate::store::{
 };
 use axum::Extension;
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderName, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use chrono::Duration;
@@ -56,6 +57,13 @@ impl ApiError {
             retry_after: None,
         }
     }
+    fn unauthorized(msg: impl Into<String>) -> ApiError {
+        ApiError {
+            status: StatusCode::UNAUTHORIZED,
+            message: msg.into(),
+            retry_after: None,
+        }
+    }
     fn too_many(msg: impl Into<String>, retry_after_secs: u64) -> ApiError {
         ApiError {
             status: StatusCode::TOO_MANY_REQUESTS,
@@ -87,8 +95,6 @@ impl IntoResponse for ApiError {
         resp
     }
 }
-
-type ApiResult = Result<Response, ApiError>;
 
 async fn count(db: &Db, sql: &'static str) -> anyhow::Result<i64> {
     Ok(sqlx::query_scalar(sql).fetch_one(db).await?)
@@ -679,8 +685,25 @@ pub async fn events_post(
     State(state): State<Arc<AppState>>,
     Extension(actor): Extension<Actor>,
     Extension(rid): Extension<RequestId>,
-    Json(body): Json<EventBody>,
+    headers: HeaderMap,
+    raw_body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    if let Some(secret) = &state.config.webhook_secret {
+        let sig = headers
+            .get("x-keeper-signature")
+            .and_then(|v| v.to_str().ok());
+        let ts = headers
+            .get("x-keeper-timestamp")
+            .and_then(|v| v.to_str().ok());
+        if let Err(why) =
+            crate::webhook::verify(secret, &raw_body, sig, ts, state.clock.now_ms(), 300)
+        {
+            tracing::warn!(error = %why, "rejected webhook with invalid signature");
+            return Err(ApiError::unauthorized(why));
+        }
+    }
+    let body: EventBody = serde_json::from_slice(&raw_body)
+        .map_err(|e| ApiError::bad(format!("invalid event JSON: {e}")))?;
     let payload = body
         .payload
         .ok_or_else(|| ApiError::bad("payload is required"))?;
@@ -1044,6 +1067,34 @@ pub async fn goal_snapshot(
         "on_track": crate::goals::is_on_track(value, &g.comparison, g.target),
         "snapshot": snap,
     })))
+}
+
+/// Requeue a dead-lettered outbox message for another delivery round.
+pub async fn outbox_retry(
+    State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    if !outbox::requeue_failed(&state.db, id).await? {
+        return Err(ApiError::bad(format!(
+            "message {id} not found or not in 'failed' state"
+        )));
+    }
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "outbox.retry",
+        &id.to_string(),
+        json!({}),
+    )
+    .await;
+    state.bus.publish(
+        "outbox_delivery_changed",
+        json!({"id": id, "status": "pending"}),
+    );
+    Ok(Json(json!({"requeued": true, "id": id})))
 }
 
 #[derive(Deserialize)]
@@ -1460,12 +1511,39 @@ impl Drop for SseStream {
 #[allow(dead_code)]
 fn _types2(_: Role, _: ChatMessage, _: events::Event, _: sessions::Session, _: Db) {}
 
-pub async fn stream(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+pub async fn stream(State(state): State<Arc<AppState>>, headers: HeaderMap) -> impl IntoResponse {
+    use crate::bus::StreamEvent;
+    let last_id = headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    // Subscribe first, then snapshot the replay buffer, so nothing published in between is lost.
     let rx = state.bus.subscribe();
-    let initial = stream::once(async {
-        Ok::<Event, Infallible>(Event::default().event("resync").id("0").data("null"))
-    });
-    let mapped = BroadcastStream::new(rx).filter_map(|msg| match msg {
+    let skip_until = state.bus.latest_seq();
+    let initial: Vec<Event> = match last_id {
+        None => vec![Event::default().event("resync").id("0").data("null")],
+        Some(id) => {
+            let replay = state.bus.replay_after(id);
+            if replay.gap {
+                // The buffer no longer covers the gap: tell the client to refetch snapshots.
+                vec![Event::default().event("resync").data("null")]
+            } else {
+                replay
+                    .events
+                    .iter()
+                    .map(|ev: &StreamEvent| {
+                        Event::default()
+                            .event(ev.kind.clone())
+                            .id(ev.seq.to_string())
+                            .data(ev.payload.to_string())
+                    })
+                    .collect()
+            }
+        }
+    };
+    let initial_stream = stream::iter(initial.into_iter().map(Ok::<Event, Infallible>));
+    let mapped = BroadcastStream::new(rx).filter_map(move |msg| match msg {
+        Ok(ev) if ev.seq <= skip_until => None,
         Ok(ev) => Some(Ok(Event::default()
             .event(ev.kind)
             .id(ev.seq.to_string())
@@ -1474,7 +1552,7 @@ pub async fn stream(State(state): State<Arc<AppState>>) -> impl IntoResponse {
             Some(Ok(Event::default().event("resync").data("null")))
         }
     });
-    let stream = initial.chain(mapped);
+    let stream = initial_stream.chain(mapped);
     state.metrics.sse_connect();
     let guarded = SseStream {
         inner: Box::pin(stream),
@@ -1488,6 +1566,3 @@ pub async fn stream(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         Sse::new(guarded).keep_alive(KeepAlive::default()),
     )
 }
-
-#[allow(dead_code)]
-fn _types(_: Role, _: ChatMessage, _: ApiResult, _: events::Event, _: sessions::Session) {}

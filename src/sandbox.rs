@@ -5,6 +5,7 @@
 //! Swap in another driver (Firecracker/Kata/gVisor) by implementing `Sandbox`.
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -185,4 +186,99 @@ pub fn sandbox_id_for(session_id: &str) -> String {
             safe
         }
     )
+}
+
+/// Sandbox driver that shells out to a CLI shim (e.g. `scripts/openshell-shim.sh` wrapping the
+/// `openshell` CLI). Subcommands:
+///   <cli> ensure  <sandbox_id> <spec_json>            exit 0 = ok
+///   <cli> exec    <sandbox_id> <timeout_secs> <cmd>  stdout = JSON ExecResult, exit 0
+///   <cli> destroy <sandbox_id>                        exit 0 = ok
+pub struct CliSandbox {
+    program: PathBuf,
+}
+
+impl CliSandbox {
+    pub fn new(program: impl Into<PathBuf>) -> Self {
+        CliSandbox {
+            program: program.into(),
+        }
+    }
+
+    async fn run(&self, args: &[String]) -> Result<std::process::Output, SandboxError> {
+        tokio::process::Command::new(&self.program)
+            .args(args)
+            .output()
+            .await
+            .map_err(|e| {
+                SandboxError::Failed(format!(
+                    "sandbox driver '{}' failed to start: {e}",
+                    self.program.display()
+                ))
+            })
+    }
+}
+
+fn snippet(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).chars().take(300).collect()
+}
+
+#[async_trait]
+impl Sandbox for CliSandbox {
+    async fn ensure(&self, sandbox_id: &str, spec: &SandboxSpec) -> Result<(), SandboxError> {
+        let spec_json = serde_json::to_string(spec)
+            .map_err(|e| SandboxError::Failed(format!("serialize sandbox spec: {e}")))?;
+        let out = self
+            .run(&["ensure".into(), sandbox_id.into(), spec_json])
+            .await?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(SandboxError::Failed(format!(
+                "sandbox ensure failed: {}",
+                snippet(&out.stderr)
+            )))
+        }
+    }
+
+    async fn exec(
+        &self,
+        sandbox_id: &str,
+        command: &str,
+        timeout_secs: u64,
+    ) -> Result<ExecResult, SandboxError> {
+        let args = vec![
+            "exec".to_string(),
+            sandbox_id.to_string(),
+            timeout_secs.to_string(),
+            command.to_string(),
+        ];
+        let run = tokio::time::timeout(
+            Duration::from_secs(timeout_secs.saturating_add(5).min(300)),
+            self.run(&args),
+        )
+        .await
+        .map_err(|_| {
+            SandboxError::Failed(format!("sandbox exec timed out after {timeout_secs}s"))
+        })??;
+        if !run.status.success() {
+            return Err(SandboxError::Failed(format!(
+                "sandbox exec driver failed: {}",
+                snippet(&run.stderr)
+            )));
+        }
+        serde_json::from_slice::<ExecResult>(&run.stdout)
+            .map_err(|e| SandboxError::Failed(format!("unreadable sandbox exec reply: {e}")))
+    }
+
+    async fn destroy(&self, sandbox_id: &str) -> Result<(), SandboxError> {
+        let out = self.run(&["destroy".into(), sandbox_id.into()]).await?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(SandboxError::Failed(format!(
+                "sandbox destroy failed: {}",
+                snippet(&out.stderr)
+            )))
+        }
+    }
 }

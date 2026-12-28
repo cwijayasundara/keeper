@@ -115,6 +115,14 @@ async fn auth_mw(State(state): State<Arc<AppState>>, mut req: Request, next: Nex
         req.extensions_mut().insert(Actor::local_admin());
         return next.run(req).await;
     };
+    // Signed inbound webhooks authenticate with their HMAC signature (verified in the handler).
+    if method.as_str() == "POST" && path == "/api/events" && state.config.webhook_secret.is_some() {
+        req.extensions_mut().insert(Actor {
+            name: "webhook".into(),
+            role: crate::auth::Role::Operator,
+        });
+        return next.run(req).await;
+    }
     if !state.auth.enabled() {
         req.extensions_mut().insert(Actor::local_admin());
         return next.run(req).await;
@@ -172,6 +180,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/approvals/{id}", post(handlers::approval_decide))
         .route("/api/outbox", get(handlers::outbox_list))
         .route("/api/outbox/{id}/feedback", post(handlers::outbox_feedback))
+        .route("/api/outbox/{id}/retry", post(handlers::outbox_retry))
         .route("/api/evals/summary", get(handlers::evals_summary))
         .route("/api/runs", get(handlers::runs_list))
         .route("/api/runs/{id}", get(handlers::run_get))

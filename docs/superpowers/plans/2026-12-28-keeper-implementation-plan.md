@@ -798,3 +798,34 @@ CREATE INDEX IF NOT EXISTS idx_approvals_session_status ON approvals(session_id,
 ## Task dependencies
 
 Tasks 1→2→3, 4→8/10; 5→8; 6→8; 7→8; 3,5,9→10→11→12; 11→13→14→15; 14→16→17→18→19. Tasks 4,5,6,7 are independent of each other after 3 and can be done in any order.
+
+
+---
+
+## Post-Phase-1 slices (planned & executed inline)
+
+Plan for the four remaining hardening/feature slices, executed in order A → B → C → D with tests per slice and full `scripts/ci.sh` verification at the end.
+
+### A. SSE `Last-Event-ID` replay (done)
+- `EventBus`: monotonic `seq`, bounded replay ring (`history_cap`), `subscribe() -> broadcast::Receiver<StreamEvent>`, `replay_after(id) -> Replay { events, gap }`, `latest_seq()`.
+- `/api/stream`: read `Last-Event-ID`; subscribe → snapshot → replay missed events → filter live duplicates (`seq <= skip_until`); emit `resync` on fresh connect, buffer lag, or replay gap.
+- Tests: `tests/stream_replay.rs` (replay order, gap detection, fresh resync, live continuation).
+
+### B. Signed webhooks + outbox webhook delivery with retries/DLQ (done)
+- `src/webhook.rs`: HMAC-SHA256 `sign`/`verify` (`sha256=<hex>`, constant-time, optional 300 s timestamp tolerance).
+- `POST /api/events`: HMAC verified over the raw bytes when `--webhook-secret`/`KEEPER_WEBHOOK_SECRET` is set; that route then accepts the signature as authentication (actor `webhook`) while other routes keep bearer tokens. Bad JSON after valid signature → 400.
+- Schema v5: `outbox.attempts`, `outbox.last_error`, `outbox.next_attempt_at`; `outbox::pending_due`, `record_failure`, `requeue_failed`.
+- Dispatcher: `DispatchConfig` from `--outbox-webhook-url`/`--outbox-webhook-token`/`--outbox-max-attempts`/`--outbox-retry-base-ms`; POST with bearer, exponential backoff, dead-letter after max attempts, `outbox_delivery_failed` SSE, `POST /api/outbox/{id}/retry` (audited) to requeue.
+- Tests: `tests/webhook_delivery.rs` (signature accept/reject/stale, auth bypass scope, retry→success, dead-letter, requeue via API).
+
+### C. CLI sandbox driver + OpenShell shim (done)
+- `sandbox::CliSandbox` behind the existing `Sandbox` trait: `ensure <id> <spec_json>`, `exec <id> <timeout> <command>` (stdout JSON), `destroy <id>`; `--sandbox-cli`/`KEEPER_SANDBOX_CLI` takes precedence over gateway URL.
+- `scripts/openshell-shim.sh` reference adapter (policy file from spec, env-overridable `openshell` command templates, JSON reply emission).
+- Tests: `tests/sandbox_cli.rs` (fake driver argv + tool-layer ensure-before-exec).
+
+### D. Evals, dataset export, CI gate (done)
+- `src/evals.rs`: 7 live HTTP checks (health, metrics, stream, chat, approval resume, deterministic goal snapshot ignoring posted model value, feedback loop) + `export_dataset` JSONL golden cards.
+- CLI: `keeper eval [--base --token --out]` (exit 1 on failure) and `keeper eval-export [--limit --out]`.
+- `scripts/ci.sh`: fmt, clippy, tests, UI build (if deps present), smoke, eval gate + export assertion.
+- Tests: `tests/evals.rs` (all checks pass against in-process runtime, exported cases include deferred + send_reminder runs).
+- Docs: README + TESTING.md (S19–S22) updated; schema version now 5.

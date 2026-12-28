@@ -255,3 +255,12 @@ and revisit Firecracker only for cloud-scale untrusted multi-tenant isolation.
   execute inside that sandbox, `DELETE` → sandbox delete. Keeper keeps durable state, approvals,
   budgets and audit; OpenShell enforces kernel-level fs/syscall/network policy and injects credentials
   at approved endpoints. `Sandbox` remains the swap point for Firecracker/Kata/gVisor drivers.
+
+
+### Hardening slices landed after Phase 1 (shipped)
+- **SSE `Last-Event-ID` replay**: `EventBus` now keeps a bounded ring buffer of sequenced events; `/api/stream` replays anything missed after a reconnect and falls back to `resync` on a gap or buffer lag (fresh connects still start with `resync`).
+- **Signed inbound webhooks**: `POST /api/events` verifies `X-Keeper-Signature: sha256=<HMAC-SHA256(raw body)>` with an optional 300 s `X-Keeper-Timestamp` window when `KEEPER_WEBHOOK_SECRET` is set; the route is authenticated by signature (actor `webhook`), every other route still enforces bearer tokens. Constant-time compare in `src/webhook.rs`.
+- **Outbound webhook delivery + DLQ**: schema v5 adds `outbox.attempts`, `last_error`, `next_attempt_at`; the dispatcher POSTs outbox rows to `KEEPER_OUTBOX_WEBHOOK_URL` with bearer auth, exponential backoff, and dead-letters after `--outbox-max-attempts`; `POST /api/outbox/{id}/retry` requeues (audited). Default (no URL) keeps in-DB delivery for the console Feed.
+- **CLI sandbox driver**: `sandbox::CliSandbox` + `KEEPER_SANDBOX_CLI` and `scripts/openshell-shim.sh` implement the `ensure`/`exec`/`destroy` contract directly on top of the `openshell` CLI, taking precedence over the HTTP gateway; the `HttpSandbox` contract remains for a network adapter.
+- **Eval gate & dataset export**: `keeper eval` (7 live end-to-end checks, non-zero exit on failure) and `keeper eval-export` (JSONL golden cards from runs + steps); `scripts/ci.sh` chains fmt, clippy, tests, UI build, smoke, eval gate and export check.
+- **Open items unchanged**: per-run token persistence for mid-stream failures, delayed outcome attribution, multi-tenant Postgres/queue backends, OIDC login, OTLP traces.

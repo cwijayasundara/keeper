@@ -388,7 +388,7 @@ async fn metrics_reflect_counts() {
     .await;
     worker_tick(&state).await.unwrap();
     let now = state.clock.now_ms();
-    dispatcher::dispatch_pending(&state.db, &state.bus, now)
+    dispatcher::dispatch_pending(&state.db, &state.bus, now, &Default::default())
         .await
         .unwrap();
     let m = get(&base, &c, "/api/metrics").await;

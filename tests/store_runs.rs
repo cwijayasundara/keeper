@@ -192,7 +192,12 @@ async fn outbox_push_dispatch_list() {
     let pending = outbox::pending(&db, 10).await.unwrap();
     assert_eq!(pending[0].body, "first");
     assert_eq!(pending[1].body, "second");
-    assert_eq!(dispatch_pending(&db, &bus, 3).await.unwrap(), 2);
+    assert_eq!(
+        dispatch_pending(&db, &bus, 3, &Default::default())
+            .await
+            .unwrap(),
+        2
+    );
     assert!(outbox::pending(&db, 10).await.unwrap().is_empty());
     let list = outbox::list(&db, 10).await.unwrap();
     assert_eq!(list[0].body, "second");

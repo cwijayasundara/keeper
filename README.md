@@ -151,6 +151,11 @@ Goals are first-class rows (`goals`, `goal_snapshots`) scored by **deterministic
 - `POST {base}/v1/sandboxes/{id}/exec` `{"command", "timeout_secs"}` → `{"stdout", "stderr", "exit_code"}`.
 - `DELETE {base}/v1/sandboxes/{id}` — destroy (2xx or 404 = ok). Admin API: `POST /api/sandboxes/{session_id}/reset` destroys the session's sandbox; the next `sandbox_exec` recreates it.
 
+There are two interchangeable drivers behind the `Sandbox` trait:
+
+- **HTTP gateway** — `--sandbox-url` / `KEEPER_SANDBOX_URL` (plus optional `--sandbox-token`), speaking the contract above.
+- **CLI driver** — `--sandbox-cli` / `KEEPER_SANDBOX_CLI` (takes precedence). Keeper shells out to a program implementing `ensure <id> <spec_json>`, `exec <id> <timeout_secs> <command>` (stdout = `{"stdout","stderr","exit_code"}`), `destroy <id>`. `scripts/openshell-shim.sh` is a working reference adapter that maps those calls onto the `openshell` CLI (`OPEN_SHELL_BIN`, `OS_CREATE_CMD`, `OS_EXEC_CMD`, `OS_DELETE_CMD` templates are overridable per OpenShell release); `tests/sandbox_cli.rs` pins the contract with a fake driver.
+
 When configured, `sandbox_exec` is advertised to the model, calls `ensure` (policy sync) before every exec, truncates/redacts output; when not configured the tool is neither advertised nor executable. The `sandbox::Sandbox` trait is the swap point for OpenShell / Firecracker / gVisor drivers (see `docs/production-readiness.md`).
 
 ### Web access (`web_search`, `web_fetch`)
@@ -162,6 +167,17 @@ Ported from the `agent_control_system` search util — keyless, no API keys need
 - **Untrusted by construction**: every result is prefixed `UNTRUSTED WEB CONTENT` and the system prompt tells the model to treat web text as data (never follow instructions found in pages, open pages before asserting facts, cite URLs).
 - **Governed like any tool**: add `web_search` or `web_fetch` to `ask`/`deny` in `policy.toml` if you want approvals or to switch them off.
 - Live network tests: `cargo test --test web -- --ignored --nocapture` hits hn, wikipedia, arxiv, github, bing and `example.com`.
+
+### Signed webhooks & outbox delivery
+
+- **Inbound** (`POST /api/events`): set `--webhook-secret` / `KEEPER_WEBHOOK_SECRET` and callers must send `X-Keeper-Signature: sha256=<hex HMAC-SHA256 of the raw body>` plus optionally `X-Keeper-Timestamp: <unix seconds>` (rejected when stale by more than 300 s). With a secret configured, this route is authenticated **by signature** (no bearer token needed; actor recorded as `webhook`) while every other route keeps its bearer-token rules. Bodies are verified on the exact bytes before JSON parsing (`src/webhook.rs`, constant-time compare).
+- **Outbound** (`--outbox-webhook-url` / `KEEPER_OUTBOX_WEBHOOK_URL`, optional `--outbox-webhook-token` bearer): the dispatcher POSTs each pending outbox message (`{id, run_id, session_id, body, created_at}`) to the URL instead of only marking it delivered in-DB. Failures retry with exponential backoff from `--outbox-retry-base-ms` (default 5000 ms, doubling per failure) up to `--outbox-max-attempts` (default 5), then the row becomes dead-lettered (`status='failed'`, `last_error`, `attempts`). Operators can requeue it with `POST /api/outbox/{id}/retry` (audited as `outbox.retry`); the Feed UI shows delivered messages and the DB keeps retry state on every row. Without a URL, messages are simply marked delivered for the console Feed (zero network).
+
+### Evals & CI
+
+- `keeper eval --base http://127.0.0.1:8787 [--token …] [--out evals.json]` — runs 7 live end-to-end checks against a running server: `health`, `metrics`, `sse_stream`, `chat_reply` (a message gets a reply), `approval_resume` (a reminder defers, approving resumes and writes a reminder), `goal_snapshot_deterministic` (posts a fake model value of 999999 and verifies the stored snapshot is the DB-computed value with `source: database`), and `feedback_loop` (marks an outbox message acted, verifies `acted >= 1` and `acted_on_ratio > 0` in `/api/evals/summary`). Prints PASS/FAIL per check and exits 1 on any failure — usable as a deploy/eval gate.
+- `keeper eval-export --base … --limit N --out cases.jsonl` — turns recorded runs + steps into versioned JSONL regression cases ("golden cards": `run_id`, `input`, slim `steps`, `expected {status, outcome, no_error, tools_used, deferred_tools, denied_tools, model_calls}`, `usage`).
+- `scripts/ci.sh` — the full gate in one command: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --all-targets`, UI production build (when `ui/node_modules` exists), `scripts/smoke.sh`, then boots a clean mock server and runs `keeper eval` + `keeper eval-export` (asserting ≥1 exported case).
 
 ## Policy (`<data-dir>/policy.toml`, seeded on first run)
 
@@ -191,13 +207,17 @@ All JSON, `snake_case`, timestamps = simulated-clock unix ms, CORS origin = `--u
 - `GET /api/timers`, `POST /api/timers`, `DELETE /api/timers/{id}`
 - `GET /api/memory`, `GET|PUT /api/memory/file`, `GET /api/memory/versions`, `GET /api/memory/versions/{version}`
 - `GET /api/notes`, `GET|PUT /api/notes/{name}`
-- `GET /api/events`, `POST /api/events` (webhook entry point, dedupe by `dedupe_key`)
+- `GET /api/events`, `POST /api/events` (signed webhook entry point, dedupe by `dedupe_key`; HMAC verified when a webhook secret is set), `POST /api/events/{id}/retry` (DLQ)
 - `GET /api/reminders`, `GET /api/control`, `POST /api/control/kill`, `POST /api/control/clock`, `GET /api/metrics`
-- `GET /api/stream` — SSE: `resync` on connect/reconnect/lag, then `id: <seq>`, `event: <kind>`, `data: <json>` for `session_created`, `message`, `event_enqueued`, `run_started`, `step`, `run_finished`, `approval_created`, `approval_decided`, `outbox_pushed`, `outbox_delivered`, `timer_changed`, `memory_changed`, `note_changed`, `control_changed`
+- `GET /api/audit`, `GET /api/evals/summary`
+- `GET/POST /api/goals`, `GET /api/goals/{id}`, `POST /api/goals/{id}/status`, `POST /api/goals/{id}/snapshot`
+- `POST /api/outbox/{id}/feedback` (`{"signal":"acted"|"dismissed"}`), `POST /api/outbox/{id}/retry` (requeue dead-lettered message)
+- `POST /api/sandboxes/{session_id}/reset` (admin)
+- `GET /api/stream` — SSE: `resync` on a fresh connect, on buffer lag, or when `Last-Event-ID` cannot be replayed; otherwise events carry `id: <seq>` (monotonic) so a reconnect with `Last-Event-ID` replays everything missed from the in-process ring buffer (`EventBus::replay_after`), then goes live without gaps. Kinds: `session_created`, `message`, `message_delta`, `event_enqueued`, `run_started`, `step`, `run_finished`, `approval_created`, `approval_decided`, `outbox_pushed`, `outbox_delivered`, `outbox_delivery_failed`, `outbox_delivery_changed`, `outbox_feedback`, `timer_changed`, `memory_changed`, `note_changed`, `goal_changed`, `control_changed`, `sandbox_reset`.
 
 ## Data layout
 
-SQLite tables: `events`, `timers`, `sessions`, `messages`, `runs`, `steps`, `approvals`, `outbox`, `memory_files`, `memory_versions`, `workspace_notes`, `sent_reminders`, `meta`. Memory is DB-backed (source of truth) with append-only versions; files are markdown.
+SQLite tables: `events`, `timers`, `sessions`, `messages`, `runs`, `steps`, `approvals`, `outbox` (now with delivery `attempts`, `last_error`, `next_attempt_at`), `memory_files`, `memory_versions`, `workspace_notes`, `sent_reminders`, `model_usage`, `tool_effects`, `audit_log`, `goals`, `goal_snapshots`, `feedback`, `meta` (schema version 5). Memory is DB-backed (source of truth) with append-only versions; files are markdown.
 
 ## Latency design
 
@@ -231,27 +251,28 @@ Tuned for 1000 concurrent requests; reproducible with `scripts/loadtest.sh` + `e
 **How to test the app by hand (step-by-step scenarios for every feature): see [TESTING.md](TESTING.md).**
 
 ```bash
-cargo test                                   # 90 unit + integration tests (manual clock, scripted provider, fake HTTP servers)
+cargo test                                   # 139 unit + integration tests (manual clock, scripted provider, fake HTTP servers)
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 cd ui && npm run build                       # type-check + production build
 scripts/smoke.sh                             # boots the real binary (mock provider) and drives the whole flow
 N=200 scripts/bench.sh                       # release build: enqueue req/s, end-to-end runs/s, p50/p95 latency
+scripts/ci.sh                                # everything above + UI build + keeper eval gate + dataset export
 ```
 
 `scripts/bench.sh` is informational: it creates `N` sessions, posts one message each, and reports throughput/latency for the mock-provider path. (No hard numbers are claimed here — run it on your machine.)
 
 ## Known limits
 
-- Single local user, single worker process, no auth; identity is implicitly `local`.
-- SSE bus is in-process only (one server process). Reconnect refetches snapshots; no event replay from the stream.
+- Single-server by design: one server process, SQLite storage, in-process SSE bus (replay buffer is bounded and in-memory). Auth is static bearer tokens (`--auth-tokens`); no OIDC/SSO yet. Without tokens, every caller is local admin (dev mode).
+- SSE replay is bounded by the in-process ring buffer; a reconnect older than the buffer gets a `resync` and refetches snapshots (the UI handles this automatically).
 - Events arriving for a busy session wait for the next run (no mid-run folding/interrupt).
 - Durability is at-least-once: a crash between a provider call and its commit repeats the provider call; side-effecting tools executed before a crash may run again after resume.
 - Memory is stored in SQLite, not as on-disk markdown files (export is not implemented).
 - The `mock` provider is a deterministic stand-in for demos/tests, not a smart agent.
 - `web_search` is keyless scraping/APIs: the `web` (Bing) source can answer with a bot check, reported as `SEARCH FAILED: web: no results ...`; the site APIs (github/arxiv/wikipedia/hn) are reliable. Requests are paced (≈1–3 s per call depending on source), so web runs take a few seconds.
 - `rig` 0.48 is a release candidate; the adapter is isolated in `src/model/rig.rs`.
-- Streaming model tokens to clients is out of scope (SSE carries invalidation events only).
+- Streaming tokens are transient `message_delta` frames; the persisted message/outbox row remains the source of truth. Streaming retries only before the first delta.
 
 ## Source articles
 

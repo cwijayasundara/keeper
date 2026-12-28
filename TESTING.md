@@ -29,12 +29,20 @@ Ports: API `127.0.0.1:8787`, UI `localhost:3000`. If you change the UI port, pas
 ## 1. Automated suite
 
 ```bash
-cargo test                              # 90 tests: inbox, model/rig adapter, memory, policy, timers, tools, runner, approvals, runtime, dream, seed, api/SSE, dotenv, SIGINT shutdown
+cargo test                              # 139 tests: inbox, model/rig adapter, memory, policy, timers, tools, runner, approvals, runtime, dream, seed, api/SSE replay, signed webhooks + outbox retries, CLI sandbox driver, evals, dotenv, SIGINT shutdown
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 cd ui && npm run build                  # TypeScript + production build
 scripts/smoke.sh                        # boots the real binary (mock provider, ×60 clock) and drives 8 end-to-end steps → SMOKE PASS
 N=200 scripts/bench.sh                  # release build: enqueue req/s, end-to-end runs/s, p50/p95 latency
+scripts/ci.sh                           # all of the above + UI build + live keeper eval gate + dataset export → ALL CHECKS PASSED
+```
+
+Against a running server (`keeper serve --provider mock`), the eval gate is also runnable on its own:
+
+```bash
+./target/debug/keeper eval --base http://127.0.0.1:8787             # 7 live checks, exit 1 on failure
+./target/debug/keeper eval-export --base http://127.0.0.1:8787 --limit 50 --out cases.jsonl
 ```
 
 `scripts/smoke.sh` asserts: seed + control state, initial wake-up run, reminder → deferred approval → approve → resume → reminder recorded + outbox delivered, plain message reply, deferred step visible in a run trace, memory PUT/GET/versions + `../x.md` → 400, note edit emits `note_changed`, clock advance and kill toggle.
@@ -177,6 +185,37 @@ curl -N localhost:8787/api/stream            # SSE: resync on connect, then live
 1. **Streaming**: restart the server with `KEEPER_MOCK_DELAY_MS=80` (mock mode) and send any message in Threads → an assistant bubble appears **live** with partial text, a cursor and "streaming…", updating chunk by chunk; when the run finishes the bubble is replaced by the persisted message (and appears in Feed). Open `/runs` → the model step still shows the full output. With Fireworks, tokens stream natively over SSE (`message_delta`) — no env var needed.
 2. Confirm the SSE stream carries `event: message_delta` frames: `curl -N localhost:8787/api/stream` while sending a message (each delta is one frame with `run_id`, `session_id`, `delta`).
 3. **Sandbox lifecycle**: without `KEEPER_SANDBOX_URL`, `sandbox_exec` is not offered and `POST /api/sandboxes/main/reset` returns 400. With a gateway URL, `sandbox_exec` first `PUT`s the sandbox with `policy.egress_allow_hosts` (from `policy.toml`) and `credential_hosts` (host names from `secrets.toml`, never values), then `POST`s exec; `POST /api/sandboxes/main/reset` (admin) sends `DELETE` and is audited as `sandbox.reset`; the next exec re-ensures the sandbox.
+
+### S19 · SSE `Last-Event-ID` replay
+1. Open a raw stream with curl: `curl -sN -D - localhost:8787/api/stream` → first frame is `event: resync` with `id: 0`, then every event carries a monotonic `id: <seq>`.
+2. Note an event id (say `2`), stop the stream, and trigger a few events (send a message / toggle kill). Reconnect with `curl -sN -H 'Last-Event-ID: 2' localhost:8787/api/stream` → the missed events are replayed in order **before** any live event, and no `resync` frame appears.
+3. Reconnect with a very old id (or `Last-Event-ID: 1` after the ring buffer overflowed — publish >1024 events, e.g. a tiny test uses capacity 2) → a single `event: resync` is emitted so clients know to refetch snapshots.
+4. In the browser console Network tab, watch `/api/stream`: after a server restart the browser sends `Last-Event-ID` automatically and receives either the missed events or `resync`; every page refreshes data accordingly.
+
+### S20 · Signed inbound webhooks & outbound webhook delivery
+1. **Inbound**: restart the server with `--webhook-secret s3cret` (optionally with `--auth-tokens 'tok-ops:ops:operator'`). Send an event:
+   ```bash
+   BODY='{"kind":"webhook","session_id":"main","payload":{"ping":1}}'
+   SIG=sha256=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac s3cret | awk '{print $2}')
+   curl -s -X POST localhost:8787/api/events -H "content-type: application/json" \
+     -H "X-Keeper-Signature: $SIG" -H "X-Keeper-Timestamp: $(date +%s)" -d "$BODY"   # → 200, run wakes
+   ```
+   Re-send without the signature, with a wrong signature, or with an old timestamp (now − 1000) → all `401`; other routes still need `Authorization: Bearer tok-ops` (`GET /api/sessions` without it → `401`). `GET /api/audit` shows `event.posted` by actor `webhook`.
+2. **Outbound**: restart with `--outbox-webhook-url http://127.0.0.1:9999/hook --outbox-webhook-token wh-tok --outbox-max-attempts 3 --outbox-retry-base-ms 500` and a receiver that fails the first N calls (e.g. a tiny local script that returns 500 twice then 200). Send a message / approve a reminder:
+   - The receiver sees `POST` with `Authorization: Bearer wh-tok` and body `{id, run_id, session_id, body, created_at}`.
+   - Failed deliveries stay `pending` with `attempts` incremented and `last_error` set, retried after backoff (`5s`, then `10s` … from the base); after `max_attempts` the row becomes `status='failed'` (dead-letter) and `GET /api/outbox?status=failed` lists it with `last_error`.
+   - Requeue: `curl -s -X POST localhost:8787/api/outbox/<id>/retry` → `{"requeued":true}` (audited as `outbox.retry`, SSE `outbox_delivery_changed`); the next dispatcher tick delivers it. Retrying a non-failed id → `400`.
+   - Without `--outbox-webhook-url` nothing leaves the process; rows are marked delivered for the console Feed as before.
+
+### S21 · CLI sandbox driver (OpenShell shim)
+1. Restart with `--sandbox-cli scripts/openshell-shim.sh` (and `PATH`/`OPEN_SHELL_BIN` pointing at a fake or real `openshell`). `Control → Tools` now lists `sandbox_exec`.
+2. The shim writes `<tmp>/keeper-sandbox-<id>.policy.json` containing `egress_allow_hosts` (from `policy.toml`) and `credential_hosts` (host names only from `secrets.toml`, never values), then calls `$OPEN_SHELL_BIN sandbox create --name <id> --policy <file>`; exec runs `sandbox exec <id> -- bash -lc '<command>'` and prints `{"stdout","stderr","exit_code"}`; `POST /api/sandboxes/main/reset` (admin) runs `sandbox delete <id>` and is audited as `sandbox.reset`.
+3. `tests/sandbox_cli.rs` covers the same contract with a fake driver (`ensure`/`exec`/`destroy` argv, error propagation, tool-layer ensure-before-exec). Adjust `OS_CREATE_CMD`/`OS_EXEC_CMD`/`OS_DELETE_CMD` if your OpenShell release uses different flags.
+
+### S22 · Live eval gate & dataset export
+1. With a fresh mock server running: `./target/debug/keeper eval --base http://127.0.0.1:8787` → 7/7 PASS (`health`, `metrics`, `sse_stream`, `chat_reply`, `approval_resume`, `goal_snapshot_deterministic`, `feedback_loop`) and a JSON summary with `--out`. Point it at a dead port → checks fail and exit code is 1.
+2. `./target/debug/keeper eval-export --base http://127.0.0.1:8787 --limit 50 --out cases.jsonl` → one JSON object per run with `case_version: 1`, `steps`, `expected {status, outcome, tools_used, deferred_tools, denied_tools, model_calls}` and `usage`; the approval flow yields a `deferred` case and the resumed run includes `send_reminder` in `tools_used`.
+3. `scripts/ci.sh` runs fmt → clippy → tests → UI build → smoke → eval gate → export check and ends with `ALL CHECKS PASSED`.
 
 ## 5. Reading the server logs
 

@@ -70,7 +70,9 @@ async fn outbox_feedback_flow_records_signals_and_moves_the_metric() {
     let m2 = outbox::push(&state.db, None, "main", "second message", now)
         .await
         .unwrap();
-    dispatch_pending(&state.db, &state.bus, now).await.unwrap();
+    dispatch_pending(&state.db, &state.bus, now, &Default::default())
+        .await
+        .unwrap();
     // pushed after dispatch: still pending, so feedback must be refused
     let pending = outbox::push(&state.db, None, "main", "not delivered yet", now)
         .await
@@ -375,7 +377,9 @@ async fn evals_summary_reports_outcomes_tools_engagement_cost_and_goals() {
         .await
         .unwrap();
 
-    dispatch_pending(&state.db, &state.bus, now).await.unwrap();
+    dispatch_pending(&state.db, &state.bus, now, &Default::default())
+        .await
+        .unwrap();
     let delivered = outbox::list(&state.db, 10).await.unwrap();
     let first_id = delivered.last().unwrap().id;
     c.post(format!("{base}/api/outbox/{first_id}/feedback"))

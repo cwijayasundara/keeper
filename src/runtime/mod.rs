@@ -100,7 +100,10 @@ impl Runtime {
             tracing::info!(path = %secrets_path.display(), "credential proxy secrets loaded (values never logged)");
             crate::secrets::init(secrets);
         }
-        if let Some(url) = &config.sandbox_url {
+        if let Some(cli) = &config.sandbox_cli {
+            crate::sandbox::init(Arc::new(crate::sandbox::CliSandbox::new(cli.clone())));
+            tracing::info!(driver = %cli.display(), "CLI sandbox driver configured (sandbox_exec advertised)");
+        } else if let Some(url) = &config.sandbox_url {
             crate::sandbox::init(Arc::new(crate::sandbox::HttpSandbox::new(
                 url,
                 config.sandbox_token.clone(),
@@ -203,7 +206,9 @@ impl Runtime {
                     // Drain the outbox back-to-back instead of only 50 rows per tick.
                     loop {
                         let now = state.clock.now_ms();
-                        match dispatcher::dispatch_pending(&state.db, &state.bus, now).await {
+                        let dcfg = dispatcher::DispatchConfig::from_config(&state.config);
+                        match dispatcher::dispatch_pending(&state.db, &state.bus, now, &dcfg).await
+                        {
                             Ok(n) if n > 0 => {
                                 tracing::info!(delivered = n, "outbox delivered");
                                 continue;
