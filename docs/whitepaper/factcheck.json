@@ -1,0 +1,110 @@
+{
+  "model": "gemini-4-neon",
+  "method": "Gemini 4 Neon (generateContent, thinkingLevel=low) judging each claim against live primary-source evidence fetched at run time",
+  "checked_at": "2026-12-28T18:33:55+00:00",
+  "summary": {
+    "supported": 9
+  },
+  "claims": [
+    {
+      "id": "F1",
+      "claim": "Anthropic published 'Building always-on agents' describing always-on agents as stateful and proactive: they manage context across sessions and take actions without direct supervision, built on primitives that control when agents wake up, what carries over between runs, and how work reaches the user.",
+      "sources": [
+        "https://www.claude.com/resources/articles/building-always-on-agents"
+      ],
+      "verdict": "supported",
+      "confidence": 1.0,
+      "reason": "The Anthropic article 'Building always-on agents' directly describes always-on agents as stateful and proactive, managing context across sessions and acting without direct supervision, using primitives that control wake-ups, carry-over between runs, and how work reaches the user.",
+      "evidence_quote": "Always-on agents are stateful and proactive, meaning they manage context across sessions and take actions without direct supervision. ... The difference is the surrounding architecture, which is built from primitives that control when the agents wake up, what carries over between runs, and how their work reaches the user."
+    },
+    {
+      "id": "F2",
+      "claim": "LangChain published 'Building Persistent Agents', which frames persistent agents around a context-managing harness, reliable runtime infrastructure, measurement, and deterministically enforced boundaries and permissions.",
+      "sources": [
+        "https://blog.langchain.com/building-persistent-agents/"
+      ],
+      "verdict": "supported",
+      "confidence": 0.98,
+      "reason": "The evidence is LangChain's 'Building Persistent Agents' post, which explicitly frames persistent agent behavior around a context-managing harness, reliable runtime infrastructure, observability/evaluation (measurement), and deterministically enforced boundaries and permissions.",
+      "evidence_quote": "Designed behavior: How do you shape an agent to make progress without spelling out every step? This happens through a context-managing harness and reliable runtime infrastructure. Observed behavior: How do you know it's getting better when most of the work happens out of sight? This is tracked via traces, evals , and agent-assisted analysis. Governed behavior: How do you enforce what it can do on behalf of different people? These boundaries and permissions must be deterministically enforced."
+    },
+    {
+      "id": "F3",
+      "claim": "LangChain published 'What We've Learned Building Proactive Agents', describing proactive agents that run in the background and work toward goals rather than waiting for a prompt.",
+      "sources": [
+        "https://blog.langchain.com/what-weve-learned-building-proactive-agents/"
+      ],
+      "verdict": "supported",
+      "confidence": 0.99,
+      "reason": "The evidence is a LangChain blog post titled 'What We\u2019ve Learned Building Proactive Agents' that explicitly describes proactive agents as running in the background and working toward larger goals instead of waiting for a prompt.",
+      "evidence_quote": "proactive agents, which run in the background and work toward larger goals instead of waiting for a prompt."
+    },
+    {
+      "id": "F4",
+      "claim": "Deep Agents is LangChain's agent harness/SDK built on LangChain and LangGraph; it adds planning, a virtual filesystem for context, subagent spawning, and long-term memory.",
+      "sources": [
+        "https://docs.langchain.com/oss/python/deepagents/overview"
+      ],
+      "verdict": "supported",
+      "confidence": 1.0,
+      "reason": "The official LangChain documentation explicitly describes Deep Agents as an agent harness (available via the Deep Agents SDK or LangSmith Managed Agents) built on top of LangChain and LangGraph that adds planning, a virtual filesystem for context, subagent spawning, and long-term memory.",
+      "evidence_quote": "Deep Agents is the agent harness for complex, multi-step work. It adds planning, a virtual filesystem for context, subagent spawning, and long-term memory on top of LangChain and LangGraph."
+    },
+    {
+      "id": "F5",
+      "claim": "deepagents 0.7.58 is the latest release on PyPI (checked 2026-12-28), requires Python <4.0,>=3.11, and this benchmark installed and ran deepagents 0.7.58 on Python 3.15.2.",
+      "sources": [
+        "https://pypi.org/pypi/deepagents/json"
+      ],
+      "verdict": "supported",
+      "confidence": 0.95,
+      "reason": "The PyPI metadata confirms version 0.7.58 and the Python requirement <4.0,>=3.11, and the benchmark environment record confirms deepagents 0.7.58 was installed on Python 3.15.2.",
+      "evidence_quote": "PyPI JSON info: version=0.7.58; requires_python=<4.0,>=3.11; ... Installed in benchmark venv: deepagents 0.7.58 on Python 3.15.2."
+    },
+    {
+      "id": "F6",
+      "claim": "Python 3.15.2 is a released CPython maintenance release: an expedited security release and the second maintenance release of Python 3.15.",
+      "sources": [
+        "https://www.python.org/downloads/release/python-3152/"
+      ],
+      "verdict": "supported",
+      "confidence": 1.0,
+      "reason": "The official Python.org release page confirms that Python 3.15.2 was released on Oct. 25, 2026, and explicitly describes it as an expedited security release and the second maintenance release of Python 3.15.",
+      "evidence_quote": "Python 3.15.2 is an expedited security release and the second maintenance release of 3.15"
+    },
+    {
+      "id": "F7",
+      "claim": "Gemini 4 Neon (model code gemini-4-neon) is a Google Gemini API model with a unified context window of 1,048,576 tokens and thinking levels low, medium, high (default) and xhigh.",
+      "sources": [
+        "https://aistudio.google.com/docs/models/gemini-4-neon",
+        "https://aistudio.google.com/docs/whats-new-gemini-4-neon.md"
+      ],
+      "verdict": "supported",
+      "confidence": 1.0,
+      "reason": "The Google Gemini API documentation confirms that Gemini Neon (model code `gemini-4-neon`, a Gemini 4 model) has a unified context window of 1,048,576 tokens and supports four thinking levels: low, medium, high (default), and xhigh.",
+      "evidence_quote": "Like the other Gemini 4 models, it features a unified 1M-token context window and long decode up to 1M tokens. It supports four thinking levels: `low`, `medium`, `high` (default), and [`xhigh`](/docs/thinking#understanding-thinking-levels)."
+    },
+    {
+      "id": "F8",
+      "claim": "Fireworks serves the model accounts/fireworks/models/deepseek-v4p1-flash-1214 through its OpenAI-compatible chat completions API; a live response reports that model id.",
+      "sources": [
+        "https://fireworks.ai/models"
+      ],
+      "verdict": "supported",
+      "confidence": 0.95,
+      "reason": "The observed response from the OpenAI-compatible chat completions API (indicated by the chatcmpl- id) directly reports the model id accounts/fireworks/models/deepseek-v4p1-flash-1214.",
+      "evidence_quote": "\"model\": \"accounts/fireworks/models/deepseek-v4p1-flash-1214\", \"id\": \"chatcmpl-c3997f5d\""
+    },
+    {
+      "id": "F9",
+      "claim": "Deep Agents' default create_deep_agent graph ships file and delegation tools (ls, read_file, write_file, edit_file, glob, grep, execute, task) and accepts a LangGraph checkpointer for per-thread state.",
+      "sources": [
+        "https://docs.langchain.com/oss/python/deepagents/overview"
+      ],
+      "verdict": "supported",
+      "confidence": 0.9,
+      "reason": "The evidence confirms that the default deep agent includes all eight listed tools (file operations, execute, and task for subagents) and accepts an optional Checkpointer parameter for persisting agent state between runs.",
+      "evidence_quote": "By default, this agent has access to the following tools:\n\n- `ls`, `read_file`, `write_file`, `edit_file`, `glob`, `grep`: file operations\n- `execute`: run shell commands\n- `task`: call subagents"
+    }
+  ]
+}
