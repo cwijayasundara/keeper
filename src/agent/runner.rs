@@ -84,13 +84,17 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
     }
 
     if let Some(pt) = PendingTool::load(&session)? {
-        match resolve_pending(deps, &run, &mut history, pt, &event_ids, now).await? {
+        match resolve_pending(deps, &run, &mut history, pt, &event_ids, now, &tools).await? {
             Flow::Continue => {}
             Flow::Finished(done) => return Ok(done),
         }
     }
 
-    let system = context::system_prompt(now, &memory_text, session.summary.as_deref());
+    let system = if is_dream {
+        crate::agent::dream::dream_prompt(deps.db, now).await?
+    } else {
+        context::system_prompt(now, &memory_text, session.summary.as_deref())
+    };
     let mut steps_taken = runs::model_step_count(deps.db, &run.id).await?;
 
     loop {
@@ -174,6 +178,7 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
             &resp.tool_calls,
             &event_ids,
             now,
+            &tools,
         )
         .await?
         {
@@ -195,8 +200,23 @@ async fn execute_call(
     session_id: &str,
     call: &ToolCall,
     force_allow: bool,
+    allowed: bool,
 ) -> StepOut {
     let started = Instant::now();
+    if !allowed {
+        return StepOut {
+            msg: ChatMessage::tool(call.id.clone(), call.name.clone(), format!("error: unknown tool: {}", call.name)),
+            step: NewStep {
+                kind: "tool".into(),
+                name: call.name.clone(),
+                input: Some(call.args.to_string()),
+                output: Some(json!({"content": format!("error: unknown tool: {}", call.name), "is_error": true}).to_string()),
+                outcome: Some("error".into()),
+                duration_ms: 0,
+            },
+            memory_changed: false,
+        };
+    }
     let decision = if force_allow {
         Decision::Allow
     } else {
@@ -268,7 +288,9 @@ async fn handle_calls(
     calls: &[ToolCall],
     event_ids: &[i64],
     now: i64,
+    tools: &[crate::model::ToolSpec],
 ) -> anyhow::Result<Flow> {
+    let offers = |name: &str| tools.iter().any(|t| t.name == name);
     let ask_idx = calls
         .iter()
         .position(|c| matches!(deps.policy.evaluate(&c.name), Decision::Ask));
@@ -325,7 +347,7 @@ async fn handle_calls(
     let mut outs = Vec::with_capacity(calls.len());
     let mut any_memory = false;
     for c in calls {
-        let out = execute_call(deps, &run.id, session_id, c, false).await;
+        let out = execute_call(deps, &run.id, session_id, c, false, offers(&c.name)).await;
         any_memory |= out.memory_changed;
         outs.push(out);
     }
@@ -360,7 +382,9 @@ async fn resolve_pending(
     pt: PendingTool,
     event_ids: &[i64],
     now: i64,
+    tools: &[crate::model::ToolSpec],
 ) -> anyhow::Result<Flow> {
+    let offers = |name: &str| tools.iter().any(|t| t.name == name);
     let session_id = run.session_id.clone();
     let approval = approvals::get(deps.db, &pt.approval_id).await?;
     let Some(approval) = approval else {
@@ -384,13 +408,13 @@ async fn resolve_pending(
     for (i, c) in calls[..=idx].iter().enumerate() {
         let out = if i == idx {
             if approval.status == "approved" {
-                execute_call(deps, &run.id, &session_id, c, true).await
+                execute_call(deps, &run.id, &session_id, c, true, offers(&c.name)).await
             } else {
                 denied_by_user(c, "denied by user")
             }
         } else {
             match deps.policy.evaluate(&c.name) {
-                Decision::Allow => execute_call(deps, &run.id, &session_id, c, false).await,
+                Decision::Allow => execute_call(deps, &run.id, &session_id, c, false, offers(&c.name)).await,
                 Decision::Deny(reason) => denied_by_user(c, &reason),
                 Decision::Ask => denied_by_user(c, "tool now requires approval; skipped"),
             }
@@ -406,7 +430,7 @@ async fn resolve_pending(
     if let Some(j) = suffix_ask {
         let mut suffix_prefix = Vec::new();
         for c in &suffix[..j] {
-            suffix_prefix.push(execute_call(deps, &run.id, &session_id, c, false).await);
+            suffix_prefix.push(execute_call(deps, &run.id, &session_id, c, false, offers(&c.name)).await);
         }
         let gated = &suffix[j];
         let approval_id = uuid::Uuid::new_v4().to_string();
@@ -460,7 +484,7 @@ async fn resolve_pending(
 
     let mut suffix_out = Vec::new();
     for c in suffix {
-        suffix_out.push(execute_call(deps, &run.id, &session_id, c, false).await);
+        suffix_out.push(execute_call(deps, &run.id, &session_id, c, false, offers(&c.name)).await);
     }
     let mut any_memory = false;
     let mut tx = deps.db.begin().await?;
