@@ -152,7 +152,23 @@ page. The digest can take several seconds with a real model.
 - Upgrading an existing `./data` from the older assistant profile: just start the news profile
   once — it imports the default sources once and leaves the old hidden tables untouched. Data
   directories already on the news profile are never re-seeded (deleted sources stay deleted).
-- After pulling new code or rebuilding: restart both `keeper serve` and the UI dev server.
+### Updating after pulling changes
+
+```bash
+# 1. Backend: rebuild and restart (Ctrl+C the old process first)
+cargo build --release --bin keeper
+./target/release/keeper serve            # or: cargo run --release -- serve
+
+# 2. Console: restart if you use `npm run start` (production); `npm run dev` hot-reloads code
+cd ui && npm run build && npm run start # production build (or keep `npm run dev` running)
+```
+
+Database migrations run automatically on start (schema v6), so your `./data` is kept.
+If you changed `--ui-origin`, `--auth-tokens`, `.env`, or upgraded the backend, a restart is
+required. If the browser still shows stale errors after an upgrade, hard-refresh the tab; the
+API now allows both `http://localhost:3000` and `http://127.0.0.1:3000` by default (other
+origins need `--ui-origin`).
+
 
 ### 6) Running with auth tokens (optional)
 
