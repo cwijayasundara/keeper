@@ -1,7 +1,7 @@
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use keeper::api;
-use keeper::config::{Config, resolve_provider};
+use keeper::config::{Config, read_dotenv, resolve_provider};
 use keeper::runtime::Runtime;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -54,6 +54,7 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_target(false)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
         .init();
 
     let cli = Cli::parse();
@@ -63,12 +64,24 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn serve(args: ServeArgs) -> anyhow::Result<()> {
+    // Precedence: explicit CLI flag > process env (clap `env`) > `.env` in the working directory.
+    let dotenv = read_dotenv(std::path::Path::new(".env"));
+    let pick = |value: Option<String>, key: &str| -> Option<String> {
+        value
+            .filter(|s| !s.is_empty())
+            .or_else(|| dotenv.get(key).cloned().filter(|s| !s.is_empty()))
+    };
+    let fireworks_key = pick(Some(args.fireworks_api_key), "FIREWORKS_API_KEY").unwrap_or_default();
+    let openai_key = pick(Some(args.openai_api_key), "OPENAI_API_KEY").unwrap_or_default();
+    let model = pick(args.model, "KEEPER_MODEL");
+    let base_url = pick(args.base_url, "KEEPER_BASE_URL");
+
     let resolved = resolve_provider(
         args.provider.as_deref(),
-        &args.fireworks_api_key,
-        &args.openai_api_key,
-        args.base_url.as_deref(),
-        args.model.as_deref(),
+        &fireworks_key,
+        &openai_key,
+        base_url.as_deref(),
+        model.as_deref(),
     )
     .map_err(anyhow::Error::msg)?;
 

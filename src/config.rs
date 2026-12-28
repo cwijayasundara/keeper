@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const FIREWORKS_BASE_URL: &str = "https://api.fireworks.ai/inference/v1";
 pub const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
@@ -122,4 +122,42 @@ impl Config {
             seed: true,
         }
     }
+}
+
+/// Parse a `.env` file into key/value pairs. Supports comments, blank lines, an optional
+/// `export ` prefix, single or double quotes, and values containing `=`. Missing or unreadable
+/// files yield an empty map. This never mutates the process environment.
+pub fn read_dotenv(path: &Path) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return map;
+    };
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let line = line
+            .strip_prefix("export ")
+            .map(str::trim_start)
+            .unwrap_or(line);
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        if key.is_empty() {
+            continue;
+        }
+        let value = value.trim();
+        let value = if value.len() >= 2
+            && ((value.starts_with('"') && value.ends_with('"'))
+                || (value.starts_with('\'') && value.ends_with('\'')))
+        {
+            &value[1..value.len() - 1]
+        } else {
+            value
+        };
+        map.insert(key.to_string(), value.to_string());
+    }
+    map
 }

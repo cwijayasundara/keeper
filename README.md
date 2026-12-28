@@ -58,6 +58,8 @@ Data lives in `./data` by default: `keeper.db`, `policy.toml`, and `KILL` (kill 
 
 ## Using a real model (Fireworks / OpenAI / OpenAI-compatible)
 
+Put `FIREWORKS_API_KEY=...` in `./.env` — `keeper serve` reads `.env` from the working directory automatically (no shell sourcing needed). Precedence: explicit CLI flag > process environment > `.env`. `.env` is gitignored.
+
 Provider selection (`--provider auto` is the default):
 
 | `--provider` | Needs | Default base URL | Default model |
@@ -70,8 +72,7 @@ Provider selection (`--provider auto` is the default):
 An explicit remote provider without a key is a startup error. Overrides: `--model`/`KEEPER_MODEL`, `--base-url`/`KEEPER_BASE_URL`.
 
 ```bash
-# .env holds FIREWORKS_API_KEY=...
-set -a; source .env; set +a
+# ./.env just needs: FIREWORKS_API_KEY=...
 cargo run --release -- serve --data-dir ./data          # auto → fireworks + the DeepSeek model
 ```
 
