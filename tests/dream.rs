@@ -126,7 +126,7 @@ async fn dream_digest_includes_recent_activity() {
     .unwrap();
     approvals::create(
         &h.db,
-        "main",
+        "other-session",
         "r0",
         "send_reminder",
         &json!({}),

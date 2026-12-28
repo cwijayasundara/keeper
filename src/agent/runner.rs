@@ -83,8 +83,17 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
     )
     .await?;
 
-    let has_pending = PendingTool::load(&session)?.is_some();
-    if trigger == "event" && !has_pending {
+    if let Some(pt) = PendingTool::load(&session)? {
+        match resolve_pending(deps, &run, &mut history, pt, &event_ids, now, &tools).await? {
+            Flow::Continue => {}
+            Flow::Finished(done) => return Ok(done),
+        }
+    }
+
+    // Render batch events as user messages AFTER any deferred tool results so the
+    // tool-call/tool-result pairing stays valid. Control events (approval_decision, resume,
+    // dream) render to None.
+    if !is_dream {
         let mut appended = false;
         for ev in &batch.events {
             if let Some(text) = context::render_event(ev) {
@@ -99,13 +108,6 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
                 "message",
                 json!({"session_id": session_id, "run_id": run.id}),
             );
-        }
-    }
-
-    if let Some(pt) = PendingTool::load(&session)? {
-        match resolve_pending(deps, &run, &mut history, pt, &event_ids, now, &tools).await? {
-            Flow::Continue => {}
-            Flow::Finished(done) => return Ok(done),
         }
     }
 

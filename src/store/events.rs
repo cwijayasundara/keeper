@@ -133,12 +133,22 @@ pub async fn claim_batch(db: &Db, now: i64) -> anyhow::Result<Option<ClaimedBatc
             .fetch_all(&mut *tx)
             .await?;
 
+    // Sessions with an undecided approval only accept their approval_decision event; everything
+    // else for that session waits until the resume run finishes.
+    let awaiting: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT session_id FROM approvals WHERE status='pending'")
+            .fetch_all(&mut *tx)
+            .await?;
+
     let mut groups: HashMap<Option<String>, (i64, i64)> = HashMap::new();
     for r in &rows {
-        if let Some(sid) = &r.session_id
-            && busy.contains(sid)
-        {
-            continue;
+        if let Some(sid) = &r.session_id {
+            if busy.contains(sid) {
+                continue;
+            }
+            if awaiting.contains(sid) && r.kind != "approval_decision" {
+                continue;
+            }
         }
         let entry = groups
             .entry(r.session_id.clone())
@@ -192,12 +202,15 @@ pub async fn claim_batch(db: &Db, now: i64) -> anyhow::Result<Option<ClaimedBatc
         }
     };
 
+    let only_decisions = awaiting.contains(&session_id);
     let ids: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM events WHERE status='pending' AND attempts < ? AND session_id = ?
+           AND (? = 0 OR kind = 'approval_decision')
          ORDER BY priority ASC, id ASC",
     )
     .bind(MAX_ATTEMPTS)
     .bind(&session_id)
+    .bind(only_decisions)
     .fetch_all(&mut *tx)
     .await?;
 

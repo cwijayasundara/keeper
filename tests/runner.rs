@@ -357,6 +357,55 @@ async fn defer_setup(h: &H) -> (String, MockProvider) {
 }
 
 #[tokio::test]
+async fn new_event_waits_while_approval_pending() {
+    let h = harness(false).await;
+    let (ap_id, p) = defer_setup(&h).await;
+    // A new human message arrives while the approval is still pending.
+    enqueue_msg(&h.db, "hello again").await;
+    assert!(
+        events::claim_batch(&h.db, h.clock.now_ms())
+            .await
+            .unwrap()
+            .is_none(),
+        "a session awaiting approval must not claim non-decision events"
+    );
+    // Once the user decides, the resume batch carries the decision plus the waiting message.
+    approvals::decide(&h.db, &ap_id, "approved", h.clock.now_ms())
+        .await
+        .unwrap();
+    enqueue_approval_event(&h.db, &ap_id, "approved").await;
+    let batch = events::claim_batch(&h.db, h.clock.now_ms())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(batch.events.iter().any(|e| e.kind == "approval_decision"));
+    assert!(batch.events.iter().any(|e| e.kind == "message"));
+    let run = run_batch(&deps(&h, &p), batch).await.unwrap();
+    assert_eq!(run.status, "done", "{run:?}");
+    assert_eq!(reminders::list(&h.db, 10).await.unwrap().len(), 1);
+    // The waiting human message was rendered into history after the tool results (not lost).
+    let hist = sessions::history(&h.db, "main", 50).await.unwrap();
+    let tool_pos = hist
+        .iter()
+        .position(|m| m.role == keeper::model::Role::Tool)
+        .unwrap();
+    let user_pos = hist
+        .iter()
+        .position(|m| m.content == "hello again")
+        .unwrap();
+    assert!(
+        tool_pos < user_pos,
+        "tool results must precede the new user message"
+    );
+    assert!(
+        events::claim_batch(&h.db, h.clock.now_ms())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
 async fn approve_executes_prefix_and_gated_tool_once() {
     let h = harness(false).await;
     let (ap_id, p) = defer_setup(&h).await;
