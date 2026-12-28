@@ -1,0 +1,64 @@
+{
+  "generated_at": "2026-12-28T22:31:27+0000",
+  "note": "Real Fireworks model, same prompt on both implementations, e2e scenario (post -> terminal run), fresh data dir per run.",
+  "runs": [
+    {
+      "impl": "rust",
+      "provider": "fireworks",
+      "count": 100,
+      "concurrency": 100,
+      "workers": 4,
+      "model": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+      "message": "Load test ping {i}. Reply with exactly: ok {i}. Do not call any tools.",
+      "harness_wall_s": 21.319,
+      "cold_start_ms": 63.7,
+      "rss_idle_mb": 22.2,
+      "rss_peak_mb": 51.5,
+      "cpu_s": 1.56,
+      "error": null,
+      "e2e": {
+        "sessions": 100,
+        "completed": 100,
+        "errors": 0,
+        "enqueue_phase_s": 0.02,
+        "total_wall_s": 21.28,
+        "runs_per_s": 5.0,
+        "total_model_calls": 100,
+        "avg_calls_per_run": 1.0,
+        "p50_ms": 11241.0,
+        "p95_ms": 20277.0,
+        "p99_ms": 21144.0,
+        "max_ms": 21284.0
+      }
+    },
+    {
+      "impl": "python",
+      "provider": "fireworks",
+      "count": 100,
+      "concurrency": 100,
+      "workers": 4,
+      "model": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+      "message": "Load test ping {i}. Reply with exactly: ok {i}. Do not call any tools.",
+      "harness_wall_s": 17.745,
+      "cold_start_ms": 749.1,
+      "rss_idle_mb": 158.3,
+      "rss_peak_mb": 169.5,
+      "cpu_s": 1.71,
+      "error": null,
+      "e2e": {
+        "sessions": 100,
+        "completed": 100,
+        "errors": 0,
+        "enqueue_phase_s": 0.02,
+        "total_wall_s": 17.72,
+        "runs_per_s": 6.0,
+        "total_model_calls": 100,
+        "avg_calls_per_run": 1.0,
+        "p50_ms": 9003.0,
+        "p95_ms": 16820.0,
+        "p99_ms": 17714.0,
+        "max_ms": 17715.0
+      }
+    }
+  ]
+}

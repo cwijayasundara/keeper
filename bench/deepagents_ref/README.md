@@ -59,3 +59,5 @@ sandbox, X/Bluesky/Hacker News pollers, eval gate. The comparison paper
 
 Measured numbers and ranges: `docs/perf/2026-12-28-deepagents-comparison.{json,md}`.
 Raw micro-measurements: `docs/perf/2026-12-28-micro.json`.
+Real model, 100 concurrent sessions (4 workers): `docs/perf/2026-12-28-real-model-100.json`
+(reproduce: `bench/deepagents_ref/.venv/bin/python bench/compare/real_run.py --count 100 --concurrency 100 --workers 4`).

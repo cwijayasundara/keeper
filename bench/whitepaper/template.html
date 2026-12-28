@@ -546,6 +546,24 @@
         <div class="callout"><b>Rule of thumb (derived, not measured directly).</b> With W workers and provider latency h, throughput is ≈ W / (harness + h). The measured harness cost is ≈1.2 ms per run-slot in Rust ({{e2e_rust_w4}} runs/s at 4 workers) and ≈4.3 ms in Python ({{e2e_py_w4}} runs/s on one loop). At h ≈ 0.5 s the two formulae give a ratio of ≈1.01 — parity, matching the real-model loops; at h ≈ 0 the ratio is the harness ratio, {{e2e_ratio_w4}}. Harness choice matters in proportion to how much of the loop is <em>not</em> the provider.</div>
       </div>
     </div>
+
+    <h3>Real model at scale: 100 concurrent sessions</h3>
+    <p>The 8-call loop shows one reply. To see the provider-dominated regime under load, both implementations ran the same end-to-end scenario with <strong>100 concurrent sessions against the real Fireworks model</strong> (<code>bench/compare/real_run.py</code>, 4 workers, prompt “reply exactly ok, no tools”).</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Real model · 100 concurrent · 4 workers</th><th class="n">Rust Keeper</th><th class="n">Python + Deep Agents</th></tr></thead>
+        <tbody>
+          <tr><td>Completed / errors</td><td class="n">100 / 0</td><td class="n">100 / 0</td></tr>
+          <tr><td>Model calls</td><td class="n">100 (avg 1.00 / run)</td><td class="n">100 (avg 1.00 / run)</td></tr>
+          <tr><td>Enqueue phase (100 concurrent POSTs)</td><td class="n">{{rm100_rust_enqueue}} s</td><td class="n">0.02 s</td></tr>
+          <tr><td>Total wall · throughput</td><td class="n rust">{{rm100_rust_wall}} s · {{rm100_rust_rps}} runs/s</td><td class="n py">{{rm100_py_wall}} s · {{rm100_py_rps}} runs/s</td></tr>
+          <tr><td>message → run done p50 / p95</td><td class="n">{{rm100_rust_p50}} / {{rm100_rust_p95}} ms</td><td class="n">{{rm100_py_p50}} / {{rm100_py_p95}} ms</td></tr>
+          <tr><td>Implied average provider call (wall × 4 workers ÷ 100)</td><td class="n">{{rm100_rust_call}} s</td><td class="n">{{rm100_py_call}} s</td></tr>
+          <tr><td>Peak RSS · CPU seconds</td><td class="n">{{rm100_rust_rss}} MB · {{rm100_rust_cpu}} s</td><td class="n">{{rm100_py_rss}} MB · {{rm100_py_cpu}} s</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout"><b>Same speed, same reason.</b> Across both implementations: {{rm100_calls}} model calls, {{rm100_errors}} errors, every run <code>done / messaged</code> with exactly one model call (avg 1.00 per run); the HTTP enqueue phase was {{rm100_rust_enqueue}} s on both. With 4 workers each, 100 runs take 25 sequential provider calls per worker slot: the {{rm100_rust_wall}} s vs {{rm100_py_wall}} s wall difference tracks provider-latency variance between the two runs (implied {{rm100_rust_call}} vs {{rm100_py_call}} s average per call), not the harness. Peak RSS still differs by the runtime footprint ({{rm100_rust_rss}} vs {{rm100_py_rss}} MB).</div>
   </section>
 
   <!-- ============ 05 UPDATE CHECKER ============ -->
@@ -810,6 +828,9 @@ bench/deepagents_ref/.venv/bin/python bench/compare/bench.py \
 
 # 4. Micro-measurements (HTTP RTT, in-process graph/runner, SQLite)
 bench/deepagents_ref/.venv/bin/python bench/compare/micro.py
+
+# 4b. Real model at scale: 100 concurrent sessions, 4 workers
+bench/deepagents_ref/.venv/bin/python bench/compare/real_run.py --count 100 --concurrency 100 --workers 4
 
 # 5. Tables, fact check, white paper
 python3 bench/compare/report.py

@@ -18,6 +18,7 @@ REPO = HERE.parents[1]
 RESULTS = REPO / "docs/perf/2026-12-28-deepagents-comparison.json"
 FACTCHECK = REPO / "docs/whitepaper/factcheck.json"
 MICRO = REPO / "docs/perf/2026-12-28-micro.json"
+REAL100 = REPO / "docs/perf/2026-12-28-real-model-100.json"
 TEMPLATE = HERE / "template.html"
 OUT = REPO / "docs/whitepaper/index.html"
 FACTS_OUT = REPO / "docs/whitepaper/facts.json"
@@ -49,6 +50,7 @@ def main() -> int:
     d = json.loads(RESULTS.read_text())
     fc = json.loads(FACTCHECK.read_text())
     micro = json.loads(MICRO.read_text())
+    real100 = json.loads(REAL100.read_text()) if REAL100.exists() else {"runs": []}
     # use the largest measured count so a small smoke run cannot overwrite the paper's numbers
     max_count = max(r.get("count", 0) for r in d["load"])
     load = [r for r in d["load"] if r.get("count") == max_count]
@@ -226,6 +228,29 @@ def main() -> int:
     put("e2e_ratio_rss", round(L("python", "e2e", 4)["rss_peak_mb"] / L("rust", "e2e", 4)["rss_peak_mb"], 2),
         f"{L('python', 'e2e', 4)['rss_peak_mb'] / L('rust', 'e2e', 4)['rss_peak_mb']:.1f}×")
 
+    # ---- real model, 100 concurrent requests, 4 workers (bench/compare/real_run.py)
+    r100 = {r["impl"]: r for r in real100.get("runs", []) if r.get("count") == 100 and r.get("workers") == 4}
+    if "rust" in r100 and "python" in r100:
+        rr, rp = r100["rust"], r100["python"]
+        rw, pw = rr["e2e"]["total_wall_s"], rp["e2e"]["total_wall_s"]
+        put("rm100_rust_wall", rw, f"{rw:.2f}")
+        put("rm100_py_wall", pw, f"{pw:.2f}")
+        put("rm100_rust_rps", round(100 / rw, 1), f"{100 / rw:.1f}")
+        put("rm100_py_rps", round(100 / pw, 1), f"{100 / pw:.1f}")
+        put("rm100_rust_p50", round(rr["e2e"]["p50_ms"]), fmt_int(rr["e2e"]["p50_ms"]))
+        put("rm100_py_p50", round(rp["e2e"]["p50_ms"]), fmt_int(rp["e2e"]["p50_ms"]))
+        put("rm100_rust_p95", round(rr["e2e"]["p95_ms"]), fmt_int(rr["e2e"]["p95_ms"]))
+        put("rm100_py_p95", round(rp["e2e"]["p95_ms"]), fmt_int(rp["e2e"]["p95_ms"]))
+        put("rm100_rust_call", round(rw * 4 / 100, 2), f"{rw * 4 / 100:.2f}")
+        put("rm100_py_call", round(pw * 4 / 100, 2), f"{pw * 4 / 100:.2f}")
+        put("rm100_rust_rss", round(rr["rss_peak_mb"]), fmt_int(rr["rss_peak_mb"]))
+        put("rm100_py_rss", round(rp["rss_peak_mb"]), fmt_int(rp["rss_peak_mb"]))
+        put("rm100_rust_cpu", rr["cpu_s"], f"{rr['cpu_s']:.2f}")
+        put("rm100_py_cpu", rp["cpu_s"], f"{rp['cpu_s']:.2f}")
+        put("rm100_rust_enqueue", rr["e2e"]["enqueue_phase_s"], f"{rr['e2e']['enqueue_phase_s']:.2f}")
+        put("rm100_errors", rr["e2e"]["errors"] + rp["e2e"]["errors"])
+        put("rm100_calls", rr["e2e"]["total_model_calls"] + rp["e2e"]["total_model_calls"])
+
     # ---- fact check
     put("fc_model", fc["model"])
     put("fc_checked", fc["checked_at"][:10])
@@ -284,6 +309,7 @@ def main() -> int:
             for r in upd
         ],
         "micro": micro,
+        "real100": real100.get("runs", []),
         "sequential_real_repeats": reps,
         "footprint": {
             "cold_start_ms": {"rust": res["rust"]["cold_start_ms"], "python": res["python"]["cold_start_ms"]},

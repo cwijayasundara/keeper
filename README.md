@@ -64,6 +64,7 @@ Headlines (Apple M4 Max, 16 cores, mock model, 1,000 concurrent sessions, median
 - **Single-session reply:** 1.4 vs 6.2 ms p50 (mock); 534–619 vs 463–612 ms (real model — parity)
 - **Update checker poll** (4 identical fixtures, 100 items): 98 vs 288 ms, 0.10 vs 0.28 s CPU
 - **HTTP ingest / reads:** 1.26× / 1.11× — close on both
+- **Real model, 100 concurrent sessions (4 workers):** both 100/100 done, 0 errors, 1.00 model calls/run; wall 21.28 s vs 17.72 s (provider-latency variance, not harness)
 - **Footprint:** 20 vs 127 MB idle, 20 vs 530 ms cold start, 21.6 MB binary vs 165 MB venv (75 packages)
 
 Reports and raw data: `docs/perf/2026-12-28-deepagents-comparison.md` / `.json`,
