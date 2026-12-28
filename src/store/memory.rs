@@ -1,5 +1,4 @@
 use crate::db::Db;
-use sqlx::FromRow;
 
 #[derive(Clone, Debug, serde::Serialize, sqlx::FromRow)]
 pub struct MemoryFile {

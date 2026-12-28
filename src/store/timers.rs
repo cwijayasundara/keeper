@@ -2,7 +2,6 @@ use crate::db::Db;
 use anyhow::Context;
 use chrono::{DateTime, Utc};
 use croner::Cron;
-use sqlx::FromRow;
 use std::str::FromStr;
 
 #[derive(Clone, Debug, serde::Serialize, sqlx::FromRow)]
