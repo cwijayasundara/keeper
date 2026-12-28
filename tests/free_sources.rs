@@ -741,7 +741,8 @@ async fn news_seed_syncs_follow_file_and_pauses_seeded_x_without_token() {
     migrate(&db).await.unwrap();
     let now = t0().timestamp_millis();
     let clock = Clock::manual(t0());
-    // existing seeded default X source (from the earlier paid-X default seed)
+    // existing seeded default X source (from the earlier paid-X default seed), with a stale
+    // missing-token poll error from before it was paused
     let x = sources::create(
         &db,
         NewSource {
@@ -752,6 +753,18 @@ async fn news_seed_syncs_follow_file_and_pauses_seeded_x_without_token() {
             seeded: true,
             ..Default::default()
         },
+        now,
+    )
+    .await
+    .unwrap();
+    sources::mark_polled(
+        &db,
+        &x.id,
+        "error",
+        Some("X source needs an X API Bearer token"),
+        0,
+        None,
+        None,
         now,
     )
     .await
@@ -779,8 +792,32 @@ name = "Extra Person"
         .unwrap()
         .unwrap();
     assert_eq!(extra.kind, "bluesky");
-    // seeded default X paused without token
-    assert_eq!(sources::get(&db, &x.id).await.unwrap().unwrap().enabled, 0);
+    // seeded default X paused without token and its stale error cleared (no scary banner)
+    let x_after = sources::get(&db, &x.id).await.unwrap().unwrap();
+    assert_eq!(x_after.enabled, 0);
+    assert_eq!(x_after.last_error, None);
+    assert_ne!(x_after.last_status, "error");
+    // pausing a source directly also clears any stale error
+    let e = sources::create(
+        &db,
+        NewSource {
+            name: "Errored".into(),
+            url: "https://errored.example/".into(),
+            kind: Some("html".into()),
+            ..Default::default()
+        },
+        now,
+    )
+    .await
+    .unwrap();
+    sources::mark_polled(&db, &e.id, "error", Some("HTTP 500"), 0, None, None, now)
+        .await
+        .unwrap();
+    sources::set_enabled(&db, &e.id, false, now).await.unwrap();
+    let e_after = sources::get(&db, &e.id).await.unwrap().unwrap();
+    assert_eq!(e_after.enabled, 0);
+    assert_eq!(e_after.last_error, None);
+    assert_eq!(e_after.last_status, "never");
 
     // with a token configured, a seeded X source stays enabled
     let x2 = sources::create(

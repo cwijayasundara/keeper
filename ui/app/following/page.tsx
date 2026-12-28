@@ -150,6 +150,8 @@ export default function FollowingPage() {
 
   const allSources: Source[] = sources.data?.sources ?? [];
   const socialSources = allSources.filter((s) => s.kind === "x" || s.kind === "bluesky");
+  const activeSocial = socialSources.filter((s) => s.enabled === 1);
+  const pausedCount = socialSources.length - activeSocial.length;
   const sourceById = new Map(socialSources.map((s) => [s.id, s]));
   const rows: NewsItemView[] = items.data?.items ?? [];
   const unreadTotal = items.data?.unread_total ?? 0;
@@ -202,9 +204,9 @@ export default function FollowingPage() {
     }
   }
 
-  const errored = socialSources.filter((s) => s.last_status === "error");
-  const bskyCount = socialSources.filter((s) => s.kind === "bluesky").length;
-  const xCount = socialSources.filter((s) => s.kind === "x").length;
+  const errored = activeSocial.filter((s) => s.last_status === "error");
+  const bskyCount = activeSocial.filter((s) => s.kind === "bluesky").length;
+  const xCount = activeSocial.filter((s) => s.kind === "x").length;
 
   return (
     <div className="rise">
@@ -244,7 +246,7 @@ export default function FollowingPage() {
         </div>
       ) : null}
 
-      {socialSources.length === 0 && !sources.loading ? (
+      {activeSocial.length === 0 && !sources.loading ? (
         <Panel bodyClassName="p-0">
           <div className="px-6 py-12 text-center">
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-ink text-white">
@@ -255,7 +257,7 @@ export default function FollowingPage() {
             </h2>
             <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">
               Add Bluesky accounts in Sources (type <span className="font-mono text-xs">bluesky</span> —
-              free, no token needed) or X accounts with an{" "}
+              free, no token needed) or enable paused X accounts after adding an{" "}
               <span className="font-mono text-xs">X_BEARER_TOKEN</span>. You can also list people in{" "}
               <span className="font-mono text-xs">follow.toml</span>.
             </p>
@@ -278,7 +280,7 @@ export default function FollowingPage() {
               >
                 All accounts
               </button>
-              {socialSources.map((s) => (
+              {activeSocial.map((s) => (
                 <button
                   key={s.id}
                   onClick={() => setSourceId(s.id)}
@@ -330,8 +332,8 @@ export default function FollowingPage() {
                     {unreadOnly ? "You're all caught up." : "No posts yet."}
                   </p>
                   <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-muted">
-                    {socialSources.some((s) => s.last_status === "ok")
-                      ? `The ${socialSources.length} account${socialSources.length === 1 ? "" : "s"} polled successfully but returned no new posts yet.`
+                    {activeSocial.some((s) => s.last_status === "ok")
+                      ? `The ${activeSocial.length} account${activeSocial.length === 1 ? "" : "s"} polled successfully but returned no new posts yet.`
                       : "Once polling succeeds, recent posts will appear here. Check the error notice above or Sources for details."}
                   </p>
                 </div>
@@ -350,10 +352,11 @@ export default function FollowingPage() {
           </div>
         </>
       )}
-      {socialSources.length > 0 ? (
+      {activeSocial.length > 0 ? (
         <p className="mt-4 text-xs text-muted">
-          Following {socialSources.length} account{socialSources.length === 1 ? "" : "s"} —{" "}
-          {bskyCount} Bluesky, {xCount} X. Add more in{" "}
+          Following {activeSocial.length} active account{activeSocial.length === 1 ? "" : "s"} —{" "}
+          {bskyCount} Bluesky, {xCount} X
+          {pausedCount > 0 ? ` · ${pausedCount} paused` : ""}. Add more in{" "}
           <Link href="/sources" className="text-blue hover:underline">
             Sources
           </Link>{" "}

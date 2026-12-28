@@ -192,14 +192,26 @@ pub async fn mark_polled(
     Ok(())
 }
 
-/// Enable or pause a source (used by config migrations).
+/// Enable or pause a source (used by config migrations). Pausing clears any stale poll error
+/// so a paused source does not keep showing as failing.
 pub async fn set_enabled(db: &Db, id: &str, enabled: bool, now: i64) -> anyhow::Result<()> {
     let _w = keeper_core::db::write_guard().await;
-    sqlx::query("UPDATE sources SET enabled=?, updated_at=? WHERE id=?")
-        .bind(if enabled { 1 } else { 0 })
+    if enabled {
+        sqlx::query("UPDATE sources SET enabled=1, updated_at=? WHERE id=?")
+            .bind(now)
+            .bind(id)
+            .execute(db)
+            .await?;
+    } else {
+        sqlx::query(
+            "UPDATE sources SET enabled=0, last_error=NULL,
+                last_status=CASE WHEN last_status='error' THEN 'never' ELSE last_status END,
+                updated_at=? WHERE id=?",
+        )
         .bind(now)
         .bind(id)
         .execute(db)
         .await?;
+    }
     Ok(())
 }

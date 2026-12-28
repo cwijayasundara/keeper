@@ -266,10 +266,14 @@ export default function SourcesPage() {
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <button
-                        disabled={polling === s.id}
+                        disabled={polling === s.id || s.enabled !== 1}
                         onClick={() => poll(s)}
                         className={btnSmall}
-                        title="Poll this source now"
+                        title={
+                          s.enabled !== 1
+                            ? "Enable the source to poll it"
+                            : "Poll this source now"
+                        }
                       >
                         <IconRefresh size={13} className={polling === s.id ? "animate-spin" : ""} />
                         {polling === s.id ? "Polling…" : "Poll now"}
@@ -323,7 +327,7 @@ export default function SourcesPage() {
                     ) : null}
                   </div>
 
-                  {s.last_error ? (
+                  {s.last_error && s.enabled === 1 ? (
                     <p className="mt-3 rounded-xl border border-red/20 bg-red-soft px-3 py-2 text-xs leading-relaxed text-red">
                       {s.last_error}
                     </p>

@@ -146,8 +146,9 @@ export default function TodayPage() {
   const meta = brief.data?.meta ?? null;
   const html = brief.data?.html ?? "";
   const sourceList = sources.data?.sources ?? [];
-  const healthy = sourceList.filter((s) => s.last_status === "ok").length;
-  const errored = sourceList.filter((s) => s.last_status === "error").length;
+  const enabledSources = sourceList.filter((s) => s.enabled === 1);
+  const healthy = enabledSources.filter((s) => s.last_status === "ok").length;
+  const errored = enabledSources.filter((s) => s.last_status === "error").length;
   const new24 = sourceList.reduce((n, s) => n + s.new_24h, 0);
   const latestItems: NewsItemView[] = items.data?.items ?? [];
   const xLatest: NewsItemView[] = xPosts.data?.items ?? [];
@@ -178,10 +179,10 @@ export default function TodayPage() {
         subtitle="What changed across the sites you follow — ranked, summarized and delivered as a daily brief."
         meta={
           <>
-            <Badge tone={sourceList.length === 0 ? "gray" : errored > 0 ? "amber" : "green"} dot>
-              {sourceList.length === 0
-                ? "No sources"
-                : `${healthy}/${sourceList.length} sources ok`}
+            <Badge tone={enabledSources.length === 0 ? "gray" : errored > 0 ? "amber" : "green"} dot>
+              {enabledSources.length === 0
+                ? "No active sources"
+                : `${healthy}/${enabledSources.length} sources ok`}
             </Badge>
             <Badge tone="gray">{unread} unread</Badge>
             <button
@@ -445,7 +446,7 @@ export default function TodayPage() {
             <div className="grid grid-cols-3 divide-x divide-line rounded-xl bg-surface-2 py-3 text-center">
               <div>
                 <div className="text-[22px] font-bold tracking-tight text-ink">
-                  {healthy}/{sourceList.length}
+                  {healthy}/{enabledSources.length}
                 </div>
                 <div className="text-[10px] font-medium uppercase tracking-[0.1em] text-muted">
                   Sources ok
@@ -500,18 +501,22 @@ export default function TodayPage() {
                       <div className="flex items-center gap-1.5 text-[11px] text-muted">
                         <span
                           className={`h-1.5 w-1.5 rounded-full ${
-                            s.last_status === "ok"
-                              ? "bg-green"
-                              : s.last_status === "error"
-                                ? "bg-red"
-                                : "bg-line-strong"
+                            s.enabled !== 1
+                              ? "bg-line-strong"
+                              : s.last_status === "ok"
+                                ? "bg-green"
+                                : s.last_status === "error"
+                                  ? "bg-red"
+                                  : "bg-line-strong"
                           }`}
                         />
-                        {s.last_status === "ok"
-                          ? `${s.new_24h} new`
-                          : s.last_status === "error"
-                            ? "error"
-                            : "not polled"}
+                        {s.enabled !== 1
+                          ? "paused"
+                          : s.last_status === "ok"
+                            ? `${s.new_24h} new`
+                            : s.last_status === "error"
+                              ? "error"
+                              : "not polled"}
                       </div>
                     </div>
                     <span className="font-mono text-[11px] text-faint">{s.unread} unread</span>

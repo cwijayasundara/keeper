@@ -167,9 +167,13 @@ impl App for NewsApp {
             .unwrap_or(true)
         {
             for s in crate::store::sources::list(db).await? {
-                if s.kind == "x" && s.seeded == 1 && s.enabled == 1 {
-                    crate::store::sources::set_enabled(db, &s.id, false, clock.now_ms()).await?;
-                    tracing::info!(source = %s.name, "paused seeded default X source (no X_BEARER_TOKEN configured)");
+                if s.kind == "x" && s.seeded == 1 {
+                    // Clear stale errors too (set_enabled(false) resets last_error).
+                    if s.enabled == 1 || s.last_error.is_some() || s.last_status == "error" {
+                        crate::store::sources::set_enabled(db, &s.id, false, clock.now_ms())
+                            .await?;
+                        tracing::info!(source = %s.name, "paused seeded default X source (no X_BEARER_TOKEN configured)");
+                    }
                 }
             }
         }
