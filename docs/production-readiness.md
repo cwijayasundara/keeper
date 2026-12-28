@@ -264,3 +264,34 @@ and revisit Firecracker only for cloud-scale untrusted multi-tenant isolation.
 - **CLI sandbox driver**: `sandbox::CliSandbox` + `KEEPER_SANDBOX_CLI` and `scripts/openshell-shim.sh` implement the `ensure`/`exec`/`destroy` contract directly on top of the `openshell` CLI, taking precedence over the HTTP gateway; the `HttpSandbox` contract remains for a network adapter.
 - **Eval gate & dataset export**: `keeper eval` (7 live end-to-end checks, non-zero exit on failure) and `keeper eval-export` (JSONL golden cards from runs + steps); `scripts/ci.sh` chains fmt, clippy, tests, UI build, smoke, eval gate and export check.
 - **Open items unchanged**: per-run token persistence for mid-stream failures, delayed outcome attribution, multi-tenant Postgres/queue backends, OIDC login, OTLP traces.
+
+## News watcher conversion (default `--profile news`)
+
+- Keeper now defaults to a website-monitoring daily-news product: `sources` /
+  `news_items` / `digests` / `digest_items` (schema v6), `src/news/{url,parse,poller,settings,render,digest}.rs`,
+  background loop in `Runtime::start` (poll due sources deterministically; generate
+  the daily brief when the configured local time passes, with catch-up and a
+  process-wide digest mutex), and a news-only Next.js console (Today / Sources /
+  Items / Runs / Settings). The legacy assistant/GTM seed and modules remain
+  available via `--profile assistant` and the existing APIs.
+- Security posture kept and extended: polling goes through the existing
+  SSRF-safe `web::net` fetcher (public addresses, ports 80/443, DNS pinning,
+  redirect re-checks, 2 MB/text-only caps); `--news-allow-private-hosts` is the
+  explicit opt-in for intranet/tests. Feed/HTML titles and summaries are
+  untrusted data: HTML extraction skips chrome (nav/header/footer/aside) and
+  filters non-article paths; the digest model returns strict JSON only (ids
+  validated against the window's items, lengths capped) and Rust renders a fixed
+  HTML template with escaping and `http(s)`-only links — the model never writes
+  HTML. Provider/JSON failures produce a deterministic fallback edition recorded
+  with `fallback_reason`; outbox pushes happen only when digest content changes.
+- Operations: source CRUD, settings changes, digest generation and poll actions
+  are audited; roles unchanged (GET viewer, mutations operator, audit/admin
+  actions admin); new SSE invalidation kinds; `keeper eval` now gates the news
+  flow (health, metrics, SSE, settings round-trip, source CRUD, digest HTML,
+  items API) and `scripts/smoke.sh` drives the same path offline; `scripts/ci.sh`
+  remains the single full gate. Default sources seeded on a fresh data dir are
+  editable/deletable in the UI; `--news-seed-default-sources false` starts empty
+  (used by smoke/CI to avoid external network in tests).
+- Still open (unchanged): multi-instance/Postgres + fan-out SSE, OIDC login,
+  per-user read state, JS-rendered site support (headless browser adapter),
+  semantic search over items, DST-aware schedules (fixed offset today).

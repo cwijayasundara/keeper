@@ -33,6 +33,8 @@ TMP="$(mktemp -d)"
   --addr "127.0.0.1:$PORT" \
   --provider mock \
   --clock-scale 0 \
+  --profile news \
+  --news-seed-default-sources false \
   --ui-origin http://localhost:3000 >"$TMP/server.log" 2>&1 &
 PID=$!
 cleanup() {

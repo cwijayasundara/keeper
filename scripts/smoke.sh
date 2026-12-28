@@ -10,7 +10,9 @@ cargo build --quiet
   --data-dir "$TMP/data" \
   --addr "127.0.0.1:$PORT" \
   --provider mock \
-  --clock-scale 60 \
+  --clock-scale 0 \
+  --profile news \
+  --news-seed-default-sources false \
   --ui-origin http://localhost:3000 >"$LOG" 2>&1 &
 SERVER_PID=$!
 cleanup() {
@@ -29,126 +31,105 @@ if ! curl -sf "http://127.0.0.1:$PORT/api/health" >/dev/null; then
   echo "server did not start; log:"; cat "$LOG"; exit 1
 fi
 
-BASE="http://127.0.0.1:$PORT" python3 - <<'PY'
-import json, os, time, urllib.error, urllib.request
+BASE="http://127.0.0.1:$PORT" DATA_DIR="$TMP/data" python3 - <<'PY'
+import json, os, urllib.error, urllib.request
 
 BASE = os.environ["BASE"]
 STEP = [0]
 
-def req(method, path, body=None):
+def req(method, path, body=None, raw=False):
     data = json.dumps(body).encode() if body is not None else None
     r = urllib.request.Request(BASE + path, data=data, method=method,
                                headers={"content-type": "application/json"})
     try:
         with urllib.request.urlopen(r, timeout=10) as resp:
-            raw = resp.read().decode()
-            return resp.status, (json.loads(raw) if raw else None)
+            body_bytes = resp.read()
+            if raw:
+                headers = {k.lower(): v for k, v in resp.headers.items()}
+                return resp.status, headers, body_bytes.decode()
+            parsed = json.loads(body_bytes.decode()) if body_bytes else None
+            return resp.status, parsed
     except urllib.error.HTTPError as e:
-        raw = e.read().decode()
+        raw_body = e.read().decode()
         try:
-            return e.code, json.loads(raw) if raw else None
+            return e.code, json.loads(raw_body) if raw_body else None
         except Exception:
-            return e.code, raw
+            return e.code, raw_body
 
-def get(path):
-    st, d = req("GET", path)
-    assert st == 200, f"GET {path} -> {st} {d}"
-    return d
-
-def post(path, body):
-    st, d = req("POST", path, body)
-    assert st < 400, f"POST {path} -> {st} {d}"
-    return d
-
-def put(path, body):
-    return req("PUT", path, body)
-
-def step(msg):
+def step(name):
     STEP[0] += 1
-    print(f"step {STEP[0]}: {msg}", flush=True)
+    print(f"step {STEP[0]}: {name}")
 
-def wait(pred, desc, timeout=20):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        v = pred()
-        if v:
-            return v
-        time.sleep(0.15)
-    raise AssertionError(f"timed out waiting for: {desc}")
+def ok(cond, msg):
+    if not cond:
+        raise SystemExit(f"FAILED: {msg}")
 
-def last_assistant(session):
-    msgs = [m for m in session["messages"] if m["role"] == "assistant" and m["content"].strip()]
-    return msgs[-1]["content"] if msgs else ""
+# 1. health + readyz schema
+step("health and readyz report a healthy news-profile server (schema v6)")
+st, health = req("GET", "/api/health")
+ok(st == 200 and health.get("ok") is True, f"health: {st} {health}")
+st, ready = req("GET", "/readyz")
+ok(st == 200 and ready.get("ok") is True and ready.get("schema_version") == 6, f"readyz: {st} {ready}")
 
-# 1. control + seed
-step("control shows mock provider, kill off, seeded session main")
-ctl = get("/api/control")
-assert ctl["kill_switch"] is False, ctl
-assert ctl["provider"] == "mock-heuristic", ctl
-sessions = get("/api/sessions")
-assert any(s["id"] == "main" for s in sessions), sessions
+# 2. settings defaults
+step("news settings default to 08:00 GMT, offset 0, top 8")
+st, settings = req("GET", "/api/news/settings")
+ok(st == 200 and settings == {"digest_time": "08:00", "tz_offset_minutes": 0, "top_n": 8, "interests": ""}, f"settings: {st} {settings}")
 
-# 2. seeded initial event produces a run
-step("seeded note_changed event produces a run")
-wait(lambda: len(get("/api/runs")) >= 1, "at least one run")
+# 3. source validation
+step("source validation rejects bad url/kind and accepts a source")
+st, _ = req("POST", "/api/sources", {"name": "Bad", "url": "not a url"})
+ok(st == 400, f"bad url should be 400, got {st}")
+st, _ = req("POST", "/api/sources", {"name": "Bad", "url": "https://x.example/", "kind": "xml"})
+ok(st == 400, f"bad kind should be 400, got {st}")
+st, src = req("POST", "/api/sources", {"name": "Smoke Source", "url": "http://127.0.0.1:9/feed.xml", "category": "Smoke"})
+ok(st == 200 and src.get("id"), f"create source: {st} {src}")
+sid = src["id"]
+st, _ = req("POST", "/api/sources", {"name": "Dup", "url": "http://127.0.0.1:9/feed.xml"})
+ok(st == 409, f"duplicate url should be 409, got {st}")
 
-# 3. remind flow: approval -> approve -> reminder + outbox
-step("remind message defers for approval, approval resumes and sends reminder")
-post("/api/sessions/main/messages", {"text": "Please remind me about the pricing draft"})
-s = wait(lambda: (lambda d: d if d["pending_approval"] else None)(get("/api/sessions/main")),
-         "pending approval")
-assert s["pending_approval"]["tool"] == "send_reminder", s["pending_approval"]
-ap = s["pending_approval"]["id"]
-post(f"/api/approvals/{ap}", {"decision": "approved"})
-wait(lambda: len(get("/api/reminders")) >= 1, "sent reminder")
-s = wait(lambda: (lambda d: d if d["pending_approval"] is None and last_assistant(d) else None)(get("/api/sessions/main")),
-         "resumed run final message")
-outbox = wait(lambda: get("/api/outbox") or None, "delivered outbox message")
-assert any(o["status"] == "delivered" for o in outbox), outbox
+# 4. poll now refuses private destination (no network) and records the error on the source
+step("poll now refuses a private/non-80-443 destination and records the error")
+st, out = req("POST", f"/api/sources/{sid}/poll", {})
+ok(st == 200 and out.get("status") == "error" and out.get("new_items") == 0, f"poll outcome: {st} {out}")
+ok(("public address" in (out.get("error") or "")) or ("ports" in (out.get("error") or "")), f"poll error: {out}")
+st, listed = req("GET", "/api/sources")
+s = [x for x in listed["sources"] if x["id"] == sid][0]
+ok(s["last_status"] == "error" and s["last_error"], f"source row after error: {s}")
 
-# 4. plain message -> heuristic reply
-step("plain message produces a 'Noted:' reply")
-post("/api/sessions/main/messages", {"text": "hello keeper"})
-wait(lambda: "Noted:" in last_assistant(get("/api/sessions/main")), "'Noted:' reply")
+# 5. items API shape
+step("items API returns shape {items, unread_total}")
+st, items = req("GET", "/api/news/items?limit=5")
+ok(st == 200 and isinstance(items.get("items"), list) and isinstance(items.get("unread_total"), int), f"items: {st} {items}")
 
-# 5. runs and traces
-step("runs + steps include at least one deferred tool step")
-runs = get("/api/runs")
-assert len(runs) >= 3, [r["id"] for r in runs]
-saw_deferred = False
-for r in runs:
-    detail = get(f"/api/runs/{r['id']}")
-    assert detail["steps"], f"run {r['id']} has no steps"
-    if any(st.get("outcome") == "deferred" for st in detail["steps"]):
-        saw_deferred = True
-assert saw_deferred, "no deferred step found in any run"
+# 6. digest generation + standalone HTML + file on disk
+step("run digest now writes a standalone HTML brief and updates latest")
+st, run = req("POST", "/api/news/digest/run", {})
+ok(st == 200, f"digest run: {st} {run}")
+date = run.get("digest_date")
+ok(date and run.get("regenerated") is True, f"digest run reply: {run}")
+ok(run.get("generated_by") in ("model", "fallback"), f"generated_by: {run}")
+st, latest = req("GET", "/api/digests/latest")
+ok(st == 200 and latest["digest"]["digest_date"] == date, f"latest digest: {latest}")
+st, headers, html = req("GET", f"/api/digests/{date}/html", raw=True)
+ctype = headers.get("content-type", "")
+ok(st == 200 and ctype.startswith("text/html"), f"html content-type: {st} {ctype}")
+ok(html.startswith("<!doctype html>") and "Keeper Daily" in html, f"html head: {html[:80]!r}")
+digest_file = os.path.join(os.environ["DATA_DIR"], "digests", f"{date}.html")
+ok(os.path.exists(digest_file), f"digest file missing at {digest_file}")
+# mark-all-read is a no-op with zero unread items but stays healthy
+st, ra = req("POST", "/api/news/read-all", {})
+ok(st == 200 and "updated" in ra, f"read-all: {st} {ra}")
 
-# 6. memory endpoints + traversal guard
-step("memory PUT/GET/versions and path traversal rejection")
-st, f = put("/api/memory/file", {"path": "tasks/pricing.md", "content": "# Pricing draft\n\nSend to Sam by Friday."})
-assert st == 200 and f["version"] == 1, (st, f)
-vs = get("/api/memory/versions?path=tasks/pricing.md")
-assert len(vs) == 1, vs
-got = get("/api/memory/file?path=tasks/pricing.md")
-assert got["content"] == "# Pricing draft\n\nSend to Sam by Friday.", got
-st, _ = put("/api/memory/file", {"path": "../x.md", "content": "nope"})
-assert st == 400, st
-
-# 7. notes PUT emits an event
-step("notes PUT emits note_changed only when changed")
-st, r = put("/api/notes/call-with-sam.md", {"content": "updated by smoke"})
-assert st == 200 and r["changed"] is True, (st, r)
-evs = get("/api/events?limit=200")
-assert any(e["kind"] == "note_changed" and isinstance(e["payload"], dict) and e["payload"].get("name") == "call-with-sam.md" for e in evs), evs[:5]
-
-# 8. clock + kill toggle
-step("clock advance and kill switch toggle")
-before = get("/api/control")["clock"]["now_ms"]
-after = post("/api/control/clock", {"advance_ms": 1800000})
-assert after["now_ms"] > before, (before, after)
-assert post("/api/control/kill", {"enabled": True})["kill_switch"] is True
-assert get("/api/control")["kill_switch"] is True
-assert post("/api/control/kill", {"enabled": False})["kill_switch"] is False
+# 7. settings round-trip
+step("settings update and restore")
+changed = {"digest_time": "07:45", "tz_offset_minutes": 330, "top_n": 5, "interests": "smoke test"}
+st, saved = req("PUT", "/api/news/settings", changed)
+ok(st == 200 and saved == changed, f"save settings: {st} {saved}")
+st, got = req("GET", "/api/news/settings")
+ok(got == changed, f"settings round-trip: {got}")
+st, saved = req("PUT", "/api/news/settings", {"digest_time": "08:00", "tz_offset_minutes": 0, "top_n": 8, "interests": ""})
+ok(st == 200, f"restore settings: {st}")
 
 print("SMOKE PASS")
 PY

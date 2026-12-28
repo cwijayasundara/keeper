@@ -1,5 +1,5 @@
 //! Live eval suite + dataset export against a real in-process runtime (mock provider).
-use keeper::config::Config;
+use keeper::config::{Config, Profile};
 use keeper::evals;
 use keeper::runtime::Runtime;
 use serde_json::Value;
@@ -12,6 +12,8 @@ async fn live_eval_suite_passes_and_dataset_exports_golden_cases() {
         tick_ms: 10,
         clock_scale: 0.0,
         seed: true,
+        profile: Profile::News,
+        news_seed_default_sources: false,
         ..Config::for_data_dir(dir.path())
     };
     let rt = Runtime::start(cfg).await.unwrap();
@@ -34,18 +36,17 @@ async fn live_eval_suite_passes_and_dataset_exports_golden_cases() {
             "health",
             "metrics",
             "sse_stream",
-            "chat_reply",
-            "approval_resume",
-            "goal_snapshot_deterministic",
-            "feedback_loop"
+            "settings_roundtrip",
+            "sources_crud",
+            "digest_html",
+            "items_read_api"
         ]
     );
 
     let cases: Vec<Value> = evals::export_dataset(&base, None, 100).await.unwrap();
     assert!(
-        cases.len() >= 3,
-        "expected chat + approval + resumed runs: {}",
-        cases.len()
+        !cases.is_empty(),
+        "expected at least the digest run to be exported"
     );
     for c in &cases {
         assert_eq!(c["case_version"], 1);
@@ -55,22 +56,8 @@ async fn live_eval_suite_passes_and_dataset_exports_golden_cases() {
         assert!(c["steps"].is_array());
         assert!(c["input"]["trigger"].is_string());
     }
-    let reminded: Vec<&Value> = cases
-        .iter()
-        .filter(|c| {
-            c["expected"]["tools_used"]
-                .as_array()
-                .map(|t| t.iter().any(|n| n == "send_reminder"))
-                .unwrap_or(false)
-        })
-        .collect();
     assert!(
-        !reminded.is_empty(),
-        "approval-resumed send_reminder run should be exported: {cases:#?}"
-    );
-    // the deferred run carries the pending approval decision in its expected card
-    assert!(
-        cases.iter().any(|c| c["expected"]["outcome"] == "deferred"),
-        "deferred approval run missing: {cases:#?}"
+        cases.iter().any(|c| c["trigger"] == "digest"),
+        "digest run should be exported: {cases:#?}"
     );
 }

@@ -128,6 +128,63 @@ pub fn discover_feed_links(html: &str, base_url: &str) -> Vec<String> {
             out.push(abs);
         }
     }
+    // Fallback: many blogs expose a feed via a visible anchor like "/rss/" or "/feed.xml"
+    // without a <link rel="alternate"> tag (e.g. blog.google section pages).
+    // Any element carrying href (anchors plus custom CTA elements like <uni-cta href=...>).
+    if let Ok(a_sel) = Selector::parse("[href]") {
+        let base_host = Url::parse(base_url)
+            .ok()
+            .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()));
+        let base_path = Url::parse(base_url)
+            .map(|u| u.path().to_ascii_lowercase())
+            .unwrap_or_default();
+        let mut extra: Vec<(usize, String)> = Vec::new();
+        for a in doc.select(&a_sel) {
+            let Some(href) = a.value().attr("href") else {
+                continue;
+            };
+            let Some(abs) = resolve(base_url, href) else {
+                continue;
+            };
+            let Ok(u) = Url::parse(&abs) else {
+                continue;
+            };
+            let host = u.host_str().unwrap_or("").to_ascii_lowercase();
+            if let Some(bh) = &base_host
+                && &host != bh
+                && !host.ends_with(&format!(".{bh}"))
+            {
+                continue;
+            }
+            let path = u.path().to_ascii_lowercase();
+            let feed_like = [
+                "/rss/",
+                "/rss.xml",
+                "/feed/",
+                "/feed.xml",
+                "/atom.xml",
+                "/index.xml",
+            ]
+            .iter()
+            .any(|p| path.ends_with(p))
+                || matches!(path.as_str(), "/rss" | "/feed" | "/atom");
+            if feed_like && !out.contains(&abs) && !extra.iter().any(|(_, u)| u == &abs) {
+                // Prefer a feed in the same section as the page (e.g. /tech/ai/rss/) over a
+                // site-wide /rss/ link in the header/footer.
+                let score = path
+                    .trim_matches('/')
+                    .split('/')
+                    .zip(base_path.trim_matches('/').split('/'))
+                    .take_while(|(a, b)| !a.is_empty() && a == b)
+                    .count();
+                extra.push((score, abs));
+            }
+        }
+        extra.sort_by_key(|x| std::cmp::Reverse(x.0));
+        for (_, url) in extra {
+            out.push(url);
+        }
+    }
     out
 }
 
@@ -207,8 +264,9 @@ pub fn extract_html_items(
         .map(|p| p.trim().to_string())
         .filter(|p| !p.is_empty());
 
+    let explicit_selector = selector.map(|s| !s.trim().is_empty()).unwrap_or(false);
     let anchors: Vec<ElementRef> = match selector.map(|s| Selector::parse(s.trim())) {
-        Some(Ok(root_sel)) if selector.map(|s| !s.trim().is_empty()).unwrap_or(false) => doc
+        Some(Ok(root_sel)) if explicit_selector => doc
             .select(&root_sel)
             .flat_map(|root| root.select(&a_sel).collect::<Vec<_>>())
             .collect(),
@@ -218,6 +276,13 @@ pub fn extract_html_items(
     let mut candidates: Vec<(usize, usize, RawItem)> = Vec::new(); // (score, order, item)
     let mut seen: Vec<String> = Vec::new();
     for (order, a) in anchors.into_iter().enumerate() {
+        if !explicit_selector
+            && a.ancestors()
+                .filter_map(ElementRef::wrap)
+                .any(|el| matches!(el.value().name(), "nav" | "header" | "footer" | "aside"))
+        {
+            continue;
+        }
         let Some(href) = a.value().attr("href") else {
             continue;
         };

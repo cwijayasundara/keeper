@@ -161,3 +161,59 @@ fn malformed_feed_and_page_return_none_or_empty() {
     // script tags do not leak into extracted text
     assert!(!html_to_text("<p>ok</p><script>alert(1)</script>").contains("alert"));
 }
+
+#[test]
+fn discovery_falls_back_to_feed_like_anchor_links() {
+    let html = r#"<html><body>
+      <a href="/about">About</a>
+      <a href="/blog/rss/">RSS feed</a>
+      <a href="/feed.xml">Subscribe</a>
+      <a href="https://other.example/rss/">External</a>
+    </body></html>"#;
+    let links = discover_feed_links(html, "https://news.example.com/page");
+    assert_eq!(
+        links,
+        vec![
+            "https://news.example.com/blog/rss/".to_string(),
+            "https://news.example.com/feed.xml".to_string()
+        ],
+        "{links:?}"
+    );
+}
+
+#[test]
+fn extract_html_items_skips_nav_header_footer_aside_anchors() {
+    let html = r#"<html><body>
+      <header><a href="/products/ads-commerce">Google Ads & Commerce blog</a></header>
+      <nav><a href="/tag/rust">Rust tag archive listing many stories</a></nav>
+      <main>
+        <article><h2><a href="/2026/12/real-story">A real story headline that is long enough</a></h2></article>
+      </main>
+      <footer><a href="/privacy-policy">Privacy policy and terms of service</a></footer>
+      <aside><a href="/promo/banner">A promotional aside link that is long enough</a></aside>
+    </body></html>"#;
+    let items = extract_html_items(html, "https://news.example.com/", None, None, 25);
+    let urls: Vec<&str> = items.iter().map(|i| i.url.as_str()).collect();
+    assert_eq!(
+        urls,
+        vec!["https://news.example.com/2026/12/real-story"],
+        "{items:?}"
+    );
+}
+
+#[test]
+fn discovery_prefers_feed_in_the_same_path_section() {
+    let html = r#"<html><body>
+      <a href="/rss/">Site-wide RSS</a>
+      <a href="/tech/ai/rss/">Section RSS</a>
+    </body></html>"#;
+    let links = discover_feed_links(html, "https://news.example.com/tech/ai/page");
+    assert_eq!(
+        links,
+        vec![
+            "https://news.example.com/tech/ai/rss/".to_string(),
+            "https://news.example.com/rss/".to_string()
+        ],
+        "{links:?}"
+    );
+}
