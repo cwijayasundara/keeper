@@ -7,3 +7,7 @@
 *.db*
 .DS_Store
 .superpowers/
+
+.env
+.env.*
+!.env.local.example
