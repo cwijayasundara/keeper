@@ -116,6 +116,12 @@ struct ServeArgs {
     outbox_max_attempts: u32,
     #[arg(long, default_value_t = 5000)]
     outbox_retry_base_ms: u64,
+    /// Product profile: news (default website-monitoring news watcher) or assistant (legacy demo)
+    #[arg(long, env = "KEEPER_PROFILE", default_value = "news")]
+    profile: String,
+    /// Allow news polling to reach private/loopback addresses and non-80/443 ports (tests/intranet)
+    #[arg(long, env = "KEEPER_NEWS_ALLOW_PRIVATE_HOSTS", default_value_t = false, action = clap::ArgAction::Set)]
+    news_allow_private_hosts: bool,
 }
 
 #[tokio::main]
@@ -242,6 +248,8 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     config.outbox_webhook_token = args.outbox_webhook_token;
     config.outbox_max_attempts = args.outbox_max_attempts;
     config.outbox_retry_base_ms = args.outbox_retry_base_ms;
+    config.profile = keeper::config::Profile::parse(&args.profile).map_err(anyhow::Error::msg)?;
+    config.news_allow_private_hosts = args.news_allow_private_hosts;
 
     tracing::info!(
         provider = config.provider.name(),

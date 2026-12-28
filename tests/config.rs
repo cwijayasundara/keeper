@@ -74,3 +74,19 @@ fn serve_help_lists_flags() {
         assert!(stdout.contains(flag), "missing {flag} in: {stdout}");
     }
 }
+
+#[test]
+fn profile_defaults_to_news_and_parses_assistant() {
+    let c = keeper::config::Config::for_data_dir("x");
+    assert_eq!(c.profile, keeper::config::Profile::News);
+    assert!(!c.news_allow_private_hosts);
+    assert_eq!(
+        keeper::config::Profile::parse("assistant").unwrap().name(),
+        "assistant"
+    );
+    assert_eq!(
+        keeper::config::Profile::parse("news").unwrap().name(),
+        "news"
+    );
+    assert!(keeper::config::Profile::parse("nope").is_err());
+}

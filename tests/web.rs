@@ -387,3 +387,43 @@ async fn live_search_and_fetch_smoke() {
     let (text, _) = to_text(&page.body, 20_000, &page.url);
     assert!(text.contains("Example Domain"), "{text}");
 }
+
+#[tokio::test]
+async fn fetch_options_allow_private_only_when_opted_in() {
+    use keeper::web::net::{FetchOptions, fetch_with_options};
+    let app = axum::Router::new().route(
+        "/hello",
+        axum::routing::get(|| async {
+            (
+                [(axum::http::header::CONTENT_TYPE, "text/html")],
+                "hello private",
+            )
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let url = format!("http://{addr}/hello");
+    let err = fetch_with_options(&url, &[], FetchOptions::default())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, FetchError::Refused(_)), "{err:?}");
+    let page = fetch_with_options(
+        &url,
+        &[],
+        FetchOptions {
+            allow_private: true,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains("hello private"));
+    // Direct loopback IP is refused by default too
+    let err = fetch_with_options("http://127.0.0.1/", &[], FetchOptions::default())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, FetchError::Refused(_)), "{err:?}");
+}

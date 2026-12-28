@@ -66,6 +66,14 @@ impl fmt::Display for FetchError {
     }
 }
 
+/// Options for a single fetch. `allow_private` is an explicit opt-in (news polling on intranets and
+/// integration tests): it skips the public-address and 80/443 port restrictions. Scheme, host
+/// syntax, blocked hosts, redirect limits and size caps still apply.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FetchOptions {
+    pub allow_private: bool,
+}
+
 #[async_trait::async_trait]
 pub trait Fetcher: Send + Sync {
     async fn get(&self, url: &str) -> Result<Page, FetchError>;
@@ -117,7 +125,7 @@ fn plain_host(host: &str) -> bool {
         })
 }
 
-fn parse_url(raw: &str) -> Result<Url, FetchError> {
+fn parse_url_with(raw: &str, allow_private: bool) -> Result<Url, FetchError> {
     if let Some(name) = blocked_host(raw) {
         return Err(FetchError::Refused(format!("blocked destination {name}")));
     }
@@ -135,7 +143,8 @@ fn parse_url(raw: &str) -> Result<Url, FetchError> {
     let Some(host) = parsed.host_str() else {
         return Err(FetchError::Refused("not a valid address".into()));
     };
-    if let Some(port) = parsed.port()
+    if !allow_private
+        && let Some(port) = parsed.port()
         && port != 80
         && port != 443
     {
@@ -286,7 +295,16 @@ pub async fn fetch_with_headers(
     url: &str,
     extra_headers: &[(String, String)],
 ) -> Result<Page, FetchError> {
-    let mut target = parse_url(url)?;
+    fetch_with_options(url, extra_headers, FetchOptions::default()).await
+}
+
+/// Like `fetch_with_headers`, with control over private-address access (see `FetchOptions`).
+pub async fn fetch_with_options(
+    url: &str,
+    extra_headers: &[(String, String)],
+    opts: FetchOptions,
+) -> Result<Page, FetchError> {
+    let mut target = parse_url_with(url, opts.allow_private)?;
     let mut hops: u8 = 0;
     loop {
         let host = target.host_str().unwrap_or("").to_string();
@@ -295,7 +313,8 @@ pub async fn fetch_with_headers(
             .await
             .map_err(|_| FetchError::Refused("the name could not be resolved".into()))?
             .collect();
-        if addrs.is_empty() || addrs.iter().any(|a| !is_public_ip(a.ip())) {
+        if addrs.is_empty() || (!opts.allow_private && addrs.iter().any(|a| !is_public_ip(a.ip())))
+        {
             return Err(FetchError::Refused(format!(
                 "{host} is not a public address"
             )));
@@ -347,7 +366,7 @@ pub async fn fetch_with_headers(
             let next = target
                 .join(location)
                 .map_err(|_| FetchError::Refused("not a valid address".into()))?;
-            target = parse_url(next.as_str())?;
+            target = parse_url_with(next.as_str(), opts.allow_private)?;
             continue;
         }
         if CLOSING.contains(&status) {

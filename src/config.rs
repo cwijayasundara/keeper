@@ -91,6 +91,30 @@ pub fn resolve_provider(
     })
 }
 
+/// Seeded product profile. `News` is the default website-monitoring news watcher;
+/// `Assistant` keeps the legacy commitments/goals assistant seed and demo data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Profile {
+    News,
+    Assistant,
+}
+
+impl Profile {
+    pub fn parse(s: &str) -> Result<Profile, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "news" | "" => Ok(Profile::News),
+            "assistant" | "gtm" | "legacy" => Ok(Profile::Assistant),
+            other => Err(format!("invalid profile '{other}' (use news|assistant)")),
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Profile::News => "news",
+            Profile::Assistant => "assistant",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub data_dir: PathBuf,
@@ -128,6 +152,10 @@ pub struct Config {
     pub outbox_webhook_token: Option<String>,
     pub outbox_max_attempts: u32,
     pub outbox_retry_base_ms: u64,
+    /// Product profile seeded into a fresh data dir (default: news watcher).
+    pub profile: Profile,
+    /// Allow news polling to reach private/loopback addresses and non-80/443 ports (tests / intranet).
+    pub news_allow_private_hosts: bool,
 }
 
 impl Config {
@@ -161,6 +189,8 @@ impl Config {
             outbox_webhook_token: None,
             outbox_max_attempts: 5,
             outbox_retry_base_ms: 5000,
+            profile: Profile::News,
+            news_allow_private_hosts: false,
         }
     }
 }
