@@ -1,0 +1,9 @@
+/target
+/data
+/tmp
+/ui/node_modules
+/ui/.next
+/ui/out
+*.db*
+.DS_Store
+.superpowers/
