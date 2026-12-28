@@ -9,6 +9,7 @@ pub mod evals;
 pub mod goals;
 pub mod metrics;
 pub mod model;
+pub mod news;
 pub mod policy;
 pub mod rate_limit;
 pub mod runtime;
