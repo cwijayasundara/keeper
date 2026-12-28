@@ -125,6 +125,28 @@ def main() -> int:
     check(abs(num(facts["micro_py_invoke_p50"]) - micro["python_deepagents_invoke_mock_ms"]["p50_ms"]) < 0.01, "micro invoke drift")
     check(abs(num(facts["micro_rust_inproc_p50"]) - micro["rust_in_process_runner_mock"]["p50_ms"]) < 0.01, "micro runner drift")
 
+    # 5a. python-mt (multithreaded free-threaded 3.15) load + updater facts
+    for scen, key in (("e2e", "e2e"), ("http-post", "post"), ("http-read", "read"), ("sse", "sse")):
+        for w in (4, 8):
+            row = next((x for x in res["load"] if x["impl"] == "python-mt" and x["scenario"] == scen and x["workers"] == w), None)
+            check(row is not None, f"python-mt load row missing {scen}/w{w}")
+            if row:
+                expect = row["e2e"]["runs_per_s"] if scen == "e2e" else row["sse"]["post_rps"] if scen == "sse" else row["throughput_rps"]
+                check(facts.get(f"{key}_pmt_w{w}") == round(expect), f"{key}_pmt_w{w} drift: {facts.get(f'{key}_pmt_w{w}')} vs {expect}")
+    um = next((x for x in res["updater"] if x["impl"] == "python-mt" and x["provider"] == "mock"), None)
+    check(um is not None, "python-mt updater mock row missing")
+    if um:
+        check(abs(num(facts["poll_pmt"]) - um["poll"]["wall_s"] * 1000) < 1.5, "poll_pmt drift")
+        check(facts["poll_items_pmt"] == 100 and facts["poll_dedupe_pmt"] == 0, "python-mt items/dedupe unexpected")
+    # equal-request probe
+    eqp = REPO / "docs/perf/2026-12-28-equal-request-probe.json"
+    check(eqp.exists(), "missing equal-request probe")
+    if eqp.exists():
+        eq = json.loads(eqp.read_text())["summary"]
+        check(abs(num(facts["eq_rust_p50"]) - eq["rust-rig"]["p50_ms_median"]) < 0.2, "eq_rust_p50 drift")
+        check(abs(num(facts["eq_py_p50"]) - eq["python-chatfireworks"]["p50_ms_median"]) < 0.2, "eq_py_p50 drift")
+        check(facts["eq_input"] == eq["rust-rig"]["input_tokens"] == eq["python-chatfireworks"]["input_tokens"], "equal-request input tokens differ")
+
     # 5b. real-model 100-concurrent data (both worker counts, 3 repeats each) + request probe
     r100p = REPO / "docs/perf/2026-12-28-real-model-100.json"
     reqp = REPO / "docs/perf/2026-12-28-real-model-100.json"
@@ -133,7 +155,8 @@ def main() -> int:
     if r100p.exists():
         r100 = json.loads(r100p.read_text())["runs"]
         for workers, prefix in ((4, "rm100"), (16, "rm100x")):
-            for impl, tag in (("rust", "rust"), ("python", "py")):
+            py_impl = "python-mt" if any(x["impl"] == "python-mt" for x in r100) else "python"
+            for impl, tag in (("rust", "rust"), (py_impl, "py")):
                 row = next((x for x in r100 if x["impl"] == impl and x["workers"] == workers and x.get("count") == 100), None)
                 check(row is not None and row.get("repeats", 0) == 3, f"real100 {impl}/w{workers} missing or not 3 repeats")
                 if row:

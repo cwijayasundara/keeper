@@ -20,6 +20,7 @@ FACTCHECK = REPO / "docs/whitepaper/factcheck.json"
 MICRO = REPO / "docs/perf/2026-12-28-micro.json"
 REAL100 = REPO / "docs/perf/2026-12-28-real-model-100.json"
 REQPROBE = REPO / "docs/perf/2026-12-28-real-model-request.json"
+EQPROBE = REPO / "docs/perf/2026-12-28-equal-request-probe.json"
 TEMPLATE = HERE / "template.html"
 OUT = REPO / "docs/whitepaper/index.html"
 FACTS_OUT = REPO / "docs/whitepaper/facts.json"
@@ -53,6 +54,7 @@ def main() -> int:
     micro = json.loads(MICRO.read_text())
     real100 = json.loads(REAL100.read_text()) if REAL100.exists() else {"runs": []}
     reqprobe = json.loads(REQPROBE.read_text()) if REQPROBE.exists() else {"runs": []}
+    eqprobe = json.loads(EQPROBE.read_text()) if EQPROBE.exists() else {"summary": {}}
     # use the largest measured count so a small smoke run cannot overwrite the paper's numbers
     max_count = max(r.get("count", 0) for r in d["load"])
     load = [r for r in d["load"] if r.get("count") == max_count]
@@ -128,6 +130,26 @@ def main() -> int:
             put(f"{key}_cpu_rust_w{w}", round(r["cpu_s"], 2), f"{r['cpu_s']:.2f}")
             put(f"{key}_cpu_py_w{w}", round(p["cpu_s"], 2), f"{p['cpu_s']:.2f}")
 
+    # python-mt (Python 3.15 free-threaded build, OS-thread worker pool)
+    for scen, key in (("http-post", "post"), ("http-read", "read"), ("e2e", "e2e"), ("sse", "sse")):
+        for w in (4, 8):
+            try:
+                m = L("python-mt", scen, w)
+            except KeyError:
+                continue
+            r = L("rust", scen, w)
+            p = L("python", scen, w)
+            mv, rv, pv = thr(m), thr(r), thr(p)
+            put(f"{key}_pmt_w{w}", round(mv), fmt_int(mv))
+            put(f"{key}_pmt_w{w}_range", rng(m["repeats_raw"]))
+            put(f"{key}_pmt_ratio_w{w}", round(rv / mv, 2), f"{rv / mv:.2f}×")
+            put(f"{key}_pmt_vs_py_w{w}", round(mv / pv, 2), f"{mv / pv:.2f}×")
+            put(f"{key}_p50_pmt_w{w}", round(p50(m)), f"{p50(m):,.0f}")
+            put(f"{key}_p95_pmt_w{w}", round(p95(m)), f"{p95(m):,.0f}")
+            put(f"{key}_rss_pmt_w{w}", round(m["rss_peak_mb"]), fmt_int(m["rss_peak_mb"]))
+            put(f"{key}_idle_pmt_w{w}", round(m["rss_idle_mb"]), fmt_int(m["rss_idle_mb"]))
+            put(f"{key}_cpu_pmt_w{w}", round(m["cpu_s"], 2), f"{m['cpu_s']:.2f}")
+
     # per-run CPU (e2e, w=4, 1000 runs) in ms
     put("perrun_cpu_rust", round(L("rust", "e2e", 4)["cpu_s"] * 1000 / 1000, 2), f"{L('rust', 'e2e', 4)['cpu_s'] * 1000 / 1000:.1f}")
     put("perrun_cpu_py", round(L("python", "e2e", 4)["cpu_s"] * 1000 / 1000, 2), f"{L('python', 'e2e', 4)['cpu_s'] * 1000 / 1000:.1f}")
@@ -141,9 +163,22 @@ def main() -> int:
     put("seq_mock_rust_p95", sm_r["p95_ms"], fmt1(sm_r["p95_ms"]))
     put("seq_mock_py_p95", sm_p["p95_ms"], fmt1(sm_p["p95_ms"]))
     put("seq_mock_n", sm_r["messages"])
-    reps = d.get("sequential_real_repeats", [])
-    rr = [x["rust_p50_ms"] for x in reps] or [sr_r["p50_ms"]]
-    pp = [x["python_p50_ms"] for x in reps] or [sr_p["p50_ms"]]
+    try:
+        sm_mt = next(r for r in seq if r["impl"] == "python-mt" and r["provider"] == "mock")
+        put("seq_mock_pmt_p50", sm_mt["p50_ms"], fmt1(sm_mt["p50_ms"]))
+        put("seq_mock_pmt_p95", sm_mt["p95_ms"], fmt1(sm_mt["p95_ms"]))
+        put("seq_mock_pmt_ratio", round(sm_mt["p50_ms"] / sm_r["p50_ms"], 2), f"{sm_mt['p50_ms'] / sm_r['p50_ms']:.2f}×")
+    except StopIteration:
+        pass
+    reps_raw = d.get("sequential_real_repeats", {})
+    if isinstance(reps_raw, list):  # legacy shape: list of {run, rust_p50_ms, python_p50_ms}
+        rr = [x["rust_p50_ms"] for x in reps_raw]
+        pp = [x["python_p50_ms"] for x in reps_raw]
+    else:
+        rr = [x["p50_ms"] for x in reps_raw.get("rust", [])] or [sr_r["p50_ms"]]
+        py_key = "python-mt" if "python-mt" in reps_raw else "python"
+        pp = [x["p50_ms"] for x in reps_raw.get(py_key, [])] or [sr_p["p50_ms"]]
+    reps = rr
     put("seq_real_rust_min", min(rr), fmt_int(min(rr)))
     put("seq_real_rust_max", max(rr), fmt_int(max(rr)))
     put("seq_real_py_min", min(pp), fmt_int(min(pp)))
@@ -168,6 +203,25 @@ def main() -> int:
     put("micro_http_py_p50", micro["http_healthz_python"]["p50_ms"], f"{micro['http_healthz_python']['p50_ms']:.2f}")
     put("micro_ratio", round(micro["python_deepagents_invoke_mock_ms"]["p50_ms"] / micro["rust_in_process_runner_mock"]["p50_ms"], 1),
         f"{micro['python_deepagents_invoke_mock_ms']['p50_ms'] / micro['rust_in_process_runner_mock']['p50_ms']:.1f}×")
+    try:
+        ft = micro.get("python_ft_deepagents_invoke_mock_ms", {})
+        put("micro_py_ft_invoke_p50", ft["p50_ms"], f"{ft['p50_ms']:.2f}")
+    except Exception:
+        pass
+    es = eqprobe.get("summary", {})
+    if "rust-rig" in es and "python-chatfireworks" in es:
+        er, ep = es["rust-rig"], es["python-chatfireworks"]
+        put("eq_rust_p50", er["p50_ms_median"], fmt1(er["p50_ms_median"]))
+        put("eq_rust_p50_range", f"{er['p50_ms_range'][0]:.0f}–{er['p50_ms_range'][1]:.0f}")
+        put("eq_py_p50", ep["p50_ms_median"], fmt1(ep["p50_ms_median"]))
+        put("eq_py_p50_range", f"{ep['p50_ms_range'][0]:.0f}–{ep['p50_ms_range'][1]:.0f}")
+        put("eq_rust_p95", round(er["p95_ms_median"]), fmt_int(er["p95_ms_median"]))
+        put("eq_py_p95", round(ep["p95_ms_median"]), fmt_int(ep["p95_ms_median"]))
+        put("eq_rust_out", f"{er['output_tokens_range'][0]}–{er['output_tokens_range'][1]}")
+        put("eq_py_out", f"{ep['output_tokens_range'][0]}–{ep['output_tokens_range'][1]}")
+        put("eq_input", er["input_tokens"])
+        put("eq_rounds", er["rounds"])
+        put("eq_calls", er["calls_per_round"])
     put("provider_share", 99)
 
     # ---- update checker
@@ -191,6 +245,23 @@ def main() -> int:
     put("poll_real_cpu_py", ur_p["poll"]["cpu_s"], f"{ur_p['poll']['cpu_s']:.2f}")
     put("poll_real_new_rust", ur_r["poll"]["new_items_total"])
     put("poll_real_new_py", ur_p["poll"]["new_items_total"])
+    try:
+        um_mt, ur_mt = U("python-mt", "mock"), U("python-mt", "fireworks")
+        put("poll_pmt", round(um_mt["poll"]["wall_s"] * 1000), fmt_int(um_mt["poll"]["wall_s"] * 1000))
+        put("poll_cpu_pmt", um_mt["poll"]["cpu_s"], f"{um_mt['poll']['cpu_s']:.2f}")
+        put("poll_pmt_ratio", round(um_mt["poll"]["wall_s"] / um_r["poll"]["wall_s"], 2), f"{um_mt['poll']['wall_s'] / um_r['poll']['wall_s']:.1f}×")
+        put("poll_pmt_vs_py", round(um_mt["poll"]["wall_s"] / um_p["poll"]["wall_s"], 2), f"{um_mt['poll']['wall_s'] / um_p['poll']['wall_s']:.2f}×")
+        put("poll_items_pmt", um_mt["poll"]["items_stored"])
+        put("poll_dedupe_pmt", um_mt["poll"]["dedupe_round2_new_items"])
+        put("digest_mock_pmt", round(um_mt["digest"]["wall_s"] * 1000, 1), fmt1(um_mt["digest"]["wall_s"] * 1000))
+        put("digest_real_pmt", ur_mt["digest"]["wall_s"], fmt1(ur_mt["digest"]["wall_s"]))
+        put("digest_real_pmt_ms", round(ur_mt["digest"]["wall_s"] * 1000), fmt_int(ur_mt["digest"]["wall_s"] * 1000))
+        put("updater_rss_pmt", round(um_mt["rss_peak_mb"]), fmt_int(um_mt["rss_peak_mb"]))
+        put("updater_rss_real_pmt", round(ur_mt["rss_peak_mb"]), fmt_int(ur_mt["rss_peak_mb"]))
+        put("poll_real_pmt", round(ur_mt["poll"]["wall_s"] * 1000), fmt_int(ur_mt["poll"]["wall_s"] * 1000))
+        put("poll_real_cpu_pmt", ur_mt["poll"]["cpu_s"], f"{ur_mt['poll']['cpu_s']:.2f}")
+    except KeyError:
+        pass
     put("digest_mock_rust", round(um_r["digest"]["wall_s"] * 1000, 1), fmt1(um_r["digest"]["wall_s"] * 1000))
     put("digest_mock_py", round(um_p["digest"]["wall_s"] * 1000, 1), fmt1(um_p["digest"]["wall_s"] * 1000))
     put("digest_real_rust", ur_r["digest"]["wall_s"], fmt1(ur_r["digest"]["wall_s"]))
@@ -225,6 +296,13 @@ def main() -> int:
     put("loc_py_files", res["python"]["loc"]["files"])
     put("cold_rust_runs", " / ".join(f"{x:.0f}" for x in res["rust"]["cold_start_ms"]))
     put("cold_py_runs", " / ".join(f"{x:.0f}" for x in res["python"]["cold_start_ms"]))
+    pmt = res.get("python_mt", {})
+    if pmt.get("cold_start_ms"):
+        cold_mt = median(pmt["cold_start_ms"])
+        put("cold_pmt", round(cold_mt), fmt_int(cold_mt))
+        put("cold_pmt_runs", " / ".join(f"{x:.0f}" for x in pmt["cold_start_ms"]))
+        put("cold_pmt_ratio", round(cold_mt / cold_r, 1), f"{cold_mt / cold_r:.1f}×")
+        put("venv_ft", pmt.get("venv_mb", 0), fmt1(pmt.get("venv_mb", 0)))
 
     # footprint ratios used in cards
     put("e2e_ratio_rss", round(L("python", "e2e", 4)["rss_peak_mb"] / L("rust", "e2e", 4)["rss_peak_mb"], 2),
@@ -237,9 +315,17 @@ def main() -> int:
     def real_facts(prefix, workers):
         r100 = {r["impl"]: r for r in real100.get("runs", [])
                 if r.get("count") == 100 and r.get("workers") == workers and "e2e" in r}
-        if "rust" not in r100 or "python" not in r100:
+        py_impl = "python-mt" if "python-mt" in r100 else "python"
+        if "rust" not in r100 or py_impl not in r100:
             return
-        rr, rp = r100["rust"], r100["python"]
+        rr, rp = r100["rust"], r100[py_impl]
+        if "python" in r100 and py_impl != "python":
+            pa = r100["python"]
+            put(f"{prefix}_asyncio_py_wall", pa["e2e"]["total_wall_s"], f"{pa['e2e']['total_wall_s']:.2f}")
+            ar = pa.get("ranges", {}).get("wall_s", [pa["e2e"]["total_wall_s"]] * 2)
+            put(f"{prefix}_asyncio_py_wall_range", rngf(ar[0], ar[1], "{:.2f}"))
+            put(f"{prefix}_asyncio_py_p50", round(pa["e2e"]["p50_ms"]), fmt_int(pa["e2e"]["p50_ms"]))
+            put(f"{prefix}_asyncio_py_rss", round(pa["rss_peak_mb"]), fmt_int(pa["rss_peak_mb"]))
         for tag, r in (("rust", rr), ("py", rp)):
             e = r["e2e"]
             rg = r.get("ranges", {})
@@ -347,12 +433,15 @@ def main() -> int:
             "rss_peak_mb": r["rss_peak_mb"], "cpu_s": r["cpu_s"], "errors": r["e2e"]["errors"],
         } for r in real100.get("runs", []) if "e2e" in r],
         "request_probe": reqprobe.get("runs", []),
+        "equal_request_probe": eqprobe.get("summary", {}),
         "sequential_real_repeats": reps,
         "footprint": {
-            "cold_start_ms": {"rust": res["rust"]["cold_start_ms"], "python": res["python"]["cold_start_ms"]},
-            "idle_rss_mb": {"rust": idle_r, "python": idle_p},
-            "artifact_mb": {"rust": res["rust"]["binary_mb"], "python": res["python"]["venv_mb"]},
-            "deps": {"rust": 0, "python": res["python"]["deps"]},
+            "cold_start_ms": {"rust": res["rust"]["cold_start_ms"], "python": res["python"]["cold_start_ms"],
+                              "python-mt": res.get("python_mt", {}).get("cold_start_ms", [])},
+            "idle_rss_mb": {"rust": idle_r, "python": idle_p, "python-mt": L("python-mt", "http-post", 4)["rss_idle_mb"]},
+            "artifact_mb": {"rust": res["rust"]["binary_mb"], "python": res["python"]["venv_mb"],
+                            "python-mt": res.get("python_mt", {}).get("venv_mb", 0)},
+            "deps": {"rust": 0, "python": res["python"]["deps"], "python-mt": res["python"]["deps"]},
         },
     }
     f["embedded_json"] = json.dumps(embedded, separators=(",", ":"))

@@ -142,10 +142,12 @@
   .brow .bl{font-family:var(--mono); font-size:11px; color:var(--ink-2); text-transform:uppercase; letter-spacing:.08em}
   .brow .bl.rust{color:var(--accent-ink)}
   .brow .bl.py{color:var(--blue)}
+  .brow .bl.violet{color:#5b21b6}
   .track{position:relative; height:20px; background:var(--paper-3); border-radius:6px; overflow:hidden}
   .fill{position:absolute; left:0; top:0; bottom:0; width:0; border-radius:6px; transition:width .7s cubic-bezier(.2,.7,.2,1)}
   .fill.rust{background:linear-gradient(90deg,#c2531f,#e2874f)}
   .fill.py{background:linear-gradient(90deg,#1e4fb5,#6f96ee)}
+  .fill.violet{background:linear-gradient(90deg,#5b21b6,#a78bfa)}
   .fill.muted{background:#b9ab93}
   .whisker{position:absolute; top:9px; height:2px; background:rgba(23,25,28,.55); border-radius:2px}
   .whisker::before,.whisker::after{content:""; position:absolute; top:-3px; width:2px; height:8px; background:rgba(23,25,28,.55)}
@@ -155,7 +157,7 @@
   .chart-foot{font-size:12px; color:var(--muted); margin:10px 0 0; border-top:1px dashed var(--rule); padding-top:10px}
   .legend{display:flex; gap:14px; font-size:11.5px; color:var(--muted); font-family:var(--mono)}
   .legend i{display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px}
-  .legend .l-rust{background:#c2531f} .legend .l-py{background:#1d4ed8}
+  .legend .l-rust{background:#c2531f} .legend .l-py{background:#1d4ed8} .legend .l-violet{background:#7c3aed}
 
   /* architecture diagram */
   .flow{display:grid; grid-template-columns:repeat(6,1fr); gap:8px; margin:18px 0 6px}
@@ -256,7 +258,7 @@
     <div>
       <div class="eyebrow">White paper · Agent runtimes · Rust vs Python</div>
       <h1>Rust vs Python Deep&nbsp;Agents:<br><em>measuring</em> an always-on agent stack</h1>
-      <p class="deck">A persistent, proactive agent framework — and the website <strong>update checker</strong> built on it — implemented twice: once in <strong>Rust</strong> (Keeper), once in <strong>Python {{pyver_short}} on LangChain Deep Agents {{dgver}}</strong>. Same machine, same load harness, same SQLite schema, same fixtures, same model. This paper reports what was measured, what it establishes, and what it does not.</p>
+      <p class="deck">A persistent, proactive agent framework — and the website <strong>update checker</strong> built on it — implemented in <strong>Rust</strong> (Keeper) and in <strong>Python {{pyver_short}} on LangChain Deep Agents {{dgver}}</strong> — with two Python executors (single-loop asyncio, and OS threads on the free-threaded 3.15 build). Same machine, same load harness, same SQLite schema, same fixtures, same model. This paper reports what was measured, what it establishes, and what it does not.</p>
       <div class="chips">
         <span class="chip"><b>Hardware</b> {{machine}} · {{cores}} cores · {{mem}} GB</span>
         <span class="chip"><b>Rust</b> keeper 0.1.0 · rustc {{rustc}}</span>
@@ -267,11 +269,11 @@
     <aside class="hero-card" aria-label="Headline result">
       <div class="hc-k">Headline · mock-model end-to-end</div>
       <div class="hc-big">{{e2e_speedup}}</div>
-      <div class="hc-s">more completed runs per second in Rust at 1,000 concurrent sessions ({{e2e_rust_w4}} vs {{e2e_py_w4}} runs/s, 4 workers)</div>
+      <div class="hc-s">more completed runs per second in Rust at 1,000 concurrent sessions — {{e2e_rust_w4}} vs {{e2e_py_w4}} runs/s (single-loop asyncio), {{e2e_pmt_w4}} runs/s (free-threaded 3.15, OS threads), 4 workers</div>
       <hr>
       <div class="hc-rows">
-        <div><span>single-session latency</span><b>{{seq_mock_rust_p50}} vs {{seq_mock_py_p50}} ms p50</b></div>
-        <div><span>idle memory</span><b>{{idle_ratio}}× less</b></div>
+        <div><span>single-session latency</span><b>{{seq_mock_rust_p50}} vs {{seq_mock_py_p50}} / {{seq_mock_pmt_p50}} ms</b></div>
+        <div><span>idle memory</span><b>{{idle_ratio}}× less vs asyncio</b></div>
         <div><span>cold start</span><b>{{cold_ratio}}× faster</b></div>
         <div><span>real-model latency</span><b>no measurable gap</b></div>
       </div>
@@ -286,17 +288,18 @@
     <p class="lead">Keeper's previous white paper compared its Rust runtime with LangChain and Deep Agents <em>by architecture</em>, and said plainly that no Python implementation had been benchmarked. This revision removes that caveat: it adds a compatible Python {{pyver_short}} + Deep Agents implementation of the same platform and measures both head-to-head on one machine.</p>
 
     <div class="stats">
-      <div class="metric"><div class="k">Mock e2e throughput</div><div class="v">{{e2e_rust_w4}}<small>vs {{e2e_py_w4}} runs/s</small></div><div class="s">1,000 sessions, 4 workers<span class="pill up">{{e2e_ratio_w4}} faster</span></div></div>
-      <div class="metric"><div class="k">Single-session reply</div><div class="v">{{seq_mock_rust_p50}}<small>vs {{seq_mock_py_p50}} ms</small></div><div class="s">post → reply, mock model<span class="pill up">{{seq_mock_ratio}} faster</span></div></div>
-      <div class="metric"><div class="k">Update-checker poll</div><div class="v">{{poll_rust}}<small>vs {{poll_py}} ms</small></div><div class="s">4 identical sources, 100 items<span class="pill up">{{poll_ratio}} faster</span></div></div>
-      <div class="metric"><div class="k">Idle memory</div><div class="v">{{idle_rust}}<small>vs {{idle_py}} MB</small></div><div class="s">cold, before any request<span class="pill up">{{idle_ratio}}× less</span></div></div>
+      <div class="metric"><div class="k">Mock e2e throughput</div><div class="v">{{e2e_rust_w4}}<small>vs {{e2e_py_w4}} / {{e2e_pmt_w4}} runs/s</small></div><div class="s">asyncio / threads, 4 workers<span class="pill up">{{e2e_ratio_w4}} vs asyncio</span><span class="pill up">{{e2e_pmt_ratio_w4}} vs threads</span></div></div>
+      <div class="metric"><div class="k">Single-session reply</div><div class="v">{{seq_mock_rust_p50}}<small>vs {{seq_mock_py_p50}} ms</small></div><div class="s">post → reply, mock; threads arm {{seq_mock_pmt_p50}} ms<span class="pill up">{{seq_mock_ratio}} faster</span></div></div>
+      <div class="metric"><div class="k">Update-checker poll</div><div class="v">{{poll_rust}}<small>vs {{poll_py}} / {{poll_pmt}} ms</small></div><div class="s">4 sources, 100 items; threads arm {{poll_pmt}} ms<span class="pill up">{{poll_ratio}} vs asyncio</span></div></div>
+      <div class="metric"><div class="k">Idle memory</div><div class="v">{{idle_rust}}<small>vs {{idle_py}} / {{post_idle_pmt_w4}} MB</small></div><div class="s">asyncio / threads arm, before any request<span class="pill up">{{idle_ratio}}× less</span></div></div>
     </div>
 
     <div class="cols2">
       <div>
         <h3>What the numbers answer</h3>
         <p><strong>Yes, the Rust implementation is more performant, lower-latency and lighter on hardware — for everything the agent runtime does itself.</strong> End-to-end mock runs complete <strong>{{e2e_ratio_w4}} faster</strong> ({{e2e_rust_w4}} vs {{e2e_py_w4}} runs/s; p50 {{e2e_p50_rust_w4}} vs {{e2e_p50_py_w4}} ms). A single message→reply round trip is <strong>{{seq_mock_ratio}} faster</strong> ({{seq_mock_rust_p50}} vs {{seq_mock_py_p50}} ms p50). Polling four identical sources takes <strong>{{poll_ratio}} faster</strong> ({{poll_rust}} vs {{poll_py}} ms) and about half the CPU. The server idles at <strong>{{idle_rust}} MB instead of {{idle_py}} MB</strong>, starts in <strong>{{cold_rust}} ms instead of {{cold_py}} ms</strong>, and ships as a <strong>{{bin_rust}} MB single binary instead of a {{venv_py}} MB, {{deps_py}}-package virtual environment</strong>.</p>
-        <p><strong>No, it is not meaningfully faster once a real model call is in the request.</strong> With the same Fireworks <code>deepseek-v4p1-flash-1214</code> call, single-session p50 was {{seq_real_rust_min}}–{{seq_real_rust_max}} ms in Rust and {{seq_real_py_min}}–{{seq_real_py_max}} ms in Python across {{seq_real_runs}} small runs — provider variance, not harness. A one-model-call digest took {{digest_real_rust}} s vs {{digest_real_py}} s. When the provider dominates, the harness is invisible; what differs is how many runs can wait on the provider at once.</p>
+        <p><strong>No, it is not meaningfully faster once a real model call is in the request.</strong> With the same Fireworks <code>deepseek-v4p1-flash-1214</code> call, single-session p50 was {{seq_real_rust_min}}–{{seq_real_rust_max}} ms in Rust and {{seq_real_py_min}}–{{seq_real_py_max}} ms in the multithreaded Python arm across {{seq_real_runs}} × {{seq_real_n}} runs. A one-model-call digest took {{digest_real_rust}} s vs {{digest_real_pmt}} s. With an <em>identical</em> request sent through both client stacks (rig vs ChatFireworks), p50 was {{eq_rust_p50}} ms vs {{eq_py_p50}} ms — overlapping ranges — and the same request varies by 14–292 reasoning tokens and 0.56–1.75 s per call. When the provider dominates, the harness is invisible; what differs is how many runs can wait on the provider at once.</p>
+        <p><strong>The free-threaded 3.15 multithreading model closes part of the gap — not all of it.</strong> The same Python code on the free-threaded build (<code>python3.15t</code>, GIL disabled) with a 4-thread worker pool completes <strong>{{e2e_pmt_w4}} runs/s</strong> end-to-end (range {{e2e_pmt_w4_range}}), 1.8× the asyncio arm ({{e2e_py_w4}}) and <strong>{{e2e_pmt_ratio_w4}} behind Rust</strong> — but pays for it on HTTP paths (ingest {{post_pmt_w4}} vs {{post_py_w4}} req/s), SSE fan-out ({{sse_pmt_w4}} vs {{sse_py_w4}} req/s), cold start ({{cold_pmt}} ms, because readiness now waits for four compiled worker graphs) and memory ({{e2e_rss_pmt_w4}} MB peak at 4 workers). Single-session latency is unchanged ({{seq_mock_pmt_p50}} ms vs {{seq_mock_py_p50}} ms): one message does not parallelize.</p>
         <p><strong>The HTTP layer is closer than the folklore suggests.</strong> Ingest throughput was {{post_ratio_w4}} ({{post_rust_w4}} vs {{post_py_w4}} req/s at 1,000 concurrent), session reads {{read_ratio_w4}} ({{read_rust_w4}} vs {{read_py_w4}} req/s). FastAPI on uvicorn is not the bottleneck; the <em>agent harness and the single event loop</em> are.</p>
       </div>
       <div class="stack">
@@ -316,8 +319,8 @@
       <div class="receipt">
         <h4>Measured</h4>
         <ul>
-          <li>48 harness runs (4 scenarios × 2 implementations × 2 worker counts × 3 repeats), 1,000 concurrent requests / 1,000 sessions each, mock model</li>
-          <li>100 sequential single-session messages (mock); 3 × 8-call real-model loops</li>
+          <li>72 harness runs (4 scenarios × 3 implementations × 2 worker counts × 3 repeats), 1,000 concurrent requests / 1,000 sessions each, mock model; Python measured with both executors (asyncio, and OS threads on the free-threaded 3.15 build)</li>
+          <li>100 sequential single-session messages (mock, both Python executors); 3 × 8-call real-model loops; real-model 100-concurrent runs at 4 and 16 workers × 3 repeats; 30 + 30 identical requests through rig vs ChatFireworks</li>
           <li>Update checker: 4 identical local sources (RSS 50, Atom 40, HTML 60 links, 6.9 MB RSS), two poll rounds, digest with mock and real model</li>
           <li>Cold start (median of 3), idle RSS, 30 ms RSS sampling, whole-process CPU seconds</li>
         </ul>
@@ -328,13 +331,15 @@
           <li>Both implementations returned 100 items from the same fixtures and 0 new items on the second poll (dedupe)</li>
           <li>Zero errors across every load-test and sequential run; every run finished <code>done / messaged</code>, avg 1.00 model calls per run</li>
           <li>Repository suite: <code>cargo test --release</code> → 193 passed, 0 failed, 1 ignored</li>
-          <li>Real-model HTML digests produced by both (<code>generated_by = model</code>), with a deterministic fallback verified under the mock model</li>
+          <li>Real-model HTML digests produced by all three arms (<code>generated_by = model</code>), with a deterministic fallback verified under the mock model</li>
+          <li>Multithreaded free-threaded arm: all runs 0 errors, 1.00 model calls per run, same 100 items and 0 duplicates on the update checker</li>
         </ul>
       </div>
       <div class="receipt trusted">
         <h4>Trusted</h4>
         <ul>
-          <li>The host was shared with unrelated processes (load average ≈ 6–8 during the window): absolute numbers are lower than on a quiet box, and Rust's 8-worker run is the noisiest cell — see <a href="#fairness">§07</a></li>
+          <li>The host was shared with unrelated processes (load average ≈ 5–8 during the window): absolute numbers are lower than on a quiet box, and Rust's 8-worker run is the noisiest cell — see <a href="#fairness">§07</a></li>
+          <li>The free-threaded 3.15 build runs with the GIL disabled and needs a small <code>meteorjson</code> stdlib shim for <code>langgraph-sdk</code> (a package that refuses to build free-threaded); see <a href="#fairness">§07</a></li>
           <li>Fireworks latency varies with provider load; single-call timings (digests) are therefore weaker evidence than the 8-call loops</li>
           <li>The Python reference is a faithful implementation of the contract, not a Keeper port (feature list in <a href="#fairness">§07</a>)</li>
         </ul>
@@ -344,7 +349,7 @@
 
   <!-- ============ 01 PLATFORM ============ -->
   <section class="sec" id="platform">
-    <div class="sec-head"><span class="num">01</span><h2>Two implementations of one platform</h2></div>
+    <div class="sec-head"><span class="num">01</span><h2>One platform, three measured arms</h2></div>
     <p class="kicker">A generic always-on framework, an update checker on top, and a compatible Python twin</p>
 
     <div class="cols2">
@@ -354,9 +359,10 @@
         <p>Size: <strong>{{loc_rust}} lines</strong> across {{loc_rust_files}} Rust files; one {{bin_rust}} MB release binary; no runtime interpreter.</p>
       </div>
       <div>
-        <h3>Python: a compatible Deep Agents reference</h3>
-        <p><code>bench/deepagents_ref/</code> is the comparison arm: <strong>{{loc_py}} lines</strong> across {{loc_py_files}} Python files on <strong>{{pyver}}</strong> with <strong>deepagents {{dgver}}</strong>, FastAPI/uvicorn, <code>sqlite3</code>, httpx and feedparser. It implements the same contract the load harness expects: durable inbox with the same tables and claim transaction, one active run per session, background workers with notify + 100 ms tick, steps and outbox rows, an SSE stream with <code>resync</code> on connect, and the update checker (sources, polling, canonical dedupe, items, one-call digest with the same prompt and fallback).</p>
-        <p>The agent loop is the real thing: one compiled <code>create_deep_agent(...)</code> graph per process — Deep Agents' default middleware, file/delegation tools and system prompt, plus a LangGraph <code>InMemorySaver</code> checkpointer keyed by session — invoked once per run. A LangChain callback counts model calls, tokens and per-call time so runs carry the same fields as Keeper's.</p>
+        <h3>Python: a compatible Deep Agents reference, two executors</h3>
+        <p><code>bench/deepagents_ref/</code> is the comparison arm: <strong>{{loc_py}} lines</strong> across {{loc_py_files}} Python files on <strong>{{pyver}}</strong> with <strong>deepagents {{dgver}}</strong>, FastAPI/uvicorn, <code>sqlite3</code>, httpx and feedparser. It implements the same contract the load harness expects: durable inbox with the same tables and claim transaction, one active run per session, workers with notify + 100 ms tick, steps and outbox rows, an SSE stream with <code>resync</code> on connect, and the update checker (sources, polling, canonical dedupe, items, one-call digest with the same prompt and fallback). The agent loop is the real thing: <code>create_deep_agent(...)</code> — Deep Agents' default middleware, file/delegation tools and system prompt, plus a LangGraph <code>InMemorySaver</code> checkpointer keyed by session — invoked once per run; a LangChain callback counts model calls, tokens and per-call time so runs carry the same fields as Keeper's.</p>
+        <p><strong>Arm A — asyncio (single loop).</strong> N asyncio worker tasks on one event loop on the stock GIL build of {{pyver_short}}. This is what a straightforward FastAPI + Deep Agents service looks like.</p>
+        <p><strong>Arm B — multithreaded (Python 3.15 free-threaded build).</strong> Same store and platform code; the worker pool becomes N OS threads (<code>--executor threads</code>), each with its own event loop, compiled Deep Agents graph and model client; SQLite uses per-thread connections with the one serialized writer; the HTTP API stays on uvicorn's loop. It runs on the <strong>free-threaded CPython {{pyver_short}} build</strong> (<code>python3.15t</code>, <code>PYTHON_GIL=0</code>) so the Python parts of the graph execute in parallel, and waits for every worker to be ready before reporting healthy (like Keeper building its runner before serving).</p>
       </div>
     </div>
 
@@ -366,7 +372,7 @@
         <tbody>
           <tr><td><strong>Durable inbox</strong></td><td>events table; process-wide FIFO write guard; indexed claim in one transaction; run row created inside the claim</td><td>same tables; <code>threading.Lock</code> write guard; same claim SQL semantics and run-row placement</td></tr>
           <tr><td><strong>Agent harness</strong></td><td>own runner: memory blocks, 40-message window, compaction, 12 tool specs, allow/ask/deny policy</td><td><code>create_deep_agent</code> (LangGraph): default middleware, file/task tools, <code>InMemorySaver</code> per <code>thread_id</code></td></tr>
-          <tr><td><strong>Workers</strong></td><td>N tokio tasks; <code>Notify</code> wake-up + 100 ms fallback tick; 12-connection WAL pool</td><td>N asyncio tasks; <code>Event</code> wake-up + 100 ms tick; blocking <code>sqlite3</code> on one connection under a lock</td></tr>
+          <tr><td><strong>Workers</strong></td><td>N tokio tasks; <code>Notify</code> wake-up + 100 ms fallback tick; 12-connection WAL pool</td><td><strong>asyncio arm:</strong> N asyncio tasks on one event loop; blocking <code>sqlite3</code> under a lock. <strong>threads arm:</strong> N OS threads (each own loop + graph); per-thread SQLite connections, one write lock; runs on free-threaded 3.15 (<code>python3.15t</code>, GIL off)</td></tr>
           <tr><td><strong>Model</strong></td><td><code>rig</code> OpenAI-compatible client, retries, circuit breaker</td><td>LangChain <code>BaseChatModel</code> mock; <code>ChatFireworks</code> for the real model</td></tr>
           <tr><td><strong>Streaming</strong></td><td>broadcast bus, 1024 buffer, resync + replay headers</td><td>per-subscriber bounded queue, resync on connect</td></tr>
           <tr><td><strong>Update checker</strong></td><td>feed-rs + scraper; canonical URL rules (tracking params stripped, sorted query); one-call digest + fallback</td><td>feedparser + <code>html.parser</code>; same canonical rules; same prompt, same strict-JSON plan validation, same fallback</td></tr>
@@ -452,7 +458,7 @@
           <button class="tab" data-workers="8">8 workers</button>
         </div>
       </div>
-      <div class="legend"><span><i class="l-rust"></i>Rust Keeper</span><span><i class="l-py"></i>Python + Deep Agents</span><span>whiskers = min–max of 3 repeats</span></div>
+      <div class="legend"><span><i class="l-rust"></i>Rust Keeper</span><span><i class="l-py"></i>Python 3.15 · asyncio</span><span><i class="l-violet"></i>Python 3.15 free-threaded · OS threads</span><span>whiskers = min–max of 3 repeats</span></div>
       <div class="bars" id="scenario-bars"></div>
       <div class="chart-foot" id="scenario-foot"></div>
     </div>
@@ -462,44 +468,46 @@
       <summary>All harness numbers (static table)</summary>
       <div class="tbl-wrap">
         <table>
-          <thead><tr><th>Scenario</th><th>Workers</th><th class="n">Rust median (range)</th><th class="n">Python median (range)</th><th class="n">Ratio</th><th class="n">Rust p50 / p95</th><th class="n">Python p50 / p95</th></tr></thead>
+          <thead><tr><th>Throughput · median (range), 3 repeats</th><th>W</th><th class="n">Rust</th><th class="n">Python · asyncio</th><th class="n">Python · threads</th><th class="n">Rust / best</th></tr></thead>
           <tbody>
-            <tr><td><strong>http-post</strong> · ingest</td><td>4</td><td class="n rust">{{post_rust_w4}} ({{post_rust_w4_range}})</td><td class="n py">{{post_py_w4}} ({{post_py_w4_range}})</td><td class="n">{{post_ratio_w4}}</td><td class="n">{{post_p50_rust_w4}} / {{post_p95_rust_w4}} ms</td><td class="n">{{post_p50_py_w4}} / {{post_p95_py_w4}} ms</td></tr>
-            <tr><td><strong>http-post</strong> · ingest</td><td>8</td><td class="n rust">{{post_rust_w8}} ({{post_rust_w8_range}})</td><td class="n py">{{post_py_w8}} ({{post_py_w8_range}})</td><td class="n">{{post_ratio_w8}}</td><td class="n">{{post_p50_rust_w8}} / {{post_p95_rust_w8}} ms</td><td class="n">{{post_p50_py_w8}} / {{post_p95_py_w8}} ms</td></tr>
-            <tr><td><strong>http-read</strong> · session GET</td><td>4</td><td class="n rust">{{read_rust_w4}} ({{read_rust_w4_range}})</td><td class="n py">{{read_py_w4}} ({{read_py_w4_range}})</td><td class="n">{{read_ratio_w4}}</td><td class="n">{{read_p50_rust_w4}} / {{read_p95_rust_w4}} ms</td><td class="n">{{read_p50_py_w4}} / {{read_p95_py_w4}} ms</td></tr>
-            <tr><td><strong>http-read</strong> · session GET</td><td>8</td><td class="n rust">{{read_rust_w8}} ({{read_rust_w8_range}})</td><td class="n py">{{read_py_w8}} ({{read_py_w8_range}})</td><td class="n">{{read_ratio_w8}}</td><td class="n">{{read_p50_rust_w8}} / {{read_p95_rust_w8}} ms</td><td class="n">{{read_p50_py_w8}} / {{read_p95_py_w8}} ms</td></tr>
-            <tr><td><strong>e2e</strong> · 1,000 runs</td><td>4</td><td class="n rust">{{e2e_rust_w4}} ({{e2e_rust_w4_range}})</td><td class="n py">{{e2e_py_w4}} ({{e2e_py_w4_range}})</td><td class="n">{{e2e_ratio_w4}}</td><td class="n">{{e2e_p50_rust_w4}} / {{e2e_p95_rust_w4}} ms</td><td class="n">{{e2e_p50_py_w4}} / {{e2e_p95_py_w4}} ms</td></tr>
-            <tr><td><strong>e2e</strong> · 1,000 runs</td><td>8</td><td class="n rust">{{e2e_rust_w8}} ({{e2e_rust_w8_range}})</td><td class="n py">{{e2e_py_w8}} ({{e2e_py_w8_range}})</td><td class="n">{{e2e_ratio_w8}}</td><td class="n">{{e2e_p50_rust_w8}} / {{e2e_p95_rust_w8}} ms</td><td class="n">{{e2e_p50_py_w8}} / {{e2e_p95_py_w8}} ms</td></tr>
-            <tr><td><strong>sse</strong> · 200 subscribers</td><td>4</td><td class="n rust">{{sse_rust_w4}} ({{sse_rust_w4_range}})</td><td class="n py">{{sse_py_w4}} ({{sse_py_w4_range}})</td><td class="n">{{sse_ratio_w4}}</td><td class="n">{{sse_p50_rust_w4}} / {{sse_p95_rust_w4}} ms</td><td class="n">{{sse_p50_py_w4}} / {{sse_p95_py_w4}} ms</td></tr>
-            <tr><td><strong>sse</strong> · 200 subscribers</td><td>8</td><td class="n rust">{{sse_rust_w8}} ({{sse_rust_w8_range}})</td><td class="n py">{{sse_py_w8}} ({{sse_py_w8_range}})</td><td class="n">{{sse_ratio_w8}}</td><td class="n">{{sse_p50_rust_w8}} / {{sse_p95_rust_w8}} ms</td><td class="n">{{sse_p50_py_w8}} / {{sse_p95_py_w8}} ms</td></tr>
+            <tr><td><strong>http-post</strong> · ingest, req/s</td><td>4</td><td class="n rust">{{post_rust_w4}} ({{post_rust_w4_range}})</td><td class="n py">{{post_py_w4}} ({{post_py_w4_range}})</td><td class="n">{{post_pmt_w4}} ({{post_pmt_w4_range}})</td><td class="n">{{post_pmt_ratio_w4}}</td></tr>
+            <tr><td><strong>http-post</strong> · ingest, req/s</td><td>8</td><td class="n rust">{{post_rust_w8}} ({{post_rust_w8_range}})</td><td class="n py">{{post_py_w8}} ({{post_py_w8_range}})</td><td class="n">{{post_pmt_w8}} ({{post_pmt_w8_range}})</td><td class="n">{{post_pmt_ratio_w8}}</td></tr>
+            <tr><td><strong>http-read</strong> · session GET, req/s</td><td>4</td><td class="n rust">{{read_rust_w4}} ({{read_rust_w4_range}})</td><td class="n py">{{read_py_w4}} ({{read_py_w4_range}})</td><td class="n">{{read_pmt_w4}} ({{read_pmt_w4_range}})</td><td class="n">{{read_pmt_ratio_w4}}</td></tr>
+            <tr><td><strong>http-read</strong> · session GET, req/s</td><td>8</td><td class="n rust">{{read_rust_w8}} ({{read_rust_w8_range}})</td><td class="n py">{{read_py_w8}} ({{read_py_w8_range}})</td><td class="n">{{read_pmt_w8}} ({{read_pmt_w8_range}})</td><td class="n">{{read_pmt_ratio_w8}}</td></tr>
+            <tr><td><strong>e2e</strong> · completed runs/s</td><td>4</td><td class="n rust">{{e2e_rust_w4}} ({{e2e_rust_w4_range}})</td><td class="n py">{{e2e_py_w4}} ({{e2e_py_w4_range}})</td><td class="n">{{e2e_pmt_w4}} ({{e2e_pmt_w4_range}})</td><td class="n">{{e2e_pmt_ratio_w4}}</td></tr>
+            <tr><td><strong>e2e</strong> · completed runs/s</td><td>8</td><td class="n rust">{{e2e_rust_w8}} ({{e2e_rust_w8_range}})</td><td class="n py">{{e2e_py_w8}} ({{e2e_py_w8_range}})</td><td class="n">{{e2e_pmt_w8}} ({{e2e_pmt_w8_range}})</td><td class="n">{{e2e_pmt_ratio_w8}}</td></tr>
+            <tr><td><strong>sse</strong> · driver POST req/s (200 subscribers)</td><td>4</td><td class="n rust">{{sse_rust_w4}} ({{sse_rust_w4_range}})</td><td class="n py">{{sse_py_w4}} ({{sse_py_w4_range}})</td><td class="n">{{sse_pmt_w4}} ({{sse_pmt_w4_range}})</td><td class="n">{{sse_pmt_ratio_w4}}</td></tr>
+            <tr><td><strong>sse</strong> · driver POST req/s (200 subscribers)</td><td>8</td><td class="n rust">{{sse_rust_w8}} ({{sse_rust_w8_range}})</td><td class="n py">{{sse_py_w8}} ({{sse_py_w8_range}})</td><td class="n">{{sse_pmt_w8}} ({{sse_pmt_w8_range}})</td><td class="n">{{sse_pmt_ratio_w8}}</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="cap">Throughput for ingest/reads/SSE = HTTP requests per second (SSE = driver POSTs with 200 subscribers connected). e2e = completed runs per second; p50/p95 = message → terminal run. Mock model. Range = min–max of three fresh-server repeats.</p>
+      <p class="cap">Mock model; 1,000 concurrent requests / 1,000 sessions; median of three fresh-server repeats with min–max range. “Best Python” = the higher of the two Python arms in that cell. “Rust / best Python” is Rust divided by that best Python value.</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Latency &amp; resources (4 workers)</th><th class="n">Rust p50 / p95</th><th class="n">asyncio p50 / p95</th><th class="n">threads p50 / p95</th></tr></thead>
+          <tbody>
+            <tr><td>http-post · request</td><td class="n">{{post_p50_rust_w4}} / {{post_p95_rust_w4}} ms</td><td class="n">{{post_p50_py_w4}} / {{post_p95_py_w4}} ms</td><td class="n">{{post_p50_pmt_w4}} / {{post_p95_pmt_w4}} ms</td></tr>
+            <tr><td>http-read · request</td><td class="n">{{read_p50_rust_w4}} / {{read_p95_rust_w4}} ms</td><td class="n">{{read_p50_py_w4}} / {{read_p95_py_w4}} ms</td><td class="n">{{read_p50_pmt_w4}} / {{read_p95_pmt_w4}} ms</td></tr>
+            <tr><td>e2e · message → terminal run</td><td class="n">{{e2e_p50_rust_w4}} / {{e2e_p95_rust_w4}} ms</td><td class="n">{{e2e_p50_py_w4}} / {{e2e_p95_py_w4}} ms</td><td class="n">{{e2e_p50_pmt_w4}} / {{e2e_p95_pmt_w4}} ms</td></tr>
+            <tr><td>sse · driver POST</td><td class="n">{{sse_p50_rust_w4}} / {{sse_p95_rust_w4}} ms</td><td class="n">{{sse_p50_py_w4}} / {{sse_p95_py_w4}} ms</td><td class="n">{{sse_p50_pmt_w4}} / {{sse_p95_pmt_w4}} ms</td></tr>
+            <tr><td>Peak RSS · e2e</td><td class="n">{{e2e_rss_rust_w4}} MB</td><td class="n">{{e2e_rss_py_w4}} MB</td><td class="n">{{e2e_rss_pmt_w4}} MB</td></tr>
+            <tr><td>CPU s · e2e (≈ per run)</td><td class="n">{{e2e_cpu_rust_w4}} s ({{perrun_cpu_rust}} ms)</td><td class="n">{{e2e_cpu_py_w4}} s ({{perrun_cpu_py}} ms)</td><td class="n">{{e2e_cpu_pmt_w4}} s</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="cap">Peak RSS is sampled at 30 ms during the scenario (includes the 1,000-session setup). CPU seconds are whole-process user+system time for the scenario — a multi-threaded server that finishes sooner can show more CPU-seconds than a single-threaded one.</p>
     </details>
-
-    <div class="tbl-wrap">
-      <table>
-        <thead><tr><th>Scenario (4 workers)</th><th class="n">Peak RSS · Rust</th><th class="n">Peak RSS · Python</th><th class="n">CPU s · Rust</th><th class="n">CPU s · Python</th><th>Read</th></tr></thead>
-        <tbody>
-          <tr><td>http-post</td><td class="n">{{post_rss_rust_w4}} MB</td><td class="n">{{post_rss_py_w4}} MB</td><td class="n">{{post_cpu_rust_w4}}</td><td class="n">{{post_cpu_py_w4}}</td><td>Ingest cost is close; memory delta is the runtime footprint</td></tr>
-          <tr><td>http-read</td><td class="n">{{read_rss_rust_w4}} MB</td><td class="n">{{read_rss_py_w4}} MB</td><td class="n">{{read_cpu_rust_w4}}</td><td class="n">{{read_cpu_py_w4}}</td><td>Rust spreads work over threads; whole-process CPU-seconds are not per-request cost</td></tr>
-          <tr><td>e2e</td><td class="n">{{e2e_rss_rust_w4}} MB</td><td class="n">{{e2e_rss_py_w4}} MB</td><td class="n">{{e2e_cpu_rust_w4}} s</td><td class="n">{{e2e_cpu_py_w4}} s</td><td>≈{{perrun_cpu_rust}} vs {{perrun_cpu_py}} ms of CPU per run</td></tr>
-          <tr><td>sse</td><td class="n">{{sse_rss_rust_w4}} MB</td><td class="n">{{sse_rss_py_w4}} MB</td><td class="n">{{sse_cpu_rust_w4}} s</td><td class="n">{{sse_cpu_py_w4}} s</td><td>Rust publishes more event kinds per message — see note</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="cap">Peak RSS is the maximum sampled at 30 ms during the scenario (includes the 1,000-session setup). CPU seconds are whole-process user+system time for the scenario; a multi-threaded server that finishes sooner can show more total CPU-seconds than a single-threaded one.</p>
 
     <h3>Reading the table</h3>
     <ul>
-      <li><strong>End-to-end is where the harness shows.</strong> Each run is claim transaction + agent execution + step/message/outbox writes + finish. Rust's 4 workers complete {{e2e_rust_w4}} runs/s (p50 {{e2e_p50_rust_w4}} ms); Python's one event loop completes {{e2e_py_w4}} runs/s (p50 {{e2e_p50_py_w4}} ms). The gap is {{e2e_ratio_w4}}.</li>
-      <li><strong>Extra workers do not scale Python here.</strong> 4 → 8 workers moved Python from {{e2e_py_w4}} to {{e2e_py_w8}} runs/s (range {{e2e_py_w8_range}}) — asyncio tasks share one thread, so the agent graph and the synchronous SQLite calls serialize. Rust at 4 workers is the stable comparison ({{e2e_rust_w4}} runs/s, range {{e2e_rust_w4_range}}); its 8-worker repeats were hit hardest by unrelated host load ({{e2e_rust_w8_range}}) and are reported but not interpreted.</li>
-      <li><strong>SSE fan-out amplifies the same difference.</strong> With 200 subscribers connected, the driver's POST throughput is {{sse_ratio_w4}} higher on Rust ({{sse_rust_w4}} vs {{sse_py_w4}} req/s) and the driver's p95 {{sse_p95_rust_w4}} ms vs {{sse_p95_py_w4}} ms. Rust publishes more event kinds per message (≈2.7× the frames received per post), so its per-request event work is larger — yet its driver throughput is higher.</li>
-      <li><strong>Ingest and reads are close.</strong> {{post_ratio_w4}} and {{read_ratio_w4}} at 4 workers — both HTTP stacks are competent. The large ratios live in the agent path, not in REST plumbing.</li>
+      <li><strong>End-to-end run throughput is where the harness shows.</strong> Each run is claim transaction + agent execution + step/message/outbox writes + finish. Rust's 4 workers complete {{e2e_rust_w4}} runs/s (p50 {{e2e_p50_rust_w4}} ms); the single-loop asyncio arm completes {{e2e_py_w4}} runs/s (p50 {{e2e_p50_py_w4}} ms) — a {{e2e_ratio_w4}} gap; the free-threaded thread pool completes <strong>{{e2e_pmt_w4}} runs/s</strong> (p50 {{e2e_p50_pmt_w4}} ms), {{e2e_pmt_vs_py_w4}} the asyncio arm and <strong>{{e2e_pmt_ratio_w4}} behind Rust</strong>.</li>
+      <li><strong>Threads buy run throughput, and cost HTTP/SSE.</strong> The multithreaded arm parallelises the GIL-bound Deep Agents graph across cores, which asyncio could not: e2e {{e2e_py_w4}} → {{e2e_pmt_w4}} runs/s. But the free-threaded interpreter plus cross-thread event bus is slower on the HTTP surfaces: ingest {{post_py_w4}} → {{post_pmt_w4}} req/s, reads {{read_py_w4}} → {{read_pmt_w4}}, SSE driver POSTs {{sse_py_w4}} → {{sse_pmt_w4}} req/s (its subscriber queues also drop fewer frames, so each post fans out more writes). More workers help the thread arm on HTTP ({{post_pmt_w4}} → {{post_pmt_w8}} req/s at 8 workers) and barely move e2e ({{e2e_pmt_w4}} → {{e2e_pmt_w8}}).</li>
+      <li><strong>Rust workers do not scale past the SQLite writer either.</strong> Rust at 4 workers is the stable comparison ({{e2e_rust_w4}} runs/s, range {{e2e_rust_w4_range}}); its 8-worker repeats were hit hardest by unrelated host load ({{e2e_rust_w8_range}}) and are reported but not interpreted. Asyncio at 4 → 8 workers: {{e2e_py_w4}} → {{e2e_py_w8}} runs/s (range {{e2e_py_w8_range}}).</li>
+      <li><strong>SSE fan-out amplifies the runtime difference.</strong> With 200 subscribers connected, driver POST throughput is {{sse_rust_w4}} (Rust) vs {{sse_py_w4}} (asyncio) vs {{sse_pmt_w4}} (threads); Rust also publishes more event kinds per message, so its per-request event work is larger — yet it is fastest.</li>
+      <li><strong>Ingest and reads stay close on the asyncio arm.</strong> {{post_ratio_w4}} and {{read_ratio_w4}} at 4 workers (Rust vs asyncio) — the HTTP stack is not the bottleneck there. The larger gaps live in the agent path and in the free-threaded interpreter's HTTP overhead.</li>
     </ul>
 
-    <div class="callout limits"><b>What this does not establish:</b> the 8-worker Rust cells are noisy on this shared host (end-to-end range {{e2e_rust_w8_range}} runs/s). The stable comparison is 4 workers, repeated three times (range {{e2e_rust_w4_range}}). The Python side could be parallelised differently (process workers, a thread pool for SQLite, aiosqlite); that variant was not measured — see <a href="#fairness">§07</a>.</div>
+    <div class="callout limits"><b>What this does not establish:</b> the 8-worker Rust cells are noisy on this shared host (end-to-end range {{e2e_rust_w8_range}} runs/s); the stable comparison is 4 workers, repeated three times. The multithreaded arm was measured on CPython 3.15's free-threaded build with a small stdlib JSON shim (<code>meteorjson</code>) for <code>langgraph-sdk</code>; process-based workers (multiple uvicorn processes) and threadpool/aiosqlite storage variants were not measured — see <a href="#fairness">§07</a>.</div>
   </section>
 
   <!-- ============ 04 LATENCY ============ -->
@@ -517,7 +525,7 @@
           <button class="tab" data-seq="real">Fireworks model · 3 × 8 calls</button>
         </div>
       </div>
-      <div class="legend"><span><i class="l-rust"></i>Rust Keeper</span><span><i class="l-py"></i>Python + Deep Agents</span></div>
+      <div class="legend"><span><i class="l-rust"></i>Rust Keeper</span><span><i class="l-py"></i>Python · asyncio</span><span><i class="l-violet"></i>Python · threads (3.15t)</span></div>
       <div class="bars" id="seq-bars"></div>
       <div class="chart-foot" id="seq-foot"></div>
     </div>
@@ -532,27 +540,27 @@
     <div class="cols2">
       <div>
         <h3>Mock model: the harness is visible</h3>
-        <p>With zero network, one message→reply round trip is <strong>{{seq_mock_rust_p50}} ms in Rust vs {{seq_mock_py_p50}} ms in Python</strong> (p50; p95 {{seq_mock_rust_p95}} vs {{seq_mock_py_p95}} ms; {{seq_mock_n}} messages). The Rust loop is {{seq_mock_ratio}} faster. The in-process micro-measurements explain almost all of it:</p>
+        <p>With zero network, one message→reply round trip is <strong>{{seq_mock_rust_p50}} ms in Rust vs {{seq_mock_py_p50}} ms in Python (asyncio) and {{seq_mock_pmt_p50}} ms (free-threaded threads)</strong> (p50; p95 {{seq_mock_rust_p95}} / {{seq_mock_py_p95}} / {{seq_mock_pmt_p95}} ms; {{seq_mock_n}} messages). The Rust loop is {{seq_mock_ratio}} faster than asyncio, {{seq_mock_pmt_ratio}} faster than the thread arm. One message does not parallelize, so threads do not help here. The in-process micro-measurements explain almost all of it:</p>
         <ul>
-          <li><strong>Python spends {{micro_py_invoke_p50}} ms</strong> inside the Deep Agents graph on the mock model (middleware, LangGraph stepping, state copy) before its {{micro_py_sqlite_p50}} ms SQLite write and ~{{micro_http_py_p50}} ms HTTP cost. Compiling the graph once took {{micro_py_compile_ms}} ms at start-up, so compilation is not per-request cost.</li>
+          <li><strong>Python spends {{micro_py_invoke_p50}} ms</strong> inside the Deep Agents graph on the mock model (middleware, LangGraph stepping, state copy) before its {{micro_py_sqlite_p50}} ms SQLite write and ~{{micro_http_py_p50}} ms HTTP cost — essentially the same on the free-threaded interpreter ({{micro_py_ft_invoke_p50}} ms in isolation). Compiling the graph once took {{micro_py_compile_ms}} ms at start-up, so compilation is not per-request cost.</li>
           <li><strong>Rust spends {{micro_rust_inproc_p50}} ms</strong> on the whole batch including the claim transaction, context assembly, the mock completion and persistence — {{micro_ratio}} less per run than the Python graph alone.</li>
           <li>The SQLite contract is <em>not</em> the difference: Python's claim + persist + finish is {{micro_py_sqlite_p50}} ms, and Rust uses the same WAL schema with a write guard.</li>
         </ul>
       </div>
       <div>
         <h3>Real model: the provider is the floor</h3>
-        <p>Swap the mock for the same Fireworks <code>deepseek-v4p1-flash-1214</code> call and the loop becomes <strong>{{seq_real_rust_min}}–{{seq_real_rust_max}} ms in Rust vs {{seq_real_py_min}}–{{seq_real_py_max}} ms in Python</strong> p50 across {{seq_real_runs}} runs of {{seq_real_n}} calls (means {{seq_real_rust_mean}} vs {{seq_real_py_mean}} ms). The differences are the size of run-to-run provider variance and of the request-level differences between the two harnesses (measured below); the faster side changes between runs.</p>
+        <p>Swap the mock for the same Fireworks <code>deepseek-v4p1-flash-1214</code> call and the loop becomes <strong>{{seq_real_rust_min}}–{{seq_real_rust_max}} ms in Rust vs {{seq_real_py_min}}–{{seq_real_py_max}} ms in Python (multithreaded arm)</strong> p50 across {{seq_real_runs}} runs of {{seq_real_n}} calls (means {{seq_real_rust_mean}} vs {{seq_real_py_mean}} ms). The differences are the size of run-to-run provider variance and of the request-level differences between the two harnesses (measured below); the faster side changes between runs.</p>
         <p>That is the expected result, not a null one. A single model round trip costs ~0.5 s; the harness costs {{seq_mock_rust_p50}}–{{seq_mock_py_p50}} ms on a mock. Even a 5× harness advantage disappears into a 0.5 s call's noise. <strong>The runtime difference becomes visible again only when many sessions wait on the provider at once</strong>, where the number of runs that can be in flight and the queueing delay determine throughput — which is the end-to-end scenario in <a href="#headtohead">§03</a>.</p>
-        <div class="callout"><b>Rule of thumb (derived, not measured directly).</b> With W workers and provider latency h, throughput is ≈ W / (harness + h). The measured harness cost is ≈1.2 ms per run-slot in Rust ({{e2e_rust_w4}} runs/s at 4 workers) and ≈4.3 ms in Python ({{e2e_py_w4}} runs/s on one loop). At h ≈ 0.5 s the two formulae give a ratio of ≈1.01 — parity, matching the real-model loops; at h ≈ 0 the ratio is the harness ratio, {{e2e_ratio_w4}}. Harness choice matters in proportion to how much of the loop is <em>not</em> the provider.</div>
+        <div class="callout"><b>Rule of thumb (derived, not measured directly).</b> With W workers and provider latency h, throughput is ≈ W / (harness + h). The measured harness cost is ≈1.2 ms per run-slot in Rust ({{e2e_rust_w4}} runs/s at 4 workers), ≈4.3 ms in Python asyncio ({{e2e_py_w4}} runs/s on one loop) and ≈2.4 ms per thread in Python threads ({{e2e_pmt_w4}} runs/s across four threads). At h ≈ 0.5 s all three give a ratio of ≈1.01 — parity, matching the real-model loops; at h ≈ 0 the ratio is the harness ratio ({{e2e_ratio_w4}} / {{e2e_pmt_ratio_w4}}). Harness choice matters in proportion to how much of the loop is <em>not</em> the provider.</div>
       </div>
     </div>
 
     <h3>Real model at scale: 100 concurrent sessions</h3>
-    <p>The single-reply loop shows the floor; to see the provider-dominated regime under load, both implementations ran the end-to-end scenario with <strong>100 concurrent sessions against the real Fireworks model</strong> (<code>bench/compare/real_run.py</code>), three fresh-server repeats per configuration, at 4 and at 16 matched workers. One detail had to be aligned first: the Python client originally sent <code>temperature=0</code> and a non-streaming request while Keeper's rig client sends no temperature and streams; the Python reference now matches Keeper (no explicit temperature, streaming, usage in stream), so the remaining request differences are the harnesses' own prompts and tool sets — shown in the last table.</p>
+    <p>The single-reply loop shows the floor; to see the provider-dominated regime under load, the implementations ran the end-to-end scenario with <strong>100 concurrent sessions against the real Fireworks model</strong> (<code>bench/compare/real_run.py</code>), three fresh-server repeats per configuration, at 4 and at 16 matched workers. The Python arm in these tables is the <strong>multithreaded free-threaded 3.15 build</strong>; the asyncio arm was measured too (4 workers: {{rm100_asyncio_py_wall}} s, p50 {{rm100_asyncio_py_p50}} ms; 16 workers: {{rm100x_asyncio_py_wall}} s). One detail was aligned first: the Python client originally sent <code>temperature=0</code> and a non-streaming request while Keeper's rig client sends no temperature and streams; the Python reference now matches Keeper (no explicit temperature, streaming, usage in stream), so the remaining request differences are the harnesses' own prompts and tool sets — shown in the request table.</p>
 
     <div class="tbl-wrap">
       <table>
-        <thead><tr><th>Real model · 100 concurrent · <strong>4 workers</strong> · median of {{rm100_repeats}} repeats (range)</th><th class="n">Rust Keeper</th><th class="n">Python + Deep Agents</th></tr></thead>
+        <thead><tr><th>Real model · 100 concurrent · <strong>4 workers</strong> · median of {{rm100_repeats}} repeats (range)</th><th class="n">Rust Keeper</th><th class="n">Python 3.15 MT (threads)</th></tr></thead>
         <tbody>
           <tr><td>Completed / errors</td><td class="n">100 / {{rm100_errors}}</td><td class="n">100 / 0</td></tr>
           <tr><td>Model calls</td><td class="n">{{rm100_calls}} total · avg 1.00 / run</td><td class="n">100 · avg 1.00 / run</td></tr>
@@ -569,7 +577,7 @@
 
     <div class="tbl-wrap">
       <table>
-        <thead><tr><th>Real model · 100 concurrent · <strong>16 workers</strong> · median of {{rm100x_repeats}} repeats (range)</th><th class="n">Rust Keeper</th><th class="n">Python + Deep Agents</th></tr></thead>
+        <thead><tr><th>Real model · 100 concurrent · <strong>16 workers</strong> · median of {{rm100x_repeats}} repeats (range)</th><th class="n">Rust Keeper</th><th class="n">Python 3.15 MT (threads)</th></tr></thead>
         <tbody>
           <tr><td>Completed / errors</td><td class="n">100 / {{rm100x_errors}}</td><td class="n">100 / 0</td></tr>
           <tr><td>Total wall</td><td class="n rust">{{rm100x_rust_wall}} s ({{rm100x_rust_wall_range}})</td><td class="n py">{{rm100x_py_wall}} s ({{rm100x_py_wall_range}})</td></tr>
@@ -597,7 +605,22 @@
     </div>
     <p class="cap">From <code>docs/perf/2026-12-28-real-model-request.json</code>. The two clients send different requests: Keeper's runner sends its own system prompt with {{req_rust_tools}} tools and {{req_rust_in}} input tokens; Deep Agents sends its default middleware prompt with {{req_py_tools}} tools and {{req_py_in}} input tokens. Output-token counts (including model reasoning) vary run to run on both sides.</p>
 
-    <div class="callout"><b>Provider-bound, and now measured at two worker counts.</b> Every run in both implementations completed 100 of 100 sessions with zero errors and exactly one model call per run; the 100-POST enqueue phase took {{rm100_rust_enqueue}} s on both. At matched workers the wall time is ~25 provider-call slots (4 workers) or ~6.25 slots (16 workers) times the provider's latency: median walls were {{rm100_rust_wall}} vs {{rm100_py_wall}} s at 4 workers and {{rm100x_rust_wall}} vs {{rm100x_py_wall}} s at 16 workers, with <strong>overlapping ranges</strong> ({{rm100_rust_wall_range}} vs {{rm100_py_wall_range}} s; {{rm100x_rust_wall_range}} vs {{rm100x_py_wall_range}} s). Python's medians came out slightly lower here, and the request capture shows why that is not a runtime win: the two harnesses send different prompts, tool schemas and client defaults (input {{req_rust_in}} vs {{req_py_in}} tokens; {{req_rust_tools}} vs {{req_py_tools}} tools; Python also sends a prompt cache key and a 384,000 max-token cap), and single-call timings overlap ({{req_rust_wall}} vs {{req_py_wall}} ms). What still differs systematically is footprint: {{rm100_rust_rss}} vs {{rm100_py_rss}} MB peak RSS at 4 workers, {{rm100x_rust_rss}} vs {{rm100x_py_rss}} MB at 16.</div>
+    <div class="callout"><b>Provider-bound at both worker counts.</b> Every run in every arm completed 100 of 100 sessions with zero errors and exactly one model call per run; the 100-POST enqueue phase took {{rm100_rust_enqueue}} s on both in the multithreaded comparison ({{rm100_py_enqueue}} s for Python threads). At matched workers the wall time is ~25 provider-call slots (4 workers) or ~6.25 slots (16 workers) times the provider's latency: median walls were {{rm100_rust_wall}} ({{rm100_rust_wall_range}}) vs {{rm100_py_wall}} ({{rm100_py_wall_range}}) s at 4 workers, and {{rm100x_rust_wall}} ({{rm100x_rust_wall_range}}) vs {{rm100x_py_wall}} ({{rm100x_py_wall_range}}) s at 16. The Python medians are lower by ~12–16% here, but the ranges nearly touch and the single-call probe below shows identical requests overlapping just as much — so this is provider variance and request-shape effects, not runtime. What differs systematically is memory: {{rm100_rust_rss}} vs {{rm100_py_rss}} MB peak RSS at 4 workers, {{rm100x_rust_rss}} vs {{rm100x_py_rss}} MB at 16 (16 threads each hold a compiled graph).</div>
+
+    <h3>Equalised model request: same messages through both client stacks</h3>
+    <p>To separate the clients from the harnesses' prompts, the same chat completion — {{eq_input}} input tokens, same system and user message, no tools — was sent {{eq_calls}} times per round for {{eq_rounds}} alternating rounds through Keeper's rig client (<code>examples/provider_probe.rs</code>) and LangChain's <code>ChatFireworks</code> (streaming, no explicit temperature, as Keeper sends).</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Identical request · {{eq_rounds}} rounds × {{eq_calls}} calls</th><th class="n">Rust (rig)</th><th class="n">Python (ChatFireworks)</th></tr></thead>
+        <tbody>
+          <tr><td>p50 latency — median of round p50s (range)</td><td class="n">{{eq_rust_p50}} ms ({{eq_rust_p50_range}})</td><td class="n">{{eq_py_p50}} ms ({{eq_py_p50_range}})</td></tr>
+          <tr><td>p95 latency — median</td><td class="n">{{eq_rust_p95}} ms</td><td class="n">{{eq_py_p95}} ms</td></tr>
+          <tr><td>Output tokens incl. reasoning — per-round mean range</td><td class="n">{{eq_rust_out}}</td><td class="n">{{eq_py_out}}</td></tr>
+          <tr><td>Input tokens</td><td class="n">{{eq_input}}</td><td class="n">{{eq_input}}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout"><b>What the equalised probe shows.</b> With identical requests, both client stacks see the same provider distribution: p50 {{eq_rust_p50}} vs {{eq_py_p50}} ms with overlapping ranges, while the model's reasoning length alone ranges {{eq_rust_out}} vs {{eq_py_out}} output tokens between rounds. A raw check of the same request repeated 5× showed <strong>14–292 output/reasoning tokens and 0.56–1.75 s per call</strong>. Provider variance is that large; the harness differences sit inside it. Neither the Rust client nor the Python client is the bottleneck — the model is.</div>
   </section>
 
   <!-- ============ 05 UPDATE CHECKER ============ -->
@@ -624,16 +647,15 @@
 
     <div class="tbl-wrap">
       <table>
-        <thead><tr><th>Update checker</th><th class="n">Rust</th><th class="n">Python</th><th>Note</th></tr></thead>
+        <thead><tr><th>Update checker</th><th class="n">Rust</th><th class="n">Python · asyncio</th><th class="n">Python · threads</th><th>Note</th></tr></thead>
         <tbody>
-          <tr><td><strong>Poll 4 sources — wall</strong> (mock)</td><td class="n rust">{{poll_rust}} ms</td><td class="n py">{{poll_py}} ms</td><td>{{poll_ratio}} faster; includes fetch, parse, canonicalise, dedupe, store</td></tr>
-          <tr><td><strong>Poll 4 sources — CPU</strong> (mock)</td><td class="n">{{poll_cpu_rust}} s</td><td class="n">{{poll_cpu_py}} s</td><td>about half the CPU</td></tr>
-          <tr><td><strong>Items stored / new</strong></td><td class="n">{{poll_items_rust}} / {{poll_new_rust}}</td><td class="n">{{poll_items_py}} / {{poll_new_py}}</td><td>identical extraction from the same fixtures</td></tr>
-          <tr><td><strong>Dedupe — round 2 new items</strong></td><td class="n">{{poll_dedupe_rust}}</td><td class="n">{{poll_dedupe_py}}</td><td>canonical URL rules agree on both sides</td></tr>
-          <tr><td><strong>Digest — mock model</strong></td><td class="n rust">{{digest_mock_rust}} ms</td><td class="n py">{{digest_mock_py}} ms</td><td>deterministic fallback edition, no network</td></tr>
-          <tr><td><strong>Digest — Fireworks</strong> (1 call)</td><td class="n rust">{{digest_real_rust}} s</td><td class="n py">{{digest_real_py}} s</td><td>model-generated edition on both sides; provider variance dominates</td></tr>
-          <tr><td><strong>Peak RSS — poll + digest</strong> (mock)</td><td class="n">{{updater_rss_rust}} MB</td><td class="n">{{updater_rss_py}} MB</td><td>the 6.9 MB feed is parsed in memory on both</td></tr>
-          <tr><td><strong>Peak RSS — poll + digest</strong> (Fireworks)</td><td class="n">{{updater_rss_real_rust}} MB</td><td class="n">{{updater_rss_real_py}} MB</td><td>Python includes the Fireworks client stack</td></tr>
+          <tr><td><strong>Poll 4 sources — wall</strong> (mock)</td><td class="n rust">{{poll_rust}} ms</td><td class="n py">{{poll_py}} ms</td><td class="n">{{poll_pmt}} ms</td><td>{{poll_ratio}} / {{poll_pmt_ratio}} faster than asyncio / threads; fetch, parse, canonicalise, dedupe, store</td></tr>
+          <tr><td><strong>Poll 4 sources — CPU</strong> (mock)</td><td class="n">{{poll_cpu_rust}} s</td><td class="n">{{poll_cpu_py}} s</td><td class="n">{{poll_cpu_pmt}} s</td><td>about half the CPU of either Python arm</td></tr>
+          <tr><td><strong>Items stored / dedupe round 2</strong></td><td class="n">{{poll_items_rust}} / {{poll_dedupe_rust}}</td><td class="n">{{poll_items_py}} / {{poll_dedupe_py}}</td><td class="n">{{poll_items_pmt}} / {{poll_dedupe_pmt}}</td><td>identical extraction and canonical URL rules on all three</td></tr>
+          <tr><td><strong>Digest — mock model</strong></td><td class="n rust">{{digest_mock_rust}} ms</td><td class="n py">{{digest_mock_py}} ms</td><td class="n">{{digest_mock_pmt}} ms</td><td>deterministic fallback edition, no network</td></tr>
+          <tr><td><strong>Digest — Fireworks</strong> (1 call)</td><td class="n rust">{{digest_real_rust}} s</td><td class="n py">{{digest_real_py}} s</td><td class="n">{{digest_real_pmt}} s</td><td>model-generated edition on all arms; provider variance dominates</td></tr>
+          <tr><td><strong>Peak RSS — poll + digest</strong> (mock)</td><td class="n">{{updater_rss_rust}} MB</td><td class="n">{{updater_rss_py}} MB</td><td class="n">{{updater_rss_pmt}} MB</td><td>the 6.9 MB feed is parsed in memory on all arms</td></tr>
+          <tr><td><strong>Peak RSS — poll + digest</strong> (Fireworks)</td><td class="n">{{updater_rss_real_rust}} MB</td><td class="n">{{updater_rss_real_py}} MB</td><td class="n">{{updater_rss_real_pmt}} MB</td><td>Python includes the Fireworks client stack and per-thread graphs</td></tr>
         </tbody>
       </table>
     </div>
@@ -641,8 +663,8 @@
     <div class="cols2">
       <div>
         <h3>What the update checker shows</h3>
-        <p>Polling is where a website watcher spends most of its wall time, and it never touches a model. Rust finishes the four-source poll in <strong>{{poll_rust}} ms vs {{poll_py}} ms</strong> ({{poll_ratio}}), on <strong>{{poll_cpu_rust}} s vs {{poll_cpu_py}} s</strong> of CPU. The fixtures include one 6.9 MB feed and an HTML page, so this exercises fetch, two feed parsers, an HTML anchor extractor, URL canonicalisation and a 100-row SQLite upsert — not a micro-loop. Both implementations store the same {{poll_items_rust}} items and report {{poll_dedupe_rust}} new items on the second round.</p>
-        <p>The digest is a single model call with a strict JSON plan and a deterministic fallback. Under the mock model it is a few milliseconds on both ({{digest_mock_rust}} vs {{digest_mock_py}} ms). With Fireworks it is {{digest_real_rust}} s vs {{digest_real_py}} s — the call, not the runtime. Both produced a model-authored edition from the same {{digest_items}} items.</p>
+        <p>Polling is where a website watcher spends most of its wall time, and it never touches a model. Rust finishes the four-source poll in <strong>{{poll_rust}} ms vs {{poll_py}} ms (asyncio) and {{poll_pmt}} ms (threads)</strong> — {{poll_ratio}} and {{poll_pmt_ratio}} faster — on <strong>{{poll_cpu_rust}} s vs {{poll_cpu_py}} s / {{poll_cpu_pmt}} s</strong> of CPU. The fixtures include one 6.9 MB feed and an HTML page, so this exercises fetch, two feed parsers, an HTML anchor extractor, URL canonicalisation and a 100-row SQLite upsert — not a micro-loop. Both implementations store the same {{poll_items_rust}} items and report {{poll_dedupe_rust}} new items on the second round.</p>
+        <p>The digest is a single model call with a strict JSON plan and a deterministic fallback. Under the mock model it is a few milliseconds on every arm ({{digest_mock_rust}} / {{digest_mock_py}} / {{digest_mock_pmt}} ms). With Fireworks it is {{digest_real_rust}} s vs {{digest_real_py}} s / {{digest_real_pmt}} s — the call, not the runtime. All arms produced a model-authored edition from the same {{digest_items}} items.</p>
       </div>
       <div>
         <div class="card">
@@ -674,42 +696,42 @@
           <button class="tab" data-fp="deps">packages</button>
         </div>
       </div>
-      <div class="legend"><span><i class="l-rust"></i>Rust Keeper</span><span><i class="l-py"></i>Python + Deep Agents</span></div>
+      <div class="legend"><span><i class="l-rust"></i>Rust Keeper</span><span><i class="l-py"></i>Python · asyncio</span><span><i class="l-violet"></i>Python · threads (3.15t)</span></div>
       <div class="bars" id="fp-bars"></div>
       <div class="chart-foot" id="fp-foot"></div>
     </div>
 
     <div class="stats">
-      <div class="metric"><div class="k">Cold start to first 200</div><div class="v">{{cold_rust}}<small>vs {{cold_py}} ms</small></div><div class="s">median of 3<span class="pill up">{{cold_ratio}}× faster</span></div></div>
-      <div class="metric"><div class="k">Idle RSS</div><div class="v">{{idle_rust}}<small>vs {{idle_py}} MB</small></div><div class="s">settled, no requests<span class="pill up">{{idle_ratio}}× less</span></div></div>
-      <div class="metric"><div class="k">Artifact on disk</div><div class="v">{{bin_rust}}<small>vs {{venv_py}} MB</small></div><div class="s">single binary vs venv<span class="pill up">{{artifact_ratio}}× smaller</span></div></div>
+      <div class="metric"><div class="k">Cold start to first 200</div><div class="v">{{cold_rust}}<small>vs {{cold_py}} / {{cold_pmt}} ms</small></div><div class="s">asyncio / threads, median of 3<span class="pill up">{{cold_ratio}}× faster</span></div></div>
+      <div class="metric"><div class="k">Idle RSS</div><div class="v">{{idle_rust}}<small>vs {{idle_py}} / {{post_idle_pmt_w4}} MB</small></div><div class="s">asyncio / threads, no requests<span class="pill up">{{idle_ratio}}× less</span></div></div>
+      <div class="metric"><div class="k">Artifact on disk</div><div class="v">{{bin_rust}}<small>vs {{venv_py}} / {{venv_ft}} MB</small></div><div class="s">binary vs asyncio / free-threaded venvs<span class="pill up">{{artifact_ratio}}× smaller</span></div></div>
       <div class="metric"><div class="k">Runtime packages</div><div class="v">0<small>vs {{deps_py}}</small></div><div class="s">nothing to resolve on the target host</div></div>
     </div>
 
-    <div class="cols2">
-      <div>
-        <h3>What the footprint means for an always-on agent</h3>
-        <p>An always-on agent is a daemon: it sits idle most of the day, wakes on timers and events, and occasionally makes a model call. Idle cost therefore matters more than peak throughput. Rust sits at <strong>{{idle_rust}} MB</strong> after start-up; the Python + Deep Agents service sits at <strong>{{idle_py}} MB</strong> simply from imported modules ({{deps_py}} packages, a {{venv_py}} MB virtual environment). Cold start is <strong>{{cold_rust}} ms vs {{cold_py}} ms</strong> — the difference between a daemon that is back before the first event fires and one that needs half a second to import its world.</p>
-        <p>Under load the gap narrows. Peak RSS during the 1,000-session end-to-end burst was <strong>{{e2e_rss_rust_w4}} MB vs {{e2e_rss_py_w4}} MB</strong>, because Rust's SQLite page caches (12 connections × 16 MB ceiling) and 1,000 in-flight requests grow its working set. Memory is tunable on the Rust side (pool size, page cache, mmap); the Python floor is not: it is the interpreter plus the dependency closure before a single request arrives.</p>
-      </div>
-      <div>
-        <div class="tbl-wrap">
-          <table>
-            <thead><tr><th>Footprint</th><th class="n">Rust</th><th class="n">Python + Deep Agents</th></tr></thead>
-            <tbody>
-              <tr><td>Cold start (ms, 3 runs)</td><td class="n rust">{{cold_rust_runs}}</td><td class="n py">{{cold_py_runs}}</td></tr>
-              <tr><td>Idle RSS (MB)</td><td class="n">{{idle_rust}}</td><td class="n">{{idle_py}}</td></tr>
-              <tr><td>Peak RSS, e2e burst (MB)</td><td class="n">{{e2e_rss_rust_w4}}</td><td class="n">{{e2e_rss_py_w4}}</td></tr>
-              <tr><td>CPU per run, e2e (ms)</td><td class="n">{{perrun_cpu_rust}}</td><td class="n">{{perrun_cpu_py}}</td></tr>
-              <tr><td>Artifact</td><td class="n">{{bin_rust}} MB binary</td><td class="n">{{venv_py}} MB venv</td></tr>
-              <tr><td>Third-party packages</td><td class="n">0 at runtime</td><td class="n">{{deps_py}}</td></tr>
-              <tr><td>Source lines</td><td class="n">{{loc_rust}} ({{loc_rust_files}} files)</td><td class="n">{{loc_py}} ({{loc_py_files}} files, subset)</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="callout"><b>Hardware class, stated plainly.</b> On a small always-on box (a 1–2 GB VPS or an edge device), a {{idle_py}} MB idle process leaves little room beside a model client and a database; {{idle_rust}} MB does. On a 64 GB developer laptop neither matters — choose by latency, ecosystem and team skills instead.</div>
-      </div>
+    <div>
+      <h3>What the footprint means for an always-on agent</h3>
+      <p>An always-on agent is a daemon: it sits idle most of the day, wakes on timers and events, and occasionally makes a model call. Idle cost therefore matters more than peak throughput. Rust sits at <strong>{{idle_rust}} MB</strong> after start-up; the Python service sits at <strong>{{idle_py}} MB (asyncio) or {{post_idle_pmt_w4}} MB (threads)</strong> simply from imported modules ({{deps_py}} packages, {{venv_py}}–{{venv_ft}} MB of virtual environment). Cold start to ready is <strong>{{cold_rust}} ms vs {{cold_py}} ms</strong> (asyncio) — and <strong>{{cold_pmt}} ms</strong> for the multithreaded arm, whose readiness now waits for four compiled worker graphs; that is the honest cost of paying graph compilation up front instead of on the first run.</p>
+      <p>Under load the gap narrows for asyncio and widens for threads. Peak RSS during the 1,000-session end-to-end burst was <strong>{{e2e_rss_rust_w4}} MB (Rust) vs {{e2e_rss_py_w4}} MB (asyncio) vs {{e2e_rss_pmt_w4}} MB (threads)</strong>, because Rust's SQLite page caches (12 connections × 16 MB ceiling) and 1,000 in-flight requests grow its working set, while each Python thread holds its own compiled graph and connection. With the real model at 16 workers the thread arm reaches {{rm100x_py_rss}} MB vs {{rm100x_rust_rss}} MB. Memory is tunable on the Rust side (pool size, page cache, mmap); the Python floor is not: it is the interpreter plus the dependency closure before a single request arrives.</p>
     </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Footprint</th><th class="n">Rust</th><th class="n">Python · asyncio</th><th class="n">Python · threads</th></tr></thead>
+        <tbody>
+          <tr><td>Cold start to ready (ms, 3 runs)</td><td class="n rust">{{cold_rust_runs}}</td><td class="n py">{{cold_py_runs}}</td><td class="n">{{cold_pmt_runs}}</td></tr>
+          <tr><td>Idle RSS (MB)</td><td class="n">{{idle_rust}}</td><td class="n">{{idle_py}}</td><td class="n">{{post_idle_pmt_w4}}</td></tr>
+          <tr><td>Peak RSS, e2e mock burst (MB)</td><td class="n">{{e2e_rss_rust_w4}}</td><td class="n">{{e2e_rss_py_w4}}</td><td class="n">{{e2e_rss_pmt_w4}}</td></tr>
+          <tr><td>Peak RSS, real model 16 workers (MB)</td><td class="n">{{rm100x_rust_rss}}</td><td class="n">{{rm100x_asyncio_py_rss}}</td><td class="n">{{rm100x_py_rss}}</td></tr>
+          <tr><td>CPU per run, e2e mock (ms)</td><td class="n">{{perrun_cpu_rust}}</td><td class="n">{{perrun_cpu_py}}</td><td class="n">{{e2e_cpu_pmt_w4}} s total for 1,000 runs</td></tr>
+          <tr><td>Artifact</td><td class="n">{{bin_rust}} MB binary</td><td class="n">{{venv_py}} MB venv</td><td class="n">{{venv_ft}} MB venv</td></tr>
+          <tr><td>Third-party packages</td><td class="n">0 at runtime</td><td class="n">{{deps_py}}</td><td class="n">{{deps_py}} (+ 1 shim)</td></tr>
+          <tr><td>Source lines</td><td class="n">{{loc_rust}} ({{loc_rust_files}} files)</td><td class="n" colspan="2">{{loc_py}} ({{loc_py_files}} files, same code, two executors)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">Cold start = process spawn to first HTTP 200; for the multithreaded arm that includes every worker compiling its Deep Agents graph and model client (the readiness barrier).</p>
+
+    <div class="callout"><b>Hardware class, stated plainly.</b> On a small always-on box (a 1–2 GB VPS or an edge device), a {{idle_py}}–{{post_idle_pmt_w4}} MB idle process leaves little room beside a model client and a database; {{idle_rust}} MB does. On a 64 GB developer laptop neither matters — choose by latency, ecosystem and team skills instead.</div>
   </section>
 
   <!-- ============ 07 FAIRNESS ============ -->
@@ -725,6 +747,7 @@
           <li>Same load-test binary and scenarios: 1,000 concurrency, 1,000 sessions, 3 repeats</li>
           <li>Same SQLite shared schema, WAL, <code>synchronous=NORMAL</code>, 2 s busy timeout, 16 MB page cache, 256 MB mmap</li>
           <li>Single process each; worker count 4 and 8; 100 ms fallback tick; <code>Notify</code>/<code>Event</code> wake-up</li>
+          <li>Python measured twice with identical platform code: single-loop asyncio (stock GIL build) and OS-thread worker pool on the free-threaded 3.15 build (<code>PYTHON_GIL=0</code>), both waiting for readiness before reporting healthy</li>
           <li>Mock chat model with zero network on both sides for harness measurement</li>
           <li>Same real model, same prompt, same digest prompt and JSON plan; same fixtures</li>
           <li>Fresh data dir per repeat; medians with ranges reported</li>
@@ -735,19 +758,21 @@
         <ul>
           <li><strong>Feature surface.</strong> The Python reference ports the platform contract and the update checker; approvals, auth/roles/audit, memory files, dream, policy/budgets, webhooks, sandbox, X/Bluesky/HN pollers and the eval gate are Rust-only.</li>
           <li><strong>Agent behaviour.</strong> Deep Agents' default middleware and system prompt are not Keeper's prompt, context window or tool set. The comparison is "Keeper's runner vs Deep Agents' default harness", not equal prompts.</li>
-          <li><strong>Python persistence variant.</strong> The reference uses blocking <code>sqlite3</code> under a lock inside the event loop. A thread-pool or <code>aiosqlite</code> variant, or uvicorn with multiple processes, was not measured.</li>
-          <li><strong>Host contention.</strong> Unrelated processes kept load average around 6–8 during the window. Multi-threaded Rust is more sensitive to CPU contention, so its 8-worker numbers are noisy — and its measured advantage on a quiet box would be at least as large.</li>
+          <li><strong>Python executor variants.</strong> Two executors were measured (asyncio, OS threads on free-threaded 3.15). Multi-process uvicorn workers, <code>aiosqlite</code> or a thread-pool offload for storage were not — the free-threaded arm still uses blocking <code>sqlite3</code> under one process-wide write lock and runs its HTTP API on a single event loop.</li>
+          <li><strong>Free-threaded build caveat.</strong> <code>langgraph-sdk</code> imports <code>meteorjson</code>, a Rust/pyo3 JSON package that refuses to build on free-threaded CPython; the benchmark supplies a stdlib-JSON shim for it (<code>bench/deepagents_ref/shims/meteorjson.py</code>). This is a benchmark-only workaround, not a production recommendation.</li>
+          <li><strong>Real-model request shapes differ.</strong> Keeper sends its own prompt ({{req_rust_in}} input tokens, {{req_rust_tools}} tools, {{req_rust_sys}}-char system prompt, no max-token cap); Deep Agents sends more context with its default middleware ({{req_py_in}} input tokens, {{req_py_tools}} tools, {{req_py_sys}}-char system prompt, a 384,000 max-token cap and a prompt cache key). The equalised probe above isolates the client stacks from those differences.</li>
+          <li><strong>Host contention.</strong> Unrelated processes kept load average around 5–8 during the window. Multi-threaded servers are more sensitive to CPU contention, so Rust's 8-worker numbers and the free-threaded thread arm's HTTP/SSE numbers are noisier than the single-loop cells — and the Rust advantage on a quiet box would be at least as large.</li>
           <li><strong>Storage engines.</strong> Both use SQLite on one node. LangGraph/LangSmith deployments commonly use Postgres plus a separate Agent Server; that is a different (heavier) architecture and was not measured.</li>
         </ul>
       </div>
       <div class="card">
         <h4 style="color:var(--rose)">What this does not establish</h4>
         <ul>
-          <li>It is <strong>not</strong> a general claim that "Python agents are 3.6× slower". The HTTP layer was within {{post_ratio_w4}}, reads within {{read_ratio_w4}}, and with a real model the two were indistinguishable.</li>
+          <li>It is <strong>not</strong> a general claim that "Python agents are 3.6× slower". The HTTP layer was within {{post_ratio_w4}} (asyncio) and the thread arm's gap on run throughput was {{e2e_pmt_ratio_w4}}; with a real model the arms were indistinguishable (equal-request probe p50 {{eq_rust_p50}} vs {{eq_py_p50}} ms).</li>
           <li>It is <strong>not</strong> a comparison with LangSmith Managed Agents, a LangGraph Platform server, or any managed Python runtime.</li>
           <li>It is <strong>not</strong> a security review, nor a durability proof beyond the exercised paths (claim atomicity, crash recovery were not fault-injected here).</li>
           <li>Milliseconds on the mock path are <strong>not</strong> user-visible latency in production; they matter through concurrency (how many runs can wait on the provider) and through idle footprint.</li>
-          <li>Fireworks latency is an external variable: single-call digest timings ({{digest_real_rust}} s vs {{digest_real_py}} s) are weaker evidence than the {{seq_real_runs}} × {{seq_real_n}} real-call loops.</li>
+          <li>Fireworks latency is an external variable: identical requests varied 14–292 reasoning tokens and 0.56–1.75 s per call in a raw spot check, so single-call digest timings ({{digest_real_rust}} s vs {{digest_real_pmt}} s) are weak evidence and even the {{seq_real_runs}} × {{seq_real_n}} loops are provider-noise dominated.</li>
           <li>The numbers describe one machine and one dependency set (deepagents {{dgver}}, {{pyver_short}}). Re-run `scripts/compare.sh` on your own host before making a procurement decision.</li>
         </ul>
       </div>
@@ -765,8 +790,8 @@
       <div class="receipt">
         <h4>Internal receipt — mechanical</h4>
         <ul>
-          <li>Every benchmark number in this page is injected by <code>bench/whitepaper/build.py</code> from <code>docs/perf/2026-12-28-deepagents-comparison.json</code> and <code>docs/perf/2026-12-28-micro.json</code>; the script fails if a placeholder is missing.</li>
-          <li>End-to-end ratios are recomputed from the medians (not typed): <code>{{e2e_ratio_w4}}</code> = {{e2e_rust_w4}} ÷ {{e2e_py_w4}}; <code>{{poll_ratio}}</code> = {{poll_py}} ÷ {{poll_rust}} ms; <code>{{idle_ratio}}×</code> = {{idle_py}} ÷ {{idle_rust}} MB.</li>
+          <li>Every benchmark number in this page is injected by <code>bench/whitepaper/build.py</code> from the JSON evidence files (<code>docs/perf/2026-12-28-deepagents-comparison.json</code>, <code>-micro.json</code>, <code>-real-model-100.json</code>, <code>-real-model-request.json</code>, <code>-equal-request-probe.json</code>); the script fails if a placeholder is missing and <code>verify.py</code> re-derives the headline facts.</li>
+          <li>End-to-end ratios are recomputed from the medians (not typed): <code>{{e2e_ratio_w4}}</code> = {{e2e_rust_w4}} ÷ {{e2e_py_w4}}; <code>{{e2e_pmt_ratio_w4}}</code> = {{e2e_rust_w4}} ÷ {{e2e_pmt_w4}}; <code>{{poll_ratio}}</code> = {{poll_py}} ÷ {{poll_rust}} ms; <code>{{idle_ratio}}×</code> = {{idle_py}} ÷ {{idle_rust}} MB. The verifier checks the embedded chart data and each arm’s rows against the JSON.</li>
           <li>Raw repeats, per-source poll outcomes and timing samples stay in the JSON; the companion markdown report is generated from the same file.</li>
           <li>Zero errors and identical item/dedupe outputs were observed in every run (checked by scripts, not asserted).</li>
         </ul>
@@ -799,26 +824,26 @@
     <p class="kicker">The measured answer, stated with its boundaries</p>
 
     <div class="callout verdict">
-      <div class="quote">The Rust implementation is more performant, lower-latency and lighter on hardware for what the agent runtime itself does — by {{e2e_ratio_w4}} on end-to-end mock runs, {{seq_mock_ratio}} on single-session reply latency, {{poll_ratio}} on update-checker polling, {{idle_ratio}}× on idle memory and {{cold_ratio}}× on cold start. Once a real model call dominates the request, the two are the same speed: the provider is the floor, and the runtime difference shows up as concurrency and cost, not as one reply's latency.</div>
+      <div class="quote">The Rust implementation is more performant, lower-latency and lighter on hardware for what the agent runtime itself does — by {{e2e_ratio_w4}} on end-to-end mock runs against the single-loop Python arm ({{e2e_pmt_ratio_w4}} against the free-threaded 3.15 thread pool), {{seq_mock_ratio}} on single-session reply latency, {{poll_ratio}} on update-checker polling, {{idle_ratio}}× on idle memory and {{cold_ratio}}× on cold start. Once a real model call dominates the request, the arms are the same speed: identical requests through both clients overlap ({{eq_rust_p50}} vs {{eq_py_p50}} ms p50) and the provider is the floor. The runtime difference shows up as concurrency, memory and cost, not as one reply's latency.</div>
     </div>
 
     <div class="choice">
       <div class="card">
         <h4>Pick Rust Keeper when…</h4>
         <p>the agent runs always-on on a small or fixed box; idle memory, start-up and polling cost matter; you want one self-contained binary, deterministic budgets, policy and audit; the workload is many short background runs and web watching.</p>
-        <p class="small muted">Measured: {{idle_rust}} MB idle, {{cold_rust}} ms cold start, {{poll_ratio}} faster polling, {{e2e_ratio_w4}} more runs/s at 1000 concurrency.</p>
+        <p class="small muted">Measured: {{idle_rust}} MB idle, {{cold_rust}} ms cold start, {{poll_ratio}} faster polling than asyncio ({{poll_pmt_ratio}} than threads), {{e2e_ratio_w4}} more runs/s than asyncio ({{e2e_pmt_ratio_w4}} than threads) at 1000 concurrency.</p>
         <div class="tag r">overhead-bound · single node · low footprint</div>
       </div>
       <div class="card">
         <h4>Pick Python + Deep Agents when…</h4>
         <p>the team's leverage is the LangChain ecosystem and Python skills; you need subagents, skills, filesystem context, checkpointers, LangSmith observability or a managed Agent Server; iteration speed beats per-run overhead; your workloads are dominated by long model calls anyway.</p>
-        <p class="small muted">Measured: real-model single-session p50 {{seq_real_py_min}}–{{seq_real_py_max}} ms vs {{seq_real_rust_min}}–{{seq_real_rust_max}} ms — parity; HTTP ingest {{post_ratio_w4}} of Rust; one call's digest within provider variance.</p>
+        <p class="small muted">Measured: real-model single-session p50 {{seq_real_py_min}}–{{seq_real_py_max}} ms vs {{seq_real_rust_min}}–{{seq_real_rust_max}} ms — parity; equal-request p50 {{eq_py_p50}} vs {{eq_rust_p50}} ms — overlap; HTTP ingest {{post_ratio_w4}} of Rust (asyncio) / {{post_pmt_ratio_w4}} (threads); one call's digest within provider variance.</p>
         <div class="tag p">provider-bound · rich ecosystem · team velocity</div>
       </div>
       <div class="card">
         <h4>Do not use this paper for…</h4>
         <p>procurement between managed platforms; multi-node throughput claims; security sign-off; or any workload where the model latency is unknown. Re-run <code>scripts/compare.sh</code> on the target host, with your own prompts and provider.</p>
-        <p class="small muted">The honest summary: the strongest claims here are about idle footprint, poll CPU and single-node run overhead — not about model-in-the-loop wall time.</p>
+        <p class="small muted">The honest summary: the strongest claims here are about idle footprint, poll CPU and single-node run overhead — not about model-in-the-loop wall time, and the multithreaded 3.15 arm trades HTTP/SSE and memory for run throughput without closing the gap.</p>
         <div class="tag n">out of scope · re-measure first</div>
       </div>
     </div>
@@ -827,12 +852,12 @@
       <table>
         <thead><tr><th>Workload</th><th>What decides it</th><th>Measured outcome</th></tr></thead>
         <tbody>
-          <tr><td>Always-on daemon on a small box</td><td>idle memory, start-up, no runtime</td><td>Rust {{idle_rust}} MB vs {{idle_py}} MB; {{cold_rust}} ms vs {{cold_py}} ms</td></tr>
-          <tr><td>Update checker / web watcher</td><td>fetch + parse + dedupe + store, no model</td><td>Rust {{poll_ratio}} faster; {{poll_cpu_rust}} s vs {{poll_cpu_py}} s CPU</td></tr>
-          <tr><td>Many concurrent short agent runs (mock/no provider)</td><td>agent harness + concurrency</td><td>Rust {{e2e_ratio_w4}} more runs/s; p50 {{e2e_p50_rust_w4}} vs {{e2e_p50_py_w4}} ms</td></tr>
-          <tr><td>REST ingest / session reads</td><td>HTTP stack</td><td>{{post_ratio_w4}} / {{read_ratio_w4}} — close on both</td></tr>
-          <tr><td>Single reply with a real model</td><td>provider latency (~0.5 s)</td><td>Parity: {{seq_real_rust_min}}–{{seq_real_rust_max}} vs {{seq_real_py_min}}–{{seq_real_py_max}} ms</td></tr>
-          <tr><td>Daily brief / digest</td><td>one model call</td><td>Provider variance: {{digest_real_rust}} s vs {{digest_real_py}} s</td></tr>
+          <tr><td>Always-on daemon on a small box</td><td>idle memory, start-up, no runtime</td><td>Rust {{idle_rust}} MB vs {{idle_py}} / {{post_idle_pmt_w4}} MB; {{cold_rust}} ms vs {{cold_py}} / {{cold_pmt}} ms</td></tr>
+          <tr><td>Update checker / web watcher</td><td>fetch + parse + dedupe + store, no model</td><td>Rust {{poll_pmt_ratio}} faster than threads ({{poll_ratio}} than asyncio); {{poll_cpu_rust}} s vs {{poll_cpu_py}} / {{poll_cpu_pmt}} s CPU</td></tr>
+          <tr><td>Many concurrent short agent runs (mock/no provider)</td><td>agent harness + concurrency</td><td>Rust {{e2e_pmt_ratio_w4}} more runs/s than threads ({{e2e_ratio_w4}} than asyncio); p50 {{e2e_p50_rust_w4}} vs {{e2e_p50_pmt_w4}} ms</td></tr>
+          <tr><td>REST ingest / session reads</td><td>HTTP stack</td><td>asyncio {{post_ratio_w4}} / {{read_ratio_w4}}; threads arm slower at HTTP ({{post_pmt_ratio_w4}} / {{read_pmt_ratio_w4}})</td></tr>
+          <tr><td>Single reply with a real model</td><td>provider latency (~0.5 s)</td><td>Parity: {{seq_real_rust_min}}–{{seq_real_rust_max}} vs {{seq_real_py_min}}–{{seq_real_py_max}} ms; equal-request p50 {{eq_rust_p50}} vs {{eq_py_p50}} ms</td></tr>
+          <tr><td>Daily brief / digest</td><td>one model call</td><td>Provider variance: {{digest_real_rust}} s vs {{digest_real_pmt}} s</td></tr>
           <tr><td>Rich agent features (subagents, skills, MCP, managed runtime)</td><td>ecosystem</td><td>Deep Agents ahead; Keeper narrower by design</td></tr>
         </tbody>
       </table>
@@ -863,8 +888,21 @@ bench/deepagents_ref/.venv/bin/python bench/compare/bench.py \
 # 4. Micro-measurements (HTTP RTT, in-process graph/runner, SQLite)
 bench/deepagents_ref/.venv/bin/python bench/compare/micro.py
 
-# 4b. Real model at scale: 100 concurrent sessions, 4 workers
-bench/deepagents_ref/.venv/bin/python bench/compare/real_run.py --count 100 --concurrency 100 --workers 4
+# 1b. Free-threaded 3.15 venv for the multithreaded arm (GIL off) + stdlib JSON shim
+uv venv --python 3.15t .venv-ft
+PYTHON_GIL=0 uv pip install --python .venv-ft/bin/python --no-deps -r <(uv pip freeze --python .venv/bin/python | grep -v '^meteorjson==')
+PYTHON_GIL=0 uv pip install --python .venv-ft/bin/python --no-deps langsmith==0.18.3 langgraph-sdk==0.4.17
+
+# 3b. Multithreaded Python arm (threads on free-threaded 3.15)
+bench/deepagents_ref/.venv/bin/python bench/compare/bench.py --suite load --impls python-mt --count 1000 --workers 4,8 --repeats 3
+
+# 4b. Real model at scale: 100 concurrent, 4 and 16 workers × 3 repeats
+bench/deepagents_ref/.venv/bin/python bench/compare/real_run.py --count 100 --concurrency 100 --workers 4 --repeats 3 --impls rust,python-mt
+bench/deepagents_ref/.venv/bin/python bench/compare/real_run.py --count 100 --concurrency 100 --workers 16 --repeats 3 --impls rust,python-mt
+
+# 4c. Equal-request provider probe (rig vs ChatFireworks, identical messages)
+cargo build --release --example provider_probe
+bench/deepagents_ref/.venv/bin/python bench/compare/provider_probe.py --calls 10 --rounds 3
 
 # 5. Tables, fact check, white paper
 python3 bench/compare/report.py
@@ -879,7 +917,10 @@ python3 bench/whitepaper/build.py</pre>
           <li><code>bench/compare/bench.py</code>, <code>micro.py</code>, <code>report.py</code> — head-to-head harness, micro-measurements, table generator</li>
           <li><code>bench/fixtures/</code> — deterministic update-checker fixtures + threaded server</li>
           <li><code>bench/factcheck/factcheck.py</code> + <code>docs/whitepaper/factcheck.json</code> — Gemini 4 Neon fact check</li>
-          <li><code>examples/runbench.rs</code> — in-process Rust runner micro-benchmark</li>
+          <li><code>examples/runbench.rs</code>, <code>examples/provider_probe.rs</code> — in-process Rust runner micro-benchmark and equal-request provider probe (paired with <code>bench/compare/provider_probe.py</code>)</li>
+          <li><code>bench/deepagents_ref/deepagents_ref/worker_mt.py</code> — multithreaded executor (OS threads, per-thread loops/graphs/SQLite connections) + <code>--executor threads|asyncio</code></li>
+          <li><code>bench/deepagents_ref/shims/meteorjson.py</code> — stdlib JSON shim for <code>langgraph-sdk</code> on free-threaded 3.15</li>
+          <li><code>docs/perf/2026-12-28-real-model-{100,request}.json</code>, <code>2026-12-28-equal-request-probe.json</code> — real-model 100-concurrent repeats, request-shape capture, equalised client probe</li>
           <li><code>docs/perf/2026-12-28-deepagents-comparison.json</code> / <code>.md</code> / <code>micro.json</code> — raw data and tables</li>
           <li><code>bench/whitepaper/build.py</code> + <code>template.html</code> — this page, with numbers bound to the results file</li>
         </ul>
@@ -984,20 +1025,21 @@ python3 bench/whitepaper/build.py</pre>
     const scen = ($("#scenario-tabs .tab.active") || {}).dataset ? $("#scenario-tabs .tab.active").dataset.scenario : "e2e";
     const workers = Number(($("#worker-tabs .tab.active") || {dataset:{workers:4}}).dataset.workers || 4);
     const pick = impl => DATA.load.find(r => r.impl === impl && r.scenario === scen && r.workers === workers);
-    const r = pick("rust"), p = pick("python");
+    const r = pick("rust"), p = pick("python"), m = pick("python-mt");
     if (!r || !p) return;
     const meta = scenarioMeta[scen];
     const items = [
       { cls: "rust", label: "Rust Keeper", value: r.throughput, range: r.throughput_range, display: fmt(r.throughput), sub: meta.label },
-      { cls: "py", label: "Python + Deep Agents", value: p.throughput, range: p.throughput_range, display: fmt(p.throughput), sub: meta.label },
+      { cls: "py", label: "Python · asyncio", value: p.throughput, range: p.throughput_range, display: fmt(p.throughput), sub: meta.label },
     ];
-    rows($("#scenario-bars"), items, { max: Math.max(r.throughput, p.throughput, ...(r.throughput_range || [0]), ...(p.throughput_range || [0])) });
-    const ratio = (r.throughput / p.throughput).toFixed(2);
-    const quality = scen === "e2e"
-      ? "p50 message→run: " + fmt(r.p50) + " ms vs " + fmt(p.p50) + " ms · p95: " + fmt(r.p95) + " ms vs " + fmt(p.p95) + " ms"
-      : "request p50: " + fmt(r.p50) + " ms vs " + fmt(p.p50) + " ms · p95: " + fmt(r.p95) + " ms vs " + fmt(p.p95) + " ms";
-    $("#scenario-foot").innerHTML = "<strong>" + ratio + "×</strong> Rust/Python at " + workers + " workers · " + quality +
-      " · peak RSS " + fmt(r.rss_peak) + " vs " + fmt(p.rss_peak) + " MB · median of " + (r.repeats || 3) + " repeats";
+    if (m) items.push({ cls: "violet", label: "Python · threads (3.15t)", value: m.throughput, range: m.throughput_range, display: fmt(m.throughput), sub: meta.label });
+    const all = items.flatMap(i => [i.value, ...(i.range || [])]);
+    rows($("#scenario-bars"), items, { max: Math.max(...all) });
+    const ratio = (r.throughput / (m ? m.throughput : p.throughput)).toFixed(2);
+    const quality = (scen === "e2e" ? "p50 message→run" : "request p50") + ": Rust " + fmt(r.p50) + " ms · asyncio " + fmt(p.p50) + " ms" +
+      (m ? " · threads " + fmt(m.p50) + " ms" : "") +
+      " · peak RSS " + fmt(r.rss_peak) + " / " + fmt(p.rss_peak) + (m ? " / " + fmt(m.rss_peak) : "") + " MB · median of " + (r.repeats || 3) + " repeats";
+    $("#scenario-foot").innerHTML = "<strong>" + ratio + "×</strong> Rust / best Python at " + workers + " workers · " + quality;
   }
   $$("#scenario-tabs .tab").forEach(b => b.addEventListener("click", () => {
     $$("#scenario-tabs .tab").forEach(x => x.classList.remove("active")); b.classList.add("active"); renderScenario();
@@ -1014,11 +1056,14 @@ python3 bench/whitepaper/build.py</pre>
     if (mode === "mock") {
       const r = DATA.sequential.find(x => x.impl === "rust" && x.provider === "mock");
       const p = DATA.sequential.find(x => x.impl === "python" && x.provider === "mock");
+      const m = DATA.sequential.find(x => x.impl === "python-mt" && x.provider === "mock");
       items = [
         { cls: "rust", label: "Rust Keeper", value: r.p50, range: [r.p50, r.p95], display: fmt(r.p50), sub: "ms p50" },
-        { cls: "py", label: "Python + Deep Agents", value: p.p50, range: [p.p50, p.p95], display: fmt(p.p50), sub: "ms p50" },
+        { cls: "py", label: "Python · asyncio", value: p.p50, range: [p.p50, p.p95], display: fmt(p.p50), sub: "ms p50" },
       ];
-      foot = "<strong>" + (p.p50 / r.p50).toFixed(2) + "×</strong> Rust/Python · p95 " + fmt(r.p95) + " vs " + fmt(p.p95) +
+      if (m) items.push({ cls: "violet", label: "Python · threads (3.15t)", value: m.p50, range: [m.p50, m.p95], display: fmt(m.p50), sub: "ms p50" });
+      foot = "<strong>" + (p.p50 / r.p50).toFixed(2) + "×</strong> Rust/asyncio" + (m ? " · " + (m.p50 / r.p50).toFixed(2) + "× Rust/threads" : "") +
+        " · p95 " + fmt(r.p95) + " / " + fmt(p.p95) + (m ? " / " + fmt(m.p95) : "") +
         " ms · " + r.n + " sequential messages on one session, mock model, wait on SSE <code>run_finished</code> (whisker = p50→p95)";
     } else {
       const reps = DATA.sequential_real_repeats || [];
@@ -1082,20 +1127,21 @@ python3 bench/whitepaper/build.py</pre>
   function renderFp() {
     const key = ($("#fp-tabs .tab.active") || {dataset:{fp:"cold"}}).dataset.fp;
     const f = DATA.footprint;
-    let rv, pv;
     const med = a => { const x = [...a].sort((m, n) => m - n); return x[Math.floor(x.length / 2)]; };
-    if (key === "cold") { rv = med(f.cold_start_ms.rust); pv = med(f.cold_start_ms.python); }
-    else if (key === "idle") { rv = f.idle_rss_mb.rust; pv = f.idle_rss_mb.python; }
-    else if (key === "artifact") { rv = f.artifact_mb.rust; pv = f.artifact_mb.python; }
-    else { rv = f.deps.rust; pv = f.deps.python; }
+    let rv, pv, mv;
+    if (key === "cold") { rv = med(f.cold_start_ms.rust); pv = med(f.cold_start_ms.python); mv = med(f.cold_start_ms["python-mt"] || [0]); }
+    else if (key === "idle") { rv = f.idle_rss_mb.rust; pv = f.idle_rss_mb.python; mv = f.idle_rss_mb["python-mt"]; }
+    else if (key === "artifact") { rv = f.artifact_mb.rust; pv = f.artifact_mb.python; mv = f.artifact_mb["python-mt"]; }
+    else { rv = f.deps.rust; pv = f.deps.python; mv = f.deps["python-mt"]; }
     const items = [
       { cls: "rust", label: "Rust Keeper", value: rv, display: fmt(rv), sub: fpMeta[key].label },
-      { cls: "py", label: "Python + Deep Agents", value: pv, display: fmt(pv), sub: fpMeta[key].label },
+      { cls: "py", label: "Python · asyncio", value: pv, display: fmt(pv), sub: fpMeta[key].label },
     ];
+    if (mv) items.push({ cls: "violet", label: "Python · threads (3.15t)", value: mv, display: fmt(mv), sub: fpMeta[key].label });
     rows($("#fp-bars"), items, {});
-    $("#fp-foot").innerHTML = (key === "cold" ? "Rust runs: " + f.cold_start_ms.rust.map(x => Math.round(x)).join(" / ") + " ms; Python: " + f.cold_start_ms.python.map(x => Math.round(x)).join(" / ") + " ms. " :
-      (key === "idle" ? "Rust idle " + fmt(rv) + " MB vs Python " + fmt(pv) + " MB (" + (pv / rv).toFixed(1) + "× less). " :
-      (key === "artifact" ? (pv / rv).toFixed(1) + "× smaller; the Rust artifact is a single self-contained binary. " :
+    $("#fp-foot").innerHTML = (key === "cold" ? "Rust runs: " + f.cold_start_ms.rust.map(x => Math.round(x)).join(" / ") + " ms; asyncio: " + f.cold_start_ms.python.map(x => Math.round(x)).join(" / ") + " ms; threads: " + (f.cold_start_ms["python-mt"] || []).map(x => Math.round(x)).join(" / ") + " ms. " :
+      (key === "idle" ? "Rust idle " + fmt(rv) + " MB vs Python " + fmt(pv) + " / " + fmt(mv) + " MB. " :
+      (key === "artifact" ? (pv / rv).toFixed(1) + "× / " + (mv / rv).toFixed(1) + "× smaller; the Rust artifact is a single self-contained binary. " :
       "Rust links everything statically into one binary; Python resolves " + fmt(pv) + " packages at import time. "))) + fpMeta[key].note;
   }
   $$("#fp-tabs .tab").forEach(b => b.addEventListener("click", () => {

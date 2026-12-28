@@ -56,21 +56,25 @@ tables, routes or tools leak into core).
 The latest white paper is **[docs/whitepaper/index.html](docs/whitepaper/index.html)** — a
 measured comparison of this Rust framework + update checker against a compatible **Python 3.15 +
 LangChain Deep Agents** implementation of the same platform (`bench/deepagents_ref/`), run with
-the same load harness, SQLite schema, fixtures and Fireworks model.
+the same load harness, SQLite schema, fixtures and Fireworks model. Python is measured twice with
+the same platform code: a single-loop **asyncio** arm (stock GIL build) and a **multithreaded**
+arm — OS-thread workers on the **free-threaded Python 3.15 build** (`python3.15t`, GIL off).
 
 Headlines (Apple M4 Max, 16 cores, mock model, 1,000 concurrent sessions, medians of 3 repeats):
 
-- **End-to-end runs:** 841 (Rust) vs 235 (Python) runs/s — 3.58×; p50 694 vs 2,176 ms
-- **Single-session reply:** 1.4 vs 6.2 ms p50 (mock); 590–921 vs 521–747 ms p50 across 3 × 8 real-model runs (provider-bound, overlapping)
-- **Update checker poll** (4 identical fixtures, 100 items): 98 vs 288 ms, 0.10 vs 0.28 s CPU
-- **HTTP ingest / reads:** 1.26× / 1.11× — close on both
-- **Real model, 100 concurrent sessions (3 repeats):** 4 workers 23.17 s (20.85–24.01) vs 19.69 s (19.28–23.62); 16 workers 6.95 s (6.62–7.25) vs 5.60 s (4.88–7.94); both 100/100 done, 0 errors, 1.00 calls/run — request-shape differences, not runtime (see white paper §04)
-- **Footprint:** 20 vs 127 MB idle, 20 vs 530 ms cold start, 21.6 MB binary vs 165 MB venv (75 packages)
+- **End-to-end runs:** 841 (Rust) vs 235 (Python asyncio) / 420 (Python threads) runs/s — 3.58× / 2.00×
+- **Single-session reply:** 1.4 vs 6.2 / 6.6 ms p50 (mock); 615–680 vs 614–694 ms p50 (real model, parity)
+- **Update checker poll** (4 identical fixtures, 100 items): 98 vs 288 / 263 ms, 0.10 vs 0.28 / 0.25 s CPU
+- **HTTP ingest / reads:** 1.26× / 1.11× vs asyncio — close; the threads arm is slower at HTTP/SSE
+- **Real model, 100 concurrent sessions (3 repeats):** 4 workers 20.74 s (20.71–21.97) vs 17.47 s (16.48–20.31) for Python threads; 16 workers 6.42 s (5.63–6.70) vs 5.65 s (5.14–5.77) — provider-bound, ranges close (see paper §04)
+- **Equal-request probe** (identical messages through rig vs ChatFireworks, 3 × 10 calls): p50 935 vs 698 ms, overlapping ranges; identical raw requests vary 14–292 reasoning tokens / 0.56–1.75 s per call
+- **Footprint:** 20 vs 127 / 159 MB idle, 20 vs 553 / 2,347 ms cold start, 21.6 MB binary vs 165 / 180 MB venvs (75 packages)
 
-Reports and raw data: `docs/perf/2026-12-28-deepagents-comparison.md` / `.json`,
-`docs/perf/2026-12-28-micro.json`, fact check `docs/whitepaper/factcheck.json` (Gemini 4 Neon:
-9/9 external claims supported). Reproduce everything with `scripts/compare.sh` (add
-`FACTCHECK=1` to re-run the Gemini fact check; see `bench/deepagents_ref/README.md`).
+Reports and raw data: `docs/perf/2026-12-28-deepagents-comparison.md` / `.json`, `micro.json`,
+`real-model-100.json`, `real-model-request.json`, `equal-request-probe.json`; fact check
+`docs/whitepaper/factcheck.json` (Gemini 4 Neon: 9/9 external claims supported). Reproduce
+everything with `scripts/compare.sh` (add `FACTCHECK=1` to re-run the Gemini fact check; the
+multithreaded arm needs `bench/deepagents_ref/.venv-ft` — see `bench/deepagents_ref/README.md`).
 
 ## How to run
 
