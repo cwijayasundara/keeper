@@ -1015,11 +1015,11 @@ async fn working_x_token_enables_x_defaults_and_removes_bluesky_mirrors_automati
         .any(|i| i.title == "Custom post")
     );
     let total_after_x = sources::list(&db).await.unwrap().len();
-    assert_eq!(total_after_x, 16); // 15 defaults + 1 custom - 5 mirrors + 5 X
+    assert_eq!(total_after_x, 17); // 16 defaults + 1 custom - 5 mirrors + 5 X
 
     // idempotent restart
     app.seed(&db, &clock, dir.path()).await.unwrap();
-    assert_eq!(sources::list(&db).await.unwrap().len(), 16);
+    assert_eq!(sources::list(&db).await.unwrap().len(), 17);
 
     // token removed -> X defaults paused, free Bluesky defaults restored
     let free = NewsApp::new(NewsConfig {
@@ -1042,7 +1042,7 @@ async fn working_x_token_enables_x_defaults_and_removes_bluesky_mirrors_automati
         .unwrap()
         .unwrap();
     assert_eq!(restored.enabled, 1);
-    assert_eq!(sources::list(&db).await.unwrap().len(), 21); // 16 + 5 restored mirrors
+    assert_eq!(sources::list(&db).await.unwrap().len(), 22); // 17 + 5 restored mirrors
     assert!(sources::get(&db, &custom.id).await.unwrap().is_some());
 }
 

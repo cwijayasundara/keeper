@@ -69,9 +69,20 @@ impl fmt::Display for FetchError {
 /// Options for a single fetch. `allow_private` is an explicit opt-in (news polling on intranets and
 /// integration tests): it skips the public-address and 80/443 port restrictions. Scheme, host
 /// syntax, blocked hosts, redirect limits and size caps still apply.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct FetchOptions {
     pub allow_private: bool,
+    /// Body size cap in bytes (defaults to `MAX_BYTES`). News polling raises this for large feeds.
+    pub max_bytes: usize,
+}
+
+impl Default for FetchOptions {
+    fn default() -> Self {
+        FetchOptions {
+            allow_private: false,
+            max_bytes: MAX_BYTES,
+        }
+    }
 }
 
 #[async_trait::async_trait]
@@ -386,12 +397,13 @@ pub async fn fetch_with_options(
             };
             return Err(FetchError::Refused(format!("not a text page ({shown})")));
         }
+        let cap = opts.max_bytes.max(1);
         let mut body_bytes: Vec<u8> = Vec::new();
         let mut cut = false;
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(short_err)?;
-            let remaining = MAX_BYTES.saturating_sub(body_bytes.len());
+            let remaining = cap.saturating_sub(body_bytes.len());
             if chunk.len() > remaining {
                 body_bytes.extend_from_slice(&chunk[..remaining]);
                 cut = true;

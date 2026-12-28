@@ -415,6 +415,7 @@ async fn fetch_options_allow_private_only_when_opted_in() {
         &[],
         FetchOptions {
             allow_private: true,
+            ..Default::default()
         },
     )
     .await
@@ -426,4 +427,38 @@ async fn fetch_options_allow_private_only_when_opted_in() {
         .await
         .unwrap_err();
     assert!(matches!(err, FetchError::Refused(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn fetch_options_respect_custom_max_bytes() {
+    use keeper::web::net::{FetchOptions, fetch_with_options};
+    let big = "a".repeat(2000);
+    let app = axum::Router::new().route(
+        "/big",
+        axum::routing::get({
+            let big = big.clone();
+            move || {
+                let big = big.clone();
+                async move { ([(axum::http::header::CONTENT_TYPE, "text/html")], big) }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let url = format!("http://{addr}/big");
+    let page = fetch_with_options(
+        &url,
+        &[],
+        FetchOptions {
+            allow_private: true,
+            max_bytes: 100,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(page.body.len(), 100);
+    assert!(page.cut);
 }

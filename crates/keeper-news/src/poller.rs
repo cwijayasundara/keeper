@@ -31,10 +31,21 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
+/// News sources may be large (e.g. METR's feed.xml is ~6.6 MB of full-content RSS); allow up to
+/// 12 MB for polling while the general web_fetch tool keeps its 2 MB cap.
+const NEWS_FETCH_MAX_BYTES: usize = 12_000_000;
+
 async fn fetch_page(url: &str, allow_private: bool) -> Result<Page, String> {
-    let page = fetch_with_options(url, &[], FetchOptions { allow_private })
-        .await
-        .map_err(|e| e.to_string())?;
+    let page = fetch_with_options(
+        url,
+        &[],
+        FetchOptions {
+            allow_private,
+            max_bytes: NEWS_FETCH_MAX_BYTES,
+        },
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     if page.status >= 400 {
         return Err(format!("HTTP {}", page.status));
     }

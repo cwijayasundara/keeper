@@ -132,10 +132,10 @@ url = "https://www.anthropic.com/engineering"
     assert_eq!(settings.top_n, 8);
 
     let list = keeper::store::sources::list(&db).await.unwrap();
-    // 5 default web sites + 10 default free follows (5 Bluesky + 3 HN + 2 RSS) + 1 custom
+    // 6 default web sites (incl. METR) + 10 default free follows (5 Bluesky + 3 HN + 2 RSS) + 1 custom
     assert_eq!(
         list.len(),
-        16,
+        17,
         "{:?}",
         list.iter().map(|s| &s.url).collect::<Vec<_>>()
     );
@@ -145,11 +145,12 @@ url = "https://www.anthropic.com/engineering"
         "https://claude.dev/",
         "https://openai.com/news/engineering/",
         "https://blog.google/innovation-and-ai/models-and-research/google-deepmind/",
+        "https://metr.org/",
     ] {
         let s = keeper::store::sources::get_by_url(&db, url)
             .await
             .unwrap()
-            .unwrap();
+            .unwrap_or_else(|| panic!("missing seeded web source {url}"));
         assert_eq!(s.seeded, 1);
     }
     for url in [
@@ -233,7 +234,7 @@ async fn legacy_data_dir_upgrades_to_news_sources_once() {
     let list = keeper::store::sources::list(&db).await.unwrap();
     assert_eq!(
         list.len(),
-        15,
+        16,
         "{:?}",
         list.iter().map(|s| &s.url).collect::<Vec<_>>()
     );
@@ -253,7 +254,7 @@ async fn legacy_data_dir_upgrades_to_news_sources_once() {
 
     // second start is a no-op (no duplicates)
     assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
-    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 15);
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 16);
 }
 
 #[tokio::test]
@@ -264,7 +265,7 @@ async fn existing_news_dir_does_not_reseed_deleted_sources() {
     let clock = Clock::manual(t0());
     assert!(seed_news(&db, &clock, dir.path(), true).await.unwrap());
     let list = keeper::store::sources::list(&db).await.unwrap();
-    assert_eq!(list.len(), 15);
+    assert_eq!(list.len(), 16);
     // user deletes one web source in the UI
     let web = list
         .iter()
@@ -272,7 +273,7 @@ async fn existing_news_dir_does_not_reseed_deleted_sources() {
         .unwrap()
         .clone();
     assert!(keeper::store::sources::delete(&db, &web.id).await.unwrap());
-    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 14);
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 15);
     // simulate an older news binary (profile=news, seeded=1, but no seeded:news key)
     sqlx::query("DELETE FROM meta WHERE key IN ('seeded:news','seeded:news:free')")
         .execute(&db)
@@ -282,7 +283,7 @@ async fn existing_news_dir_does_not_reseed_deleted_sources() {
     let after = keeper::store::sources::list(&db).await.unwrap();
     assert_eq!(
         after.len(),
-        14,
+        15,
         "deleted web source must not come back, existing free follows kept"
     );
     assert!(after.iter().all(|s| s.id != web.id));
@@ -318,18 +319,18 @@ async fn existing_news_dir_gains_default_free_follows_once() {
         .execute(&db)
         .await
         .unwrap();
-    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 5);
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 6);
     // next start imports the free follows once
     assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
     let after = keeper::store::sources::list(&db).await.unwrap();
-    assert_eq!(after.len(), 15);
+    assert_eq!(after.len(), 16);
     assert_eq!(after.iter().filter(|s| s.kind == "bluesky").count(), 5);
     assert_eq!(after.iter().filter(|s| s.kind == "hn").count(), 3);
     // a later restart never re-adds a deleted free source
     let b = after.iter().find(|s| s.kind == "bluesky").unwrap().clone();
     keeper::store::sources::delete(&db, &b.id).await.unwrap();
     assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
-    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 14);
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 15);
 }
 
 #[tokio::test]
@@ -356,4 +357,40 @@ async fn existing_assistant_dir_does_not_reseed_deleted_notes() {
         "deleted note must not come back"
     );
     assert_eq!(events::list(&db, None, 10).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn existing_news_dir_gains_metr_source_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = connect(&dir.path().join("t.db")).await.unwrap();
+    migrate(&db).await.unwrap();
+    let clock = Clock::manual(t0());
+    assert!(seed_news(&db, &clock, dir.path(), true).await.unwrap());
+    let metr = keeper::store::sources::get_by_url(&db, "https://metr.org/")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(metr.name, "METR");
+    assert_eq!(metr.kind, "auto");
+    // simulate a data dir from before METR was a default source
+    keeper::store::sources::delete(&db, &metr.id).await.unwrap();
+    sqlx::query("DELETE FROM meta WHERE key='seeded:news:metr'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 15);
+    // next start adds it once
+    assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
+    let restored = keeper::store::sources::get_by_url(&db, "https://metr.org/")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored.seeded, 1);
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 16);
+    // deleting it later is not undone
+    keeper::store::sources::delete(&db, &restored.id)
+        .await
+        .unwrap();
+    assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 15);
 }

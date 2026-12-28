@@ -255,7 +255,7 @@ A fresh `news` data dir seeds (marked `seeded=1`, editable/deletable in **Source
 
 Default sources are **X-aware and switch automatically** on startup:
 
-- **Always**: the 5 web sites above, **Hacker News** searches (`kind = "hn"`: `OpenAI`,
+- **Always**: the 6 web sites above, **Hacker News** searches (`kind = "hn"`: `OpenAI`,
   `Anthropic`, `AI agents`) and two RSS blogs (LangChain Blog
   `https://blog.langchain.com/rss.xml`, Addy Osmani Blog `https://addyosmani.com/feed.xml`).
 - **When no working `X_BEARER_TOKEN` is configured** (missing, invalid, or no credits): five
@@ -397,7 +397,9 @@ maps posts to `https://x.com/<handle>/status/<id>`.
    with bounded concurrency (4). `kind = "x"` uses the official X API v2 (cached user
    id + `since_id`), `kind = "bluesky"` the public Bluesky AppView API, `kind = "hn"`
    the Algolia HN search API (`since` cursor); everything else uses the feed/HTML path
-   below (RSS/Atom entries are capped to the source `max_items`).
+   below (RSS/Atom entries are capped to the source `max_items`). News polling allows
+   feed/page bodies up to 12 MB (METR's full-content RSS feed is ~6.6 MB) while the
+   `web_fetch` tool keeps its 2 MB cap.
 2. **Auto discovery**: fetch the source URL. If the body parses as a feed, use it.
    Otherwise look for `<link rel="alternate" type="application/rss+xml|atom+xml">`
    and for feed-like `href`s (`/rss/`, `/feed.xml`, `…`), preferring one in the
