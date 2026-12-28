@@ -9,6 +9,7 @@ pub async fn get(db: &Db, key: &str) -> anyhow::Result<Option<String>> {
 }
 
 pub async fn set(db: &Db, key: &str, value: &str) -> anyhow::Result<()> {
+    let _w = crate::db::write_guard().await;
     sqlx::query(
         "INSERT INTO meta(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
     )

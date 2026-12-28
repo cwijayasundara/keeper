@@ -33,20 +33,12 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
     let session_id = batch.session_id.clone();
     let event_ids: Vec<i64> = batch.events.iter().map(|e| e.id).collect();
 
-    let is_dream = batch.events.iter().any(|e| e.kind == "dream");
-    let is_resume = batch
-        .events
-        .iter()
-        .any(|e| e.kind == "approval_decision" || e.kind == "resume");
-    let trigger = if is_dream {
-        "dream"
-    } else if is_resume {
-        "resume"
-    } else {
-        "event"
+    // The run row was created atomically with the claim.
+    let Some(run) = runs::get(deps.db, &batch.run_id).await? else {
+        anyhow::bail!("claimed batch references missing run {}", batch.run_id);
     };
-
-    let run = runs::create(deps.db, &session_id, trigger, now).await?;
+    let trigger = run.trigger.clone();
+    let is_dream = trigger == "dream";
     tracing::info!(
         run_id = %run.id,
         session = %session_id,
@@ -213,11 +205,15 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
                 );
                 return finish_ok(deps, &run, &session_id, &event_ids, "quiet", now).await;
             }
-            let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
-            tx_insert_message(&mut tx, &session_id, Some(&run.id), &msg, now).await?;
-            let outbox_id =
-                tx_push_outbox(&mut tx, Some(&run.id), &session_id, &final_text, now).await?;
-            tx.commit().await?;
+            let outbox_id = {
+                let _w = crate::db::write_guard().await;
+                let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
+                tx_insert_message(&mut tx, &session_id, Some(&run.id), &msg, now).await?;
+                let id =
+                    tx_push_outbox(&mut tx, Some(&run.id), &session_id, &final_text, now).await?;
+                tx.commit().await?;
+                id
+            };
             deps.bus.publish(
                 "message",
                 json!({"session_id": session_id, "run_id": run.id}),
@@ -364,6 +360,7 @@ async fn handle_calls(
             deferred_index: i,
             approval_id: approval_id.clone(),
         };
+        let _w = crate::db::write_guard().await;
         let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
         if persist_assistant {
             tx_insert_message(&mut tx, session_id, Some(&run.id), &assistant_msg, now).await?;
@@ -416,6 +413,7 @@ async fn handle_calls(
         any_memory |= out.memory_changed;
         outs.push(out);
     }
+    let _w = crate::db::write_guard().await;
     let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
     if persist_assistant {
         tx_insert_message(&mut tx, session_id, Some(&run.id), &assistant_msg, now).await?;
@@ -523,6 +521,7 @@ async fn resolve_pending(
             deferred_index: j,
             approval_id: approval_id.clone(),
         };
+        let _w = crate::db::write_guard().await;
         let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
         for out in prefix_out.iter().chain(suffix_prefix.iter()) {
             tx_insert_message(&mut tx, &session_id, Some(&run.id), &out.msg, now).await?;
@@ -574,6 +573,7 @@ async fn resolve_pending(
         suffix_out.push(execute_call(deps, &run.id, &session_id, c, false, offers(&c.name)).await);
     }
     let mut any_memory = false;
+    let _w = crate::db::write_guard().await;
     let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
     for out in prefix_out.iter().chain(suffix_out.iter()) {
         any_memory |= out.memory_changed;
@@ -649,6 +649,7 @@ async fn finish_ok(
     outcome: &str,
     now: i64,
 ) -> anyhow::Result<Run> {
+    let _w = crate::db::write_guard().await;
     let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
     tx_mark_events_done(&mut tx, event_ids).await?;
     tx_touch_session(&mut tx, session_id, now).await?;
@@ -674,6 +675,7 @@ async fn terminal_failure(
     now: i64,
 ) -> anyhow::Result<Run> {
     let body = format!("Run failed: {error}");
+    let _w = crate::db::write_guard().await;
     let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
     tx_mark_events_done(&mut tx, event_ids).await?;
     let outbox_id = tx_push_outbox(&mut tx, Some(&run.id), session_id, &body, now).await?;
@@ -701,6 +703,7 @@ async fn abort_with_resume(
     reason: &str,
     now: i64,
 ) -> anyhow::Result<Run> {
+    let _w = crate::db::write_guard().await;
     let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
     tx_mark_events_done(&mut tx, event_ids).await?;
     tx_finish(

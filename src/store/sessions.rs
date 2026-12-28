@@ -39,6 +39,7 @@ pub async fn create(db: &Db, title: &str, now: i64) -> anyhow::Result<Session> {
 }
 
 pub async fn create_with_id(db: &Db, id: &str, title: &str, now: i64) -> anyhow::Result<Session> {
+    let _w = crate::db::write_guard().await;
     sqlx::query("INSERT INTO sessions(id, title, created_at, last_active_at) VALUES(?,?,?,?)")
         .bind(id)
         .bind(title)
@@ -76,6 +77,7 @@ pub async fn list(db: &Db) -> anyhow::Result<Vec<Session>> {
 }
 
 pub async fn touch(db: &Db, id: &str, now: i64) -> anyhow::Result<()> {
+    let _w = crate::db::write_guard().await;
     sqlx::query("UPDATE sessions SET last_active_at=? WHERE id=?")
         .bind(now)
         .bind(id)
@@ -85,6 +87,7 @@ pub async fn touch(db: &Db, id: &str, now: i64) -> anyhow::Result<()> {
 }
 
 pub async fn set_summary(db: &Db, id: &str, summary: Option<&str>) -> anyhow::Result<()> {
+    let _w = crate::db::write_guard().await;
     sqlx::query("UPDATE sessions SET summary=? WHERE id=?")
         .bind(summary)
         .bind(id)
@@ -98,6 +101,7 @@ pub async fn set_pending_tool(
     id: &str,
     pending: Option<&PendingTool>,
 ) -> anyhow::Result<()> {
+    let _w = crate::db::write_guard().await;
     let json = match pending {
         Some(p) => Some(serde_json::to_string(p)?),
         None => None,
@@ -117,6 +121,7 @@ pub async fn append_message(
     msg: &ChatMessage,
     now: i64,
 ) -> anyhow::Result<()> {
+    let _w = crate::db::write_guard().await;
     let role = serde_json::to_value(msg.role)?;
     let role = role.as_str().unwrap_or("user").to_string();
     let content = serde_json::to_string(msg)?;

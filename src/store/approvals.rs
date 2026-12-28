@@ -53,6 +53,7 @@ pub async fn create(
     args: &Value,
     now: i64,
 ) -> anyhow::Result<Approval> {
+    let _w = crate::db::write_guard().await;
     let id = uuid::Uuid::new_v4().to_string();
     let args_json = serde_json::to_string(args)?;
     sqlx::query(
@@ -124,6 +125,7 @@ pub async fn pending_for_session(db: &Db, session_id: &str) -> anyhow::Result<Op
 }
 
 pub async fn decide(db: &Db, id: &str, decision: &str, now: i64) -> anyhow::Result<Approval> {
+    let _w = crate::db::write_guard().await;
     if decision != "approved" && decision != "denied" {
         anyhow::bail!("invalid decision: {decision}");
     }

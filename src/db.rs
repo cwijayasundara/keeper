@@ -2,9 +2,21 @@ use anyhow::Context;
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::Duration;
+use tokio::sync::{Mutex, MutexGuard};
 
 pub type Db = SqlitePool;
+
+/// One process-wide FIFO write lock: writers queue in tokio instead of sleeping in SQLite's busy
+/// handler (which burns latency in 1..100 ms steps), and no pooled thread blocks on a SQLite lock.
+/// WAL lets readers proceed concurrently on the rest of the pool.
+static WRITE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+/// Acquire the serialized write slot. Hold it only around write statements / a transaction.
+pub async fn write_guard() -> MutexGuard<'static, ()> {
+    WRITE_LOCK.get_or_init(|| Mutex::new(())).lock().await
+}
 
 const DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, kind TEXT NOT NULL, session_id TEXT, priority INTEGER NOT NULL, payload TEXT NOT NULL, dedupe_key TEXT UNIQUE, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, run_id TEXT, created_at INTEGER NOT NULL, claimed_at INTEGER);
@@ -20,6 +32,7 @@ CREATE TABLE IF NOT EXISTS memory_versions(path TEXT NOT NULL, version INTEGER N
 CREATE TABLE IF NOT EXISTS workspace_notes(name TEXT PRIMARY KEY, content TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sent_reminders(id INTEGER PRIMARY KEY AUTOINCREMENT, commitment TEXT NOT NULL, note TEXT NOT NULL, sent_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS model_usage(hour INTEGER PRIMARY KEY, calls INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS idx_events_status_session ON events(status, session_id, priority);
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
 CREATE INDEX IF NOT EXISTS idx_runs_session_status ON runs(session_id, status);
@@ -28,6 +41,9 @@ CREATE INDEX IF NOT EXISTS idx_steps_kind_created ON steps(kind, created_at);
 CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status, id);
 CREATE INDEX IF NOT EXISTS idx_timers_status_fire ON timers(status, fire_at);
 CREATE INDEX IF NOT EXISTS idx_approvals_session_status ON approvals(session_id, status);
+CREATE INDEX IF NOT EXISTS idx_runs_started ON runs(started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_last_active ON sessions(last_active_at DESC);
+CREATE INDEX IF NOT EXISTS idx_approvals_created ON approvals(created_at DESC);
 "#;
 
 pub async fn connect(path: &Path) -> anyhow::Result<Db> {
@@ -39,10 +55,14 @@ pub async fn connect(path: &Path) -> anyhow::Result<Db> {
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
-        .busy_timeout(Duration::from_millis(5000))
-        .foreign_keys(true);
+        .busy_timeout(Duration::from_millis(2000))
+        .foreign_keys(true)
+        // Working set of indexes/messages outgrows SQLite's 2 MB default quickly; a 16 MB page
+        // cache + read-only mmap of the main DB keeps hot lookups off the syscall path.
+        .pragma("cache_size", "-16384")
+        .pragma("mmap_size", "268435456");
     SqlitePoolOptions::new()
-        .max_connections(4)
+        .max_connections(12)
         .connect_with(opts)
         .await
         .with_context(|| format!("connect sqlite at {}", path.display()))

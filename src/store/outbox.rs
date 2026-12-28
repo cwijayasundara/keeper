@@ -20,6 +20,7 @@ pub async fn push(
     body: &str,
     now: i64,
 ) -> anyhow::Result<i64> {
+    let _w = crate::db::write_guard().await;
     let res = sqlx::query(
         "INSERT INTO outbox(run_id, session_id, body, status, created_at) VALUES(?,?,?,'pending',?)",
     )
@@ -43,6 +44,7 @@ pub async fn pending(db: &Db, limit: i64) -> anyhow::Result<Vec<OutboxItem>> {
 }
 
 pub async fn mark_delivered(db: &Db, id: i64, now: i64) -> anyhow::Result<()> {
+    let _w = crate::db::write_guard().await;
     sqlx::query(
         "UPDATE outbox SET status='delivered', delivered_at=? WHERE id=? AND status='pending'",
     )

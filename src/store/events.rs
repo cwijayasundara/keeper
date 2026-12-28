@@ -2,7 +2,6 @@ use crate::db::Db;
 use anyhow::Context;
 use serde_json::Value;
 use sqlx::FromRow;
-use std::collections::HashMap;
 
 pub const PRIORITY_HUMAN: i64 = 10;
 pub const PRIORITY_RESUME: i64 = 15;
@@ -41,6 +40,9 @@ pub struct Event {
 #[derive(Clone, Debug)]
 pub struct ClaimedBatch {
     pub session_id: String,
+    /// The run row is created inside the claim transaction so a second worker can never start a
+    /// second run for the same session.
+    pub run_id: String,
     pub events: Vec<Event>,
 }
 
@@ -92,6 +94,7 @@ pub fn priority_for(kind: &str) -> i64 {
 
 /// Enqueue an event. Returns `None` when a dedupe_key collides with an existing row.
 pub async fn enqueue(db: &Db, ev: NewEvent, now: i64) -> anyhow::Result<Option<i64>> {
+    let _w = crate::db::write_guard().await;
     let payload = serde_json::to_string(&ev.payload)?;
     let res = sqlx::query(
         "INSERT INTO events(source, kind, session_id, priority, payload, dedupe_key, status, attempts, created_at)
@@ -113,65 +116,76 @@ pub async fn enqueue(db: &Db, ev: NewEvent, now: i64) -> anyhow::Result<Option<i
     Ok(Some(res.last_insert_rowid()))
 }
 
-/// Claim the highest-priority free session's pending events as one batch.
+/// Claim the highest-priority free session's pending events as one batch, creating its run row
+/// atomically (so busy/awaiting-approval/one-active-run invariants hold across worker tasks).
+///
+/// Selection happens in SQL (indexed) rather than by loading every pending event: with thousands
+/// of queued sessions each claim stays O(log n) instead of O(n).
 pub async fn claim_batch(db: &Db, now: i64) -> anyhow::Result<Option<ClaimedBatch>> {
+    let _w = crate::db::write_guard().await;
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
 
-    let rows: Vec<EventRow> = sqlx::query_as(
-        "SELECT id, source, kind, session_id, priority, payload, status, attempts, run_id, created_at, claimed_at FROM events WHERE status='pending' AND attempts < ?",
+    // Best session that has claimable pending events: not busy with a running run, and if it has
+    // an undecided approval, only its approval_decision event is claimable.
+    let candidate: Option<(String, i64, i64)> = sqlx::query_as(
+        "SELECT e.session_id, MIN(e.priority), MIN(e.id)
+         FROM events e
+         WHERE e.status='pending' AND e.attempts < ? AND e.session_id IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.session_id = e.session_id AND r.status='running')
+           AND (e.kind = 'approval_decision'
+                OR NOT EXISTS (SELECT 1 FROM approvals a WHERE a.session_id = e.session_id AND a.status='pending'))
+         GROUP BY e.session_id
+         ORDER BY MIN(e.priority) ASC, MIN(e.id) ASC
+         LIMIT 1",
     )
     .bind(MAX_ATTEMPTS)
-    .fetch_all(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
 
-    if rows.is_empty() {
-        return Ok(None);
-    }
+    // Sessions not yet assigned (NULL) form their own candidate group.
+    let null_candidate: Option<(Option<i64>, Option<i64>)> = sqlx::query_as(
+        "SELECT MIN(priority), MIN(id) FROM events
+         WHERE status='pending' AND attempts < ? AND session_id IS NULL",
+    )
+    .bind(MAX_ATTEMPTS)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let null_tuple = match null_candidate {
+        Some((Some(p), Some(id))) => Some((p, id)),
+        _ => None,
+    };
 
-    let busy: Vec<String> =
-        sqlx::query_scalar("SELECT DISTINCT session_id FROM runs WHERE status='running'")
-            .fetch_all(&mut *tx)
-            .await?;
-
-    // Sessions with an undecided approval only accept their approval_decision event; everything
-    // else for that session waits until the resume run finishes.
-    let awaiting: Vec<String> =
-        sqlx::query_scalar("SELECT DISTINCT session_id FROM approvals WHERE status='pending'")
-            .fetch_all(&mut *tx)
-            .await?;
-
-    let mut groups: HashMap<Option<String>, (i64, i64)> = HashMap::new();
-    for r in &rows {
-        if let Some(sid) = &r.session_id {
-            if busy.contains(sid) {
-                continue;
-            }
-            if awaiting.contains(sid) && r.kind != "approval_decision" {
-                continue;
+    let chosen: Option<Option<String>> = match (&candidate, null_tuple) {
+        (None, None) => None,
+        (Some((sid, _, _)), None) => Some(Some(sid.clone())),
+        (None, Some(_)) => Some(None),
+        (Some((sid, p, id)), Some((np, nid))) => {
+            if (np, nid) < (*p, *id) {
+                Some(None)
+            } else {
+                Some(Some(sid.clone()))
             }
         }
-        let entry = groups
-            .entry(r.session_id.clone())
-            .or_insert((r.priority, r.id));
-        if r.priority < entry.0 || (r.priority == entry.0 && r.id < entry.1) {
-            *entry = (r.priority, r.id);
-        }
-    }
-
-    let best = groups.into_iter().min_by_key(|(_, (p, id))| (*p, *id));
-    let Some((key, _)) = best else {
+    };
+    let Some(key) = chosen else {
         return Ok(None);
     };
 
     let session_id = match key {
         Some(sid) => sid,
         None => {
-            let first = rows
-                .iter()
-                .filter(|r| r.session_id.is_none())
-                .min_by_key(|r| (r.priority, r.id))
-                .unwrap();
-            let payload: Value = serde_json::from_str(&first.payload).unwrap_or(Value::Null);
+            let first: Option<(i64, String)> = sqlx::query_as(
+                "SELECT id, payload FROM events
+                 WHERE status='pending' AND attempts < ? AND session_id IS NULL
+                 ORDER BY priority ASC, id ASC LIMIT 1",
+            )
+            .bind(MAX_ATTEMPTS)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let Some((_, payload_text)) = first else {
+                return Ok(None);
+            };
+            let payload: Value = serde_json::from_str(&payload_text).unwrap_or(Value::Null);
             let title_text = payload
                 .get("text")
                 .and_then(|v| v.as_str())
@@ -202,8 +216,14 @@ pub async fn claim_batch(db: &Db, now: i64) -> anyhow::Result<Option<ClaimedBatc
         }
     };
 
-    let only_decisions = awaiting.contains(&session_id);
-    let candidates: Vec<(i64, String, String)> = sqlx::query_as(
+    let only_decisions: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM approvals WHERE session_id=? AND status='pending')",
+    )
+    .bind(&session_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
         "SELECT id, kind, source FROM events
          WHERE status='pending' AND attempts < ? AND session_id = ?
          ORDER BY priority ASC, id ASC",
@@ -212,55 +232,83 @@ pub async fn claim_batch(db: &Db, now: i64) -> anyhow::Result<Option<ClaimedBatc
     .bind(&session_id)
     .fetch_all(&mut *tx)
     .await?;
-    let allowed: Vec<(i64, String, String)> = candidates
+
+    let allowed: Vec<(i64, String, String)> = rows
         .into_iter()
-        .filter(|(_, kind, _)| !only_decisions || kind == "approval_decision")
+        .filter(|(_, kind, _)| only_decisions == 0 || kind == "approval_decision")
         .collect();
+
     // Interactive fast path: pending human messages run as their own batch first, never merged
-    // with queued timers/resumes, so the user gets the model's full attention. Approval decisions
-    // ride along (they only resolve the pending tool call before the message is handled).
-    let human: Vec<i64> = allowed
+    // with queued timers/resumes; approval decisions ride along to resolve a deferred tool call.
+    let human: Vec<(i64, String, String)> = allowed
         .iter()
         .filter(|(_, kind, source)| {
             kind == "approval_decision" || (kind == "message" && source == "human")
         })
-        .map(|(id, _, _)| *id)
+        .cloned()
         .collect();
-    let has_human = human.iter().any(|id| {
-        allowed
-            .iter()
-            .any(|(i, kind, source)| i == id && kind == "message" && source == "human")
-    });
-    let ids: Vec<i64> = if has_human {
-        human
+    let has_human = human
+        .iter()
+        .any(|(_, kind, source)| kind == "message" && source == "human");
+    let chosen_rows = if has_human { human } else { allowed };
+    if chosen_rows.is_empty() {
+        return Ok(None);
+    }
+
+    let trigger = if chosen_rows.iter().any(|(_, kind, _)| kind == "dream") {
+        "dream"
+    } else if chosen_rows
+        .iter()
+        .any(|(_, kind, _)| kind == "approval_decision" || kind == "resume")
+    {
+        "resume"
     } else {
-        allowed.iter().map(|(id, _, _)| *id).collect()
+        "event"
     };
 
-    for id in &ids {
+    let run_id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO runs(id, session_id, trigger, status, started_at) VALUES(?,?,?,'running',?)",
+    )
+    .bind(&run_id)
+    .bind(&session_id)
+    .bind(trigger)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+
+    for (id, _, _) in &chosen_rows {
         sqlx::query(
-            "UPDATE events SET status='claimed', attempts = attempts + 1, claimed_at=? WHERE id=?",
+            "UPDATE events SET status='claimed', attempts = attempts + 1, claimed_at=?, run_id=? WHERE id=?",
         )
         .bind(now)
+        .bind(&run_id)
         .bind(id)
         .execute(&mut *tx)
         .await?;
     }
 
-    let mut events = Vec::with_capacity(ids.len());
-    for id in &ids {
-        let row: EventRow = sqlx::query_as("SELECT id, source, kind, session_id, priority, payload, status, attempts, run_id, created_at, claimed_at FROM events WHERE id=?")
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
+    let mut events = Vec::with_capacity(chosen_rows.len());
+    for (id, _, _) in &chosen_rows {
+        let row: EventRow = sqlx::query_as(
+            "SELECT id, source, kind, session_id, priority, payload, status, attempts, run_id, created_at, claimed_at FROM events WHERE id=?",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
         events.push(row.into_event()?);
     }
 
     tx.commit().await?;
-    Ok(Some(ClaimedBatch { session_id, events }))
+    Ok(Some(ClaimedBatch {
+        session_id,
+        run_id,
+        events,
+    }))
 }
 
 pub async fn mark_done(db: &Db, ids: &[i64]) -> anyhow::Result<()> {
+    let _w = crate::db::write_guard().await;
     for id in ids {
         sqlx::query("UPDATE events SET status='done' WHERE id=?")
             .bind(id)
@@ -272,6 +320,7 @@ pub async fn mark_done(db: &Db, ids: &[i64]) -> anyhow::Result<()> {
 
 /// Mark all currently claimed events of a session done (used by crash recovery).
 pub async fn mark_done_for_session(db: &Db, session_id: &str) -> anyhow::Result<u64> {
+    let _w = crate::db::write_guard().await;
     let res =
         sqlx::query("UPDATE events SET status='done' WHERE status='claimed' AND session_id=?")
             .bind(session_id)
@@ -280,11 +329,22 @@ pub async fn mark_done_for_session(db: &Db, session_id: &str) -> anyhow::Result<
     Ok(res.rows_affected())
 }
 
-pub async fn release_retry_or_fail(db: &Db, ids: &[i64]) -> anyhow::Result<()> {
+pub async fn release_retry_or_fail(db: &Db, ids: &[i64], now: i64) -> anyhow::Result<()> {
+    let _w = crate::db::write_guard().await;
     for id in ids {
+        // A run whose batch could not be processed is finished here so the session is not left
+        // busy forever.
+        sqlx::query(
+            "UPDATE runs SET status='failed', outcome='failed', error='worker_error', ended_at=?
+             WHERE status='running' AND id = (SELECT run_id FROM events WHERE id=?)",
+        )
+        .bind(now)
+        .bind(id)
+        .execute(db)
+        .await?;
         sqlx::query(
             "UPDATE events SET status = CASE WHEN attempts >= ? THEN 'failed' ELSE 'pending' END,
-                    run_id = NULL, claimed_at = NULL WHERE id=?",
+                    claimed_at = NULL WHERE id=?",
         )
         .bind(MAX_ATTEMPTS)
         .bind(id)

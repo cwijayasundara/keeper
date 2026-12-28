@@ -45,16 +45,22 @@ struct ServeArgs {
     openai_api_key: String,
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
     seed: bool,
+    /// Concurrent run workers (one run at a time per session; different sessions run in parallel)
+    #[arg(long, env = "KEEPER_RUN_WORKERS", default_value_t = 4)]
+    run_workers: usize,
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    // Non-blocking writer: request/run logging never blocks a tokio worker on stdout.
+    let (log_writer, _log_guard) = tracing_appender::non_blocking(std::io::stdout());
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_target(false)
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
+        .with_writer(log_writer)
         .init();
 
     let cli = Cli::parse();
@@ -94,6 +100,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     config.api_key = resolved.api_key;
     config.model = resolved.model;
     config.seed = args.seed;
+    config.run_workers = args.run_workers.max(1);
 
     tracing::info!(
         provider = config.provider.name(),

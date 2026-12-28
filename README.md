@@ -173,6 +173,15 @@ A human message is never queued behind background work:
 
 Measured on this machine (mock provider): `POST` → assistant reply p50 ≈ 5 ms; `N=100 scripts/bench.sh` → 100 runs in ~0.15 s, enqueue p50 ≈ 4 ms. With Fireworks, the remaining latency is provider round-trips (≈0.5–4 s per model call); a human message arriving during a 25 s boot scan was answered in 6.4 s with the scan preempted after 2 calls and resumed later in 1 call.
 
+## Performance & load testing
+
+Tuned for 1000 concurrent requests; reproducible with `scripts/loadtest.sh` + `examples/loadtest.rs` (scenarios: `http-post`, `http-read`, `e2e`, `sse`). Report with full before/after numbers and Python/LangChain comparison methodology: [`docs/perf/2026-12-28-loadtest-report.md`](docs/perf/2026-12-28-loadtest-report.md).
+
+- One process-wide FIFO **write lock** in front of SQLite writes (writers queue in tokio instead of busy-sleeping in SQLite), a 12-connection WAL pool for readers, 16 MB page cache + read-only mmap.
+- Claiming is SQL-side (indexed, `LIMIT 1`) and creates the `run` row atomically; multiple run workers (`--run-workers`, default 4) process different sessions in parallel while one session still runs one batch at a time; enqueue wakes workers immediately via `Notify`.
+- Budget guard uses hourly usage buckets; list endpoints use indexed/rowid ordering; the dispatcher drains continuously; logs go through a non-blocking writer.
+- Measured here (mock provider, 1000 concurrent): enqueue **~11.6k req/s** (p50 48 ms, max 78 ms), session reads **~10.6k req/s**, end-to-end **~860–990 runs/s** (p50 ~0.6 s), 0 errors, RSS plateau ~100–190 MB.
+
 ## Logging
 
 `keeper serve` logs HTTP requests, inbox claims, run lifecycle (started / model call / finished with status, outcome, model calls, wall time), timers fired, outbox deliveries, approvals, and kill-switch transitions to stdout (`RUST_LOG` default `info`). The console shows a red banner whenever the kill switch is engaged, so queued-but-unprocessed messages are never silent. See [TESTING.md](TESTING.md#5-reading-the-server-logs) for annotated examples.

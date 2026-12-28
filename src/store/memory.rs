@@ -73,6 +73,7 @@ pub async fn put(
     run_id: Option<&str>,
     now: i64,
 ) -> anyhow::Result<MemoryFile> {
+    let _w = crate::db::write_guard().await;
     if !valid_path(path) {
         anyhow::bail!("invalid memory path: {path}");
     }
@@ -116,6 +117,7 @@ pub async fn put(
 }
 
 pub async fn delete(db: &Db, path: &str, run_id: Option<&str>, now: i64) -> anyhow::Result<bool> {
+    let _w = crate::db::write_guard().await;
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let current: Option<i64> = sqlx::query_scalar("SELECT version FROM memory_files WHERE path=?")
         .bind(path)

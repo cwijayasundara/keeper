@@ -119,10 +119,12 @@ allow_hosts = []
     }
 }
 
+/// Model calls in the trailing hour, from hourly usage buckets (O(1) rows, indexed).
 pub async fn model_calls_last_hour(db: &Db, now_ms: i64) -> anyhow::Result<i64> {
+    let since_hour = (now_ms - 3_600_000).div_euclid(3_600_000);
     let count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM steps WHERE kind='model' AND created_at >= ?")
-            .bind(now_ms - 3_600_000)
+        sqlx::query_scalar("SELECT COALESCE(SUM(calls), 0) FROM model_usage WHERE hour >= ?")
+            .bind(since_hour)
             .fetch_one(db)
             .await?;
     Ok(count)

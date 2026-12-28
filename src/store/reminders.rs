@@ -9,6 +9,7 @@ pub struct SentReminder {
 }
 
 pub async fn record(db: &Db, commitment: &str, note: &str, now: i64) -> anyhow::Result<i64> {
+    let _w = crate::db::write_guard().await;
     let res = sqlx::query("INSERT INTO sent_reminders(commitment, note, sent_at) VALUES(?,?,?)")
         .bind(commitment)
         .bind(note)

@@ -1,7 +1,6 @@
 use crate::db::Db;
 use crate::model::{ChatMessage, CompletionRequest, Provider, ToolSpec};
 use crate::store::events::Event;
-use crate::store::memory;
 use crate::store::runs::{self, NewStep};
 use crate::store::sessions::{self, Session};
 use std::time::Instant;
@@ -36,10 +35,17 @@ pub fn system_prompt(now_ms: i64, memory_block: &str, summary: Option<&str>) -> 
 }
 
 pub async fn memory_block(db: &Db) -> anyhow::Result<String> {
+    // One query instead of four: this runs on every wake-up.
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT path, content FROM memory_files
+         WHERE path IN ('instructions.md', 'HEARTBEAT.md', 'notes.md', 'MEMORY.md')",
+    )
+    .fetch_all(db)
+    .await?;
     let mut out = String::new();
     for path in ["instructions.md", "HEARTBEAT.md", "notes.md", "MEMORY.md"] {
-        if let Some(f) = memory::get(db, path).await? {
-            out.push_str(&format!("## {}\n{}\n\n", f.path, f.content));
+        if let Some((_, content)) = rows.iter().find(|(p, _)| p == path) {
+            out.push_str(&format!("## {path}\n{content}\n\n"));
         }
     }
     Ok(out)

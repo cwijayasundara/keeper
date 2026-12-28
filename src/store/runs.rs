@@ -41,6 +41,7 @@ pub struct NewStep {
 }
 
 pub async fn create(db: &Db, session_id: &str, trigger: &str, now: i64) -> anyhow::Result<Run> {
+    let _w = crate::db::write_guard().await;
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query(
         "INSERT INTO runs(id, session_id, trigger, status, started_at) VALUES(?,?,?,'running',?)",
@@ -77,7 +78,9 @@ pub async fn get(db: &Db, id: &str) -> anyhow::Result<Option<Run>> {
 
 pub async fn list(db: &Db, limit: i64) -> anyhow::Result<Vec<Run>> {
     let rows = sqlx::query_as::<_, Run>(
-        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error FROM runs ORDER BY started_at DESC, rowid DESC LIMIT ?",
+        // Newest first by insertion order: O(limit) with the rowid index even when many runs
+        // share the same simulated timestamp (no full-table sort).
+        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error FROM runs ORDER BY rowid DESC LIMIT ?",
     )
     .bind(limit)
     .fetch_all(db)
@@ -86,6 +89,7 @@ pub async fn list(db: &Db, limit: i64) -> anyhow::Result<Vec<Run>> {
 }
 
 pub async fn append_step(db: &Db, run_id: &str, step: NewStep, now: i64) -> anyhow::Result<Step> {
+    let _w = crate::db::write_guard().await;
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let seq: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(seq) + 1, 0) FROM steps WHERE run_id=?")
         .bind(run_id)
@@ -106,6 +110,17 @@ pub async fn append_step(db: &Db, run_id: &str, step: NewStep, now: i64) -> anyh
     .bind(now)
     .execute(&mut *tx)
     .await?;
+    if step.kind == "model" {
+        // O(1) hourly usage bucket for the budget guard (no COUNT over the steps table).
+        let hour = now.div_euclid(3_600_000);
+        sqlx::query(
+            "INSERT INTO model_usage(hour, calls) VALUES(?, 1)
+             ON CONFLICT(hour) DO UPDATE SET calls = calls + 1",
+        )
+        .bind(hour)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(Step {
         id: res.last_insert_rowid(),
@@ -139,6 +154,7 @@ pub async fn finish(
     error: Option<&str>,
     now: i64,
 ) -> anyhow::Result<()> {
+    let _w = crate::db::write_guard().await;
     let steps_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM steps WHERE run_id=?")
         .bind(id)
         .fetch_one(db)

@@ -33,6 +33,7 @@ pub struct NewTimer {
 }
 
 pub async fn create(db: &Db, t: NewTimer, now: i64) -> anyhow::Result<Timer> {
+    let _w = crate::db::write_guard().await;
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query(
         "INSERT INTO timers(id, kind, action, prompt, session_id, fire_at, cron, status, seeded, created_by_run, created_at)
@@ -76,6 +77,7 @@ pub async fn list(db: &Db) -> anyhow::Result<Vec<Timer>> {
 }
 
 pub async fn cancel(db: &Db, id: &str) -> anyhow::Result<bool> {
+    let _w = crate::db::write_guard().await;
     let res = sqlx::query("UPDATE timers SET status='cancelled' WHERE id=? AND status='active'")
         .bind(id)
         .execute(db)
@@ -95,6 +97,7 @@ pub async fn due(db: &Db, now: i64) -> anyhow::Result<Vec<Timer>> {
 }
 
 pub async fn mark_fired(db: &Db, t: &Timer, now: i64) -> anyhow::Result<()> {
+    let _w = crate::db::write_guard().await;
     match t.kind.as_str() {
         "followup" => {
             sqlx::query("UPDATE timers SET status='done', last_fired_at=? WHERE id=?")

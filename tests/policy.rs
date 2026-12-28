@@ -63,10 +63,11 @@ async fn model_calls_last_hour_counts_recent_model_steps() {
         .execute(&db)
         .await
         .unwrap();
+    // Two model steps this hour, one model step 3 hours ago, one tool step this hour.
     for (kind, created) in [
         ("model", now - 1000),
         ("model", now - 1000),
-        ("model", now - 4_000_000),
+        ("model", now - 10_800_000),
         ("tool", now - 1000),
     ] {
         sqlx::query(
@@ -77,6 +78,14 @@ async fn model_calls_last_hour_counts_recent_model_steps() {
         .execute(&db)
         .await
         .unwrap();
+        if kind == "model" {
+            let hour = created.div_euclid(3_600_000);
+            sqlx::query("INSERT INTO model_usage(hour, calls) VALUES(?, 1) ON CONFLICT(hour) DO UPDATE SET calls = calls + 1")
+                .bind(hour)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
     }
     assert_eq!(model_calls_last_hour(&db, now).await.unwrap(), 2);
 }

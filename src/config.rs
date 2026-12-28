@@ -104,6 +104,7 @@ pub struct Config {
     pub api_key: String,
     pub model: String,
     pub seed: bool,
+    pub run_workers: usize,
 }
 
 impl Config {
@@ -120,6 +121,7 @@ impl Config {
             api_key: String::new(),
             model: String::new(),
             seed: true,
+            run_workers: 4,
         }
     }
 }

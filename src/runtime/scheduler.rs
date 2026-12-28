@@ -7,6 +7,10 @@ use serde_json::json;
 /// Fire all due timers: enqueue an inbox event per timer and advance/cancel it.
 pub async fn fire_due(db: &Db, bus: &EventBus, now: i64) -> anyhow::Result<usize> {
     let due = timers::due(db, now).await?;
+    if due.is_empty() {
+        return Ok(0);
+    }
+    let _w = crate::db::write_guard().await;
     let mut fired = 0;
     for t in due {
         let kind = if t.action == "dream" {

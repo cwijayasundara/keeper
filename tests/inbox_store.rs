@@ -161,7 +161,9 @@ async fn release_marks_failed_after_three_attempts() {
             .await
             .unwrap()
             .unwrap();
-        release_retry_or_fail(&db, &[a.events[0].id]).await.unwrap();
+        release_retry_or_fail(&db, &[a.events[0].id], attempt as i64 * 10)
+            .await
+            .unwrap();
         let status: String = sqlx::query_scalar("SELECT status FROM events WHERE id=?")
             .bind(a.events[0].id)
             .fetch_one(&db)

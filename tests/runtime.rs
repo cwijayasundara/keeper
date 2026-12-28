@@ -120,9 +120,7 @@ async fn recover_creates_resume_event_and_next_tick_finishes() {
         .await
         .unwrap()
         .unwrap();
-    let run = runs::create(&state.db, "main", "event", t0().timestamp_millis())
-        .await
-        .unwrap();
+    let run = runs::get(&state.db, &batch.run_id).await.unwrap().unwrap();
     assert_eq!(recover(&state).await.unwrap(), 1);
     let interrupted = runs::get(&state.db, &run.id).await.unwrap().unwrap();
     assert_eq!(interrupted.status, "interrupted");
@@ -198,7 +196,7 @@ async fn release_helper_requeues_pending() {
         .unwrap()
         .unwrap();
     let id = batch.events[0].id;
-    events::release_retry_or_fail(&state.db, &[id])
+    events::release_retry_or_fail(&state.db, &[id], t0().timestamp_millis())
         .await
         .unwrap();
     let pending = events::list(&state.db, Some("pending"), 10).await.unwrap();

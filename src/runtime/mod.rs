@@ -29,6 +29,14 @@ pub struct AppState {
     pub wake: Arc<tokio::sync::Notify>,
 }
 
+impl AppState {
+    /// Wake every idle worker (and leave a permit for one that is just finishing its drain).
+    pub fn notify_work(&self) {
+        self.wake.notify_waiters();
+        self.wake.notify_one();
+    }
+}
+
 pub struct Runtime {
     pub state: Arc<AppState>,
     handles: Vec<JoinHandle<()>>,
@@ -91,7 +99,11 @@ impl Runtime {
         let tick = Duration::from_millis(config.tick_ms.max(1));
         let mut handles = Vec::new();
 
-        {
+        // Several run workers: a session still runs one batch at a time (guaranteed by the claim
+        // transaction), but different sessions — e.g. concurrent model calls — run in parallel.
+        let workers = config.run_workers.max(1);
+        tracing::info!(workers, "run workers started");
+        for _ in 0..workers {
             let state = state.clone();
             handles.push(tokio::spawn(async move {
                 let mut paused_logged = false;
@@ -146,9 +158,20 @@ impl Runtime {
             handles.push(tokio::spawn(async move {
                 loop {
                     tokio::time::sleep(tick).await;
-                    let now = state.clock.now_ms();
-                    if let Err(e) = dispatcher::dispatch_pending(&state.db, &state.bus, now).await {
-                        tracing::warn!("dispatcher tick failed: {e}");
+                    // Drain the outbox back-to-back instead of only 50 rows per tick.
+                    loop {
+                        let now = state.clock.now_ms();
+                        match dispatcher::dispatch_pending(&state.db, &state.bus, now).await {
+                            Ok(n) if n > 0 => {
+                                tracing::info!(delivered = n, "outbox delivered");
+                                continue;
+                            }
+                            Ok(_) => break,
+                            Err(e) => {
+                                tracing::warn!("dispatcher tick failed: {e}");
+                                break;
+                            }
+                        }
                     }
                 }
             }));
