@@ -61,10 +61,10 @@ the same load harness, SQLite schema, fixtures and Fireworks model.
 Headlines (Apple M4 Max, 16 cores, mock model, 1,000 concurrent sessions, medians of 3 repeats):
 
 - **End-to-end runs:** 841 (Rust) vs 235 (Python) runs/s — 3.58×; p50 694 vs 2,176 ms
-- **Single-session reply:** 1.4 vs 6.2 ms p50 (mock); 534–619 vs 463–612 ms (real model — parity)
+- **Single-session reply:** 1.4 vs 6.2 ms p50 (mock); 590–921 vs 521–747 ms p50 across 3 × 8 real-model runs (provider-bound, overlapping)
 - **Update checker poll** (4 identical fixtures, 100 items): 98 vs 288 ms, 0.10 vs 0.28 s CPU
 - **HTTP ingest / reads:** 1.26× / 1.11× — close on both
-- **Real model, 100 concurrent sessions (4 workers):** both 100/100 done, 0 errors, 1.00 model calls/run; wall 21.28 s vs 17.72 s (provider-latency variance, not harness)
+- **Real model, 100 concurrent sessions (3 repeats):** 4 workers 23.17 s (20.85–24.01) vs 19.69 s (19.28–23.62); 16 workers 6.95 s (6.62–7.25) vs 5.60 s (4.88–7.94); both 100/100 done, 0 errors, 1.00 calls/run — request-shape differences, not runtime (see white paper §04)
 - **Footprint:** 20 vs 127 MB idle, 20 vs 530 ms cold start, 21.6 MB binary vs 165 MB venv (75 packages)
 
 Reports and raw data: `docs/perf/2026-12-28-deepagents-comparison.md` / `.json`,

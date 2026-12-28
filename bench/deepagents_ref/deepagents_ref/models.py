@@ -65,10 +65,12 @@ def create_chat_model(provider: str, model: str | None = None) -> BaseChatModel:
         from langchain_fireworks import ChatFireworks
 
         base = os.environ.get("KEEPER_BASE_URL")
+        # Match Keeper's provider request as closely as the client allows: no explicit
+        # temperature (provider default, as rig sends), and streaming (rig streams).
         kwargs: dict[str, Any] = dict(
             model=model or DEFAULT_FIREWORKS_MODEL,
             fireworks_api_key=key,
-            temperature=0,
+            streaming=True,
             max_retries=2,
             timeout=60,
         )

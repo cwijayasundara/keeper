@@ -1226,14 +1226,14 @@
       "messages": 8,
       "completed": 8,
       "errors": 0,
-      "p50_ms": 576.56,
-      "p95_ms": 643.74,
-      "mean_ms": 574.28,
-      "min_ms": 390.87,
-      "max_ms": 766.84,
-      "rss_idle_mb": 21.9,
-      "rss_peak_mb": 36.6,
-      "cold_start_ms": 24.1
+      "p50_ms": 921.48,
+      "p95_ms": 1042.59,
+      "mean_ms": 897.35,
+      "min_ms": 589.64,
+      "max_ms": 1104.36,
+      "rss_idle_mb": 22.0,
+      "rss_peak_mb": 36.5,
+      "cold_start_ms": 21.5
     },
     {
       "impl": "python",
@@ -1241,14 +1241,74 @@
       "messages": 8,
       "completed": 8,
       "errors": 0,
-      "p50_ms": 529.59,
-      "p95_ms": 671.82,
-      "mean_ms": 621.51,
-      "min_ms": 405.44,
-      "max_ms": 1243.68,
-      "rss_idle_mb": 158.7,
-      "rss_peak_mb": 163.9,
-      "cold_start_ms": 766.2
+      "p50_ms": 556.87,
+      "p95_ms": 700.65,
+      "mean_ms": 596.59,
+      "min_ms": 435.86,
+      "max_ms": 805.39,
+      "rss_idle_mb": 158.4,
+      "rss_peak_mb": 163.8,
+      "cold_start_ms": 634.2
+    },
+    {
+      "impl": "rust",
+      "provider": "fireworks",
+      "messages": 8,
+      "completed": 8,
+      "errors": 0,
+      "p50_ms": 589.81,
+      "p95_ms": 691.69,
+      "mean_ms": 663.51,
+      "min_ms": 468.17,
+      "max_ms": 1298.73,
+      "rss_idle_mb": 22.1,
+      "rss_peak_mb": 36.5,
+      "cold_start_ms": 28.3
+    },
+    {
+      "impl": "python",
+      "provider": "fireworks",
+      "messages": 8,
+      "completed": 8,
+      "errors": 0,
+      "p50_ms": 521.45,
+      "p95_ms": 638.57,
+      "mean_ms": 545.43,
+      "min_ms": 404.59,
+      "max_ms": 765.05,
+      "rss_idle_mb": 158.4,
+      "rss_peak_mb": 163.5,
+      "cold_start_ms": 660.7
+    },
+    {
+      "impl": "rust",
+      "provider": "fireworks",
+      "messages": 8,
+      "completed": 8,
+      "errors": 0,
+      "p50_ms": 598.7,
+      "p95_ms": 722.74,
+      "mean_ms": 637.58,
+      "min_ms": 487.31,
+      "max_ms": 907.45,
+      "rss_idle_mb": 22.1,
+      "rss_peak_mb": 36.5,
+      "cold_start_ms": 25.4
+    },
+    {
+      "impl": "python",
+      "provider": "fireworks",
+      "messages": 8,
+      "completed": 8,
+      "errors": 0,
+      "p50_ms": 746.55,
+      "p95_ms": 828.52,
+      "mean_ms": 698.0,
+      "min_ms": 434.2,
+      "max_ms": 852.66,
+      "rss_idle_mb": 158.5,
+      "rss_peak_mb": 163.5,
+      "cold_start_ms": 662.6
     }
   ],
   "updater": [
@@ -1376,29 +1436,29 @@
           "Fixture Page",
           "Fixture Large"
         ],
-        "wall_s": 0.0842,
+        "wall_s": 0.102,
         "cpu_s": 0.1,
         "per_source": [
           {
-            "source_id": "4b7b2a28cc19",
+            "source_id": "96f4cda18024",
             "status": "ok",
             "new_items": 25,
             "error": null
           },
           {
-            "source_id": "1674c4cd2e42",
+            "source_id": "805578e64f20",
             "status": "ok",
             "new_items": 25,
             "error": null
           },
           {
-            "source_id": "706562f1e5b6",
+            "source_id": "482e1c511a49",
             "status": "ok",
             "new_items": 25,
             "error": null
           },
           {
-            "source_id": "ed9ce3007616",
+            "source_id": "8ce192a4b9c7",
             "status": "ok",
             "new_items": 25,
             "error": null
@@ -1406,22 +1466,22 @@
         ],
         "new_items_total": 100,
         "items_stored": 100,
-        "dedupe_round2_wall_s": 0.0799,
+        "dedupe_round2_wall_s": 0.0728,
         "dedupe_round2_new_items": 0
       },
       "digest": {
-        "wall_s": 2.5978,
-        "cpu_s": 0.08,
+        "wall_s": 3.726,
+        "cpu_s": 0.11,
         "item_count": 100,
         "generated_by": "model",
         "fallback_reason": null,
-        "headline": "Keeper Daily: Fixture Feeds Lead the Brief",
-        "html_bytes": 25413
+        "headline": "Fixture Feed Roundup: Research Updates, Agent Tooling, and Fresh Monitor Hits",
+        "html_bytes": 25708
       },
-      "cold_start_ms": 20.3,
-      "rss_idle_mb": 22.0,
-      "rss_peak_mb": 81.0,
-      "rss_after_poll_mb": 81.0
+      "cold_start_ms": 26.7,
+      "rss_idle_mb": 22.1,
+      "rss_peak_mb": 86.4,
+      "rss_after_poll_mb": 86.4
     },
     {
       "impl": "python",
@@ -1433,29 +1493,29 @@
           "Fixture Page",
           "Fixture Large"
         ],
-        "wall_s": 0.2576,
-        "cpu_s": 0.25,
+        "wall_s": 0.2473,
+        "cpu_s": 0.24,
         "per_source": [
           {
-            "source_id": "3535a3fd-86a7-4807-a135-2de26e564e77",
+            "source_id": "7ed639c6-e050-4b7b-9bcb-4f5bf6d9a1bd",
             "status": "ok",
             "new_items": 25,
             "error": null
           },
           {
-            "source_id": "0bfcccca-fd76-4acd-a838-3ed5b747a8db",
+            "source_id": "6c6253b7-a646-429c-8747-34c38a1942b1",
             "status": "ok",
             "new_items": 25,
             "error": null
           },
           {
-            "source_id": "6db05b16-dd83-43ec-9274-8edfca0c5e14",
+            "source_id": "58c5497c-1ef8-4708-ad9e-b1dc5edd8c66",
             "status": "ok",
             "new_items": 25,
             "error": null
           },
           {
-            "source_id": "495a55d1-fd0c-4fa2-afe2-f34d66a15ae2",
+            "source_id": "96b62159-f597-4d45-9b63-75c16ce588be",
             "status": "ok",
             "new_items": 25,
             "error": null
@@ -1463,22 +1523,22 @@
         ],
         "new_items_total": 100,
         "items_stored": 100,
-        "dedupe_round2_wall_s": 0.2505,
+        "dedupe_round2_wall_s": 0.2339,
         "dedupe_round2_new_items": 0
       },
       "digest": {
-        "wall_s": 2.5295,
-        "cpu_s": 0.04,
+        "wall_s": 4.174,
+        "cpu_s": 0.18,
         "item_count": 100,
         "generated_by": "model",
         "fallback_reason": null,
-        "headline": "Keeper Daily: Agents, Research, and Feed Roundup",
-        "html_bytes": 3316
+        "headline": "Keeper Daily: Agent Tooling Releases, Long-Form Research, and Monitored Page Updates",
+        "html_bytes": 3531
       },
-      "cold_start_ms": 704.7,
-      "rss_idle_mb": 159.0,
-      "rss_peak_mb": 209.0,
-      "rss_after_poll_mb": 209.0
+      "cold_start_ms": 702.1,
+      "rss_idle_mb": 158.5,
+      "rss_peak_mb": 205.0,
+      "rss_after_poll_mb": 205.0
     }
   ],
   "resources": {
@@ -1517,29 +1577,29 @@
       "deepagents": "0.7.58"
     }
   },
-  "generated_at": "2026-12-28T18:48:18+0000",
+  "generated_at": "2026-12-28T22:47:59+0000",
   "python": "Python 3.15.2",
   "sequential_real_repeats": [
     {
       "run": 1,
-      "rust_p50_ms": 533.74,
-      "rust_p95_ms": 693.23,
-      "python_p50_ms": 463.01,
-      "python_p95_ms": 520.54
+      "rust_p50_ms": 921.48,
+      "rust_p95_ms": 1042.59,
+      "python_p50_ms": 556.87,
+      "python_p95_ms": 700.65
     },
     {
       "run": 2,
-      "rust_p50_ms": 618.61,
-      "rust_p95_ms": 670.47,
-      "python_p50_ms": 509.08,
-      "python_p95_ms": 589.37
+      "rust_p50_ms": 589.81,
+      "rust_p95_ms": 691.69,
+      "python_p50_ms": 521.45,
+      "python_p95_ms": 638.57
     },
     {
       "run": 3,
-      "rust_p50_ms": 565.0,
-      "rust_p95_ms": 594.76,
-      "python_p50_ms": 612.39,
-      "python_p95_ms": 831.64
+      "rust_p50_ms": 598.7,
+      "rust_p95_ms": 722.74,
+      "python_p50_ms": 746.55,
+      "python_p95_ms": 828.52
     }
   ]
 }

@@ -633,10 +633,23 @@ def suite_resources(results: dict[str, Any]) -> None:
     print(json.dumps(results["resources"], indent=1))
 
 
-def suite_real(results: dict[str, Any], impls: list[str]) -> None:
-    """Small real-model spot check: same provider/model/prompt on both sides."""
+def suite_real(results: dict[str, Any], impls: list[str], repeats: int = 3) -> None:
+    """Small real-model spot check: same provider/model/prompt on both sides.
+    Runs the 8-call sequential loop `repeats` times (provider latency drifts between runs)."""
     n = int(os.environ.get("REAL_N", "8"))
-    suite_seq(results, impls, provider="fireworks", n=n)
+    rows: list[dict[str, Any]] = []
+    for r in range(repeats):
+        tmp: dict[str, Any] = {}
+        suite_seq(tmp, impls, provider="fireworks", n=n)
+        by = {x["impl"]: x for x in tmp.get("sequential", [])}
+        if "rust" in by and "python" in by:
+            rows.append({
+                "run": r + 1,
+                "rust_p50_ms": by["rust"]["p50_ms"], "rust_p95_ms": by["rust"]["p95_ms"],
+                "python_p50_ms": by["python"]["p50_ms"], "python_p95_ms": by["python"]["p95_ms"],
+            })
+        results.setdefault("sequential", []).extend(tmp.get("sequential", []))
+    results["sequential_real_repeats"] = rows
     suite_updater(results, impls, provider="fireworks")
 
 
@@ -658,6 +671,9 @@ def merge_save(results: dict[str, Any]) -> None:
         return (r.get("impl"),)
 
     for k, v in results.items():
+        if k == "sequential_real_repeats":
+            existing[k] = v
+            continue
         if isinstance(v, list):
             old = existing.get(k, [])
             new_keys = {key_of(k, r) for r in v}
@@ -692,7 +708,7 @@ def main() -> int:
     if args.suite in ("resources", "all"):
         suite_resources(results)
     if args.suite in ("real", "all"):
-        suite_real(results, impls)
+        suite_real(results, impls, args.repeats)
     merge_save(results)
     return 0
 

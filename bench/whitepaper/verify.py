@@ -125,6 +125,30 @@ def main() -> int:
     check(abs(num(facts["micro_py_invoke_p50"]) - micro["python_deepagents_invoke_mock_ms"]["p50_ms"]) < 0.01, "micro invoke drift")
     check(abs(num(facts["micro_rust_inproc_p50"]) - micro["rust_in_process_runner_mock"]["p50_ms"]) < 0.01, "micro runner drift")
 
+    # 5b. real-model 100-concurrent data (both worker counts, 3 repeats each) + request probe
+    r100p = REPO / "docs/perf/2026-12-28-real-model-100.json"
+    reqp = REPO / "docs/perf/2026-12-28-real-model-100.json"
+    reqprobe_p = REPO / "docs/perf/2026-12-28-real-model-request.json"
+    check(reqprobe_p.exists(), "missing real-model request probe")
+    if r100p.exists():
+        r100 = json.loads(r100p.read_text())["runs"]
+        for workers, prefix in ((4, "rm100"), (16, "rm100x")):
+            for impl, tag in (("rust", "rust"), ("python", "py")):
+                row = next((x for x in r100 if x["impl"] == impl and x["workers"] == workers and x.get("count") == 100), None)
+                check(row is not None and row.get("repeats", 0) == 3, f"real100 {impl}/w{workers} missing or not 3 repeats")
+                if row:
+                    check(abs(num(facts[f"{prefix}_{tag}_wall"]) - row["e2e"]["total_wall_s"]) < 0.01, f"{prefix}_{tag}_wall drift")
+                    check(facts[f"{prefix}_{tag}_rss"] == round(row["rss_peak_mb"]) or abs(num(facts[f"{prefix}_{tag}_rss"]) - row["rss_peak_mb"]) < 1, f"{prefix}_{tag}_rss drift")
+                    check(row["e2e"]["errors"] == 0 and row["e2e"]["avg_calls_per_run"] == 1.0, f"real100 {impl}/w{workers} errors or model calls unexpected")
+    if reqprobe_p.exists():
+        pr = {r["impl"]: r for r in json.loads(reqprobe_p.read_text())["runs"]}
+        check(set(pr) == {"rust", "python"}, "request probe missing impl")
+        if "rust" in pr and "python" in pr:
+            check(pr["rust"]["requests"][0]["n_tools"] == int(facts["req_rust_tools"]), "req_rust_tools drift")
+            check(pr["python"]["requests"][0]["n_tools"] == int(facts["req_py_tools"]), "req_py_tools drift")
+            check(str(pr["rust"]["messages"][0]["input_tokens"]) == str(facts["req_rust_in"]), "req_rust_in drift")
+            check(str(pr["python"]["messages"][0]["input_tokens"]) == str(facts["req_py_in"]), "req_py_in drift")
+
     # 6. fact check validity
     check(fc.get("model") == "gemini-4-neon", "fact check model is not gemini-4-neon")
     check(len(fc.get("claims", [])) == int(facts["fc_total"]), "factcheck claim count drift")

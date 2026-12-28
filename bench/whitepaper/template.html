@@ -541,29 +541,63 @@
       </div>
       <div>
         <h3>Real model: the provider is the floor</h3>
-        <p>Swap the mock for the same Fireworks <code>deepseek-v4p1-flash-1214</code> call and the loop becomes <strong>{{seq_real_rust_min}}–{{seq_real_rust_max}} ms in Rust vs {{seq_real_py_min}}–{{seq_real_py_max}} ms in Python</strong> p50 across {{seq_real_runs}} runs of {{seq_real_n}} calls (means {{seq_real_rust_mean}} vs {{seq_real_py_mean}} ms). The differences are the size of provider variance; the faster side changes between runs.</p>
+        <p>Swap the mock for the same Fireworks <code>deepseek-v4p1-flash-1214</code> call and the loop becomes <strong>{{seq_real_rust_min}}–{{seq_real_rust_max}} ms in Rust vs {{seq_real_py_min}}–{{seq_real_py_max}} ms in Python</strong> p50 across {{seq_real_runs}} runs of {{seq_real_n}} calls (means {{seq_real_rust_mean}} vs {{seq_real_py_mean}} ms). The differences are the size of run-to-run provider variance and of the request-level differences between the two harnesses (measured below); the faster side changes between runs.</p>
         <p>That is the expected result, not a null one. A single model round trip costs ~0.5 s; the harness costs {{seq_mock_rust_p50}}–{{seq_mock_py_p50}} ms on a mock. Even a 5× harness advantage disappears into a 0.5 s call's noise. <strong>The runtime difference becomes visible again only when many sessions wait on the provider at once</strong>, where the number of runs that can be in flight and the queueing delay determine throughput — which is the end-to-end scenario in <a href="#headtohead">§03</a>.</p>
         <div class="callout"><b>Rule of thumb (derived, not measured directly).</b> With W workers and provider latency h, throughput is ≈ W / (harness + h). The measured harness cost is ≈1.2 ms per run-slot in Rust ({{e2e_rust_w4}} runs/s at 4 workers) and ≈4.3 ms in Python ({{e2e_py_w4}} runs/s on one loop). At h ≈ 0.5 s the two formulae give a ratio of ≈1.01 — parity, matching the real-model loops; at h ≈ 0 the ratio is the harness ratio, {{e2e_ratio_w4}}. Harness choice matters in proportion to how much of the loop is <em>not</em> the provider.</div>
       </div>
     </div>
 
     <h3>Real model at scale: 100 concurrent sessions</h3>
-    <p>The 8-call loop shows one reply. To see the provider-dominated regime under load, both implementations ran the same end-to-end scenario with <strong>100 concurrent sessions against the real Fireworks model</strong> (<code>bench/compare/real_run.py</code>, 4 workers, prompt “reply exactly ok, no tools”).</p>
+    <p>The single-reply loop shows the floor; to see the provider-dominated regime under load, both implementations ran the end-to-end scenario with <strong>100 concurrent sessions against the real Fireworks model</strong> (<code>bench/compare/real_run.py</code>), three fresh-server repeats per configuration, at 4 and at 16 matched workers. One detail had to be aligned first: the Python client originally sent <code>temperature=0</code> and a non-streaming request while Keeper's rig client sends no temperature and streams; the Python reference now matches Keeper (no explicit temperature, streaming, usage in stream), so the remaining request differences are the harnesses' own prompts and tool sets — shown in the last table.</p>
+
     <div class="tbl-wrap">
       <table>
-        <thead><tr><th>Real model · 100 concurrent · 4 workers</th><th class="n">Rust Keeper</th><th class="n">Python + Deep Agents</th></tr></thead>
+        <thead><tr><th>Real model · 100 concurrent · <strong>4 workers</strong> · median of {{rm100_repeats}} repeats (range)</th><th class="n">Rust Keeper</th><th class="n">Python + Deep Agents</th></tr></thead>
         <tbody>
-          <tr><td>Completed / errors</td><td class="n">100 / 0</td><td class="n">100 / 0</td></tr>
-          <tr><td>Model calls</td><td class="n">100 (avg 1.00 / run)</td><td class="n">100 (avg 1.00 / run)</td></tr>
-          <tr><td>Enqueue phase (100 concurrent POSTs)</td><td class="n">{{rm100_rust_enqueue}} s</td><td class="n">0.02 s</td></tr>
-          <tr><td>Total wall · throughput</td><td class="n rust">{{rm100_rust_wall}} s · {{rm100_rust_rps}} runs/s</td><td class="n py">{{rm100_py_wall}} s · {{rm100_py_rps}} runs/s</td></tr>
-          <tr><td>message → run done p50 / p95</td><td class="n">{{rm100_rust_p50}} / {{rm100_rust_p95}} ms</td><td class="n">{{rm100_py_p50}} / {{rm100_py_p95}} ms</td></tr>
-          <tr><td>Implied average provider call (wall × 4 workers ÷ 100)</td><td class="n">{{rm100_rust_call}} s</td><td class="n">{{rm100_py_call}} s</td></tr>
+          <tr><td>Completed / errors</td><td class="n">100 / {{rm100_errors}}</td><td class="n">100 / 0</td></tr>
+          <tr><td>Model calls</td><td class="n">{{rm100_calls}} total · avg 1.00 / run</td><td class="n">100 · avg 1.00 / run</td></tr>
+          <tr><td>Enqueue phase (100 concurrent POSTs)</td><td class="n">{{rm100_rust_enqueue}} s</td><td class="n">{{rm100_py_enqueue}} s</td></tr>
+          <tr><td>Total wall</td><td class="n rust">{{rm100_rust_wall}} s ({{rm100_rust_wall_range}})</td><td class="n py">{{rm100_py_wall}} s ({{rm100_py_wall_range}})</td></tr>
+          <tr><td>Throughput</td><td class="n">{{rm100_rust_rps}} runs/s ({{rm100_rust_rps_range}})</td><td class="n">{{rm100_py_rps}} runs/s ({{rm100_py_rps_range}})</td></tr>
+          <tr><td>message → run done p50</td><td class="n">{{rm100_rust_p50}} ms ({{rm100_rust_p50_range}})</td><td class="n">{{rm100_py_p50}} ms ({{rm100_py_p50_range}})</td></tr>
+          <tr><td>p95</td><td class="n">{{rm100_rust_p95}} ms</td><td class="n">{{rm100_py_p95}} ms</td></tr>
+          <tr><td>Implied average provider call (wall × 4 ÷ 100)</td><td class="n">{{rm100_rust_call}} s</td><td class="n">{{rm100_py_call}} s</td></tr>
           <tr><td>Peak RSS · CPU seconds</td><td class="n">{{rm100_rust_rss}} MB · {{rm100_rust_cpu}} s</td><td class="n">{{rm100_py_rss}} MB · {{rm100_py_cpu}} s</td></tr>
         </tbody>
       </table>
     </div>
-    <div class="callout"><b>Same speed, same reason.</b> Across both implementations: {{rm100_calls}} model calls, {{rm100_errors}} errors, every run <code>done / messaged</code> with exactly one model call (avg 1.00 per run); the HTTP enqueue phase was {{rm100_rust_enqueue}} s on both. With 4 workers each, 100 runs take 25 sequential provider calls per worker slot: the {{rm100_rust_wall}} s vs {{rm100_py_wall}} s wall difference tracks provider-latency variance between the two runs (implied {{rm100_rust_call}} vs {{rm100_py_call}} s average per call), not the harness. Peak RSS still differs by the runtime footprint ({{rm100_rust_rss}} vs {{rm100_py_rss}} MB).</div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Real model · 100 concurrent · <strong>16 workers</strong> · median of {{rm100x_repeats}} repeats (range)</th><th class="n">Rust Keeper</th><th class="n">Python + Deep Agents</th></tr></thead>
+        <tbody>
+          <tr><td>Completed / errors</td><td class="n">100 / {{rm100x_errors}}</td><td class="n">100 / 0</td></tr>
+          <tr><td>Total wall</td><td class="n rust">{{rm100x_rust_wall}} s ({{rm100x_rust_wall_range}})</td><td class="n py">{{rm100x_py_wall}} s ({{rm100x_py_wall_range}})</td></tr>
+          <tr><td>Throughput</td><td class="n">{{rm100x_rust_rps}} runs/s ({{rm100x_rust_rps_range}})</td><td class="n">{{rm100x_py_rps}} runs/s ({{rm100x_py_rps_range}})</td></tr>
+          <tr><td>message → run done p50</td><td class="n">{{rm100x_rust_p50}} ms ({{rm100x_rust_p50_range}})</td><td class="n">{{rm100x_py_p50}} ms ({{rm100x_py_p50_range}})</td></tr>
+          <tr><td>p95</td><td class="n">{{rm100x_rust_p95}} ms</td><td class="n">{{rm100x_py_p95}} ms</td></tr>
+          <tr><td>Implied average provider call (wall × 16 ÷ 100)</td><td class="n">{{rm100x_rust_call}} s</td><td class="n">{{rm100x_py_call}} s</td></tr>
+          <tr><td>Peak RSS · CPU seconds</td><td class="n">{{rm100x_rust_rss}} MB · {{rm100x_rust_cpu}} s</td><td class="n">{{rm100x_py_rss}} MB · {{rm100x_py_cpu}} s</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>What each harness sends to Fireworks (3 messages, logging proxy)</th><th class="n">Rust (rig)</th><th class="n">Python (Deep Agents)</th></tr></thead>
+        <tbody>
+          <tr><td>Tools advertised</td><td class="n">{{req_rust_tools}}</td><td class="n">{{req_py_tools}}</td></tr>
+          <tr><td>System prompt characters</td><td class="n">{{req_rust_sys}}</td><td class="n">{{req_py_sys}}</td></tr>
+          <tr><td>Input tokens per message</td><td class="n">{{req_rust_in}}</td><td class="n">{{req_py_in}}</td></tr>
+          <tr><td>Output tokens (incl. reasoning), 3 messages</td><td class="n">{{req_rust_out}}</td><td class="n">{{req_py_out}}</td></tr>
+          <tr><td>temperature / max_tokens</td><td class="n">absent / absent</td><td class="n">absent / {{req_py_maxtok}}</td></tr>
+          <tr><td>Single-call wall, 3 messages</td><td class="n">{{req_rust_wall}} ms</td><td class="n">{{req_py_wall}} ms</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">From <code>docs/perf/2026-12-28-real-model-request.json</code>. The two clients send different requests: Keeper's runner sends its own system prompt with {{req_rust_tools}} tools and {{req_rust_in}} input tokens; Deep Agents sends its default middleware prompt with {{req_py_tools}} tools and {{req_py_in}} input tokens. Output-token counts (including model reasoning) vary run to run on both sides.</p>
+
+    <div class="callout"><b>Provider-bound, and now measured at two worker counts.</b> Every run in both implementations completed 100 of 100 sessions with zero errors and exactly one model call per run; the 100-POST enqueue phase took {{rm100_rust_enqueue}} s on both. At matched workers the wall time is ~25 provider-call slots (4 workers) or ~6.25 slots (16 workers) times the provider's latency: median walls were {{rm100_rust_wall}} vs {{rm100_py_wall}} s at 4 workers and {{rm100x_rust_wall}} vs {{rm100x_py_wall}} s at 16 workers, with <strong>overlapping ranges</strong> ({{rm100_rust_wall_range}} vs {{rm100_py_wall_range}} s; {{rm100x_rust_wall_range}} vs {{rm100x_py_wall_range}} s). Python's medians came out slightly lower here, and the request capture shows why that is not a runtime win: the two harnesses send different prompts, tool schemas and client defaults (input {{req_rust_in}} vs {{req_py_in}} tokens; {{req_rust_tools}} vs {{req_py_tools}} tools; Python also sends a prompt cache key and a 384,000 max-token cap), and single-call timings overlap ({{req_rust_wall}} vs {{req_py_wall}} ms). What still differs systematically is footprint: {{rm100_rust_rss}} vs {{rm100_py_rss}} MB peak RSS at 4 workers, {{rm100x_rust_rss}} vs {{rm100x_py_rss}} MB at 16.</div>
   </section>
 
   <!-- ============ 05 UPDATE CHECKER ============ -->
