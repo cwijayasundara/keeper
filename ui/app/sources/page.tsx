@@ -35,7 +35,7 @@ import {
 import { useResource } from "@/lib/useResource";
 import type { PollOutcome, Source, SourceInput } from "@/lib/types";
 
-const KINDS = ["auto", "rss", "atom", "html"];
+const KINDS = ["auto", "rss", "atom", "html", "x"];
 
 interface FormState {
   name: string;
@@ -365,26 +365,44 @@ export default function SourcesPage() {
           >
             <form onSubmit={submit} className="space-y-3.5">
               <label className="block">
-                <span className="mb-1.5 block text-xs font-medium text-ink-2">Name</span>
+                <span className="mb-1.5 block text-xs font-medium text-ink-2">
+                  Name
+                  {form.kind === "x" ? (
+                    <span className="ml-1 font-normal text-faint">(optional — defaults to @handle)</span>
+                  ) : null}
+                </span>
                 <input
                   className={inputCls}
-                  required
+                  required={form.kind !== "x"}
                   maxLength={100}
-                  placeholder="e.g. Anthropic Engineering"
+                  placeholder={form.kind === "x" ? "@OpenAI" : "e.g. Anthropic Engineering"}
                   value={form.name}
                   onChange={(e) => set("name", e.target.value)}
                 />
               </label>
               <label className="block">
-                <span className="mb-1.5 block text-xs font-medium text-ink-2">URL</span>
+                <span className="mb-1.5 block text-xs font-medium text-ink-2">
+                  {form.kind === "x" ? "X handle or profile URL" : "URL"}
+                </span>
                 <input
                   className={inputCls}
                   required
-                  type="url"
-                  placeholder="https://www.anthropic.com/engineering"
+                  type={form.kind === "x" ? "text" : "url"}
+                  placeholder={
+                    form.kind === "x"
+                      ? "@OpenAI or https://x.com/OpenAI"
+                      : "https://www.anthropic.com/engineering"
+                  }
                   value={form.url}
                   onChange={(e) => set("url", e.target.value)}
                 />
+                {form.kind === "x" ? (
+                  <span className="mt-1.5 block text-[11px] leading-relaxed text-muted">
+                    Posts are fetched from the official X API v2 using{" "}
+                    <code className="font-mono text-[10.5px] text-ink">X_BEARER_TOKEN</code>{" "}
+                    (pay-per-use credits). They appear in the separate X feed, not in web items.
+                  </span>
+                ) : null}
               </label>
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
@@ -396,7 +414,7 @@ export default function SourcesPage() {
                   >
                     {KINDS.map((k) => (
                       <option key={k} value={k}>
-                        {k === "auto" ? "Auto" : k}
+                        {k === "auto" ? "Auto" : k === "x" ? "x — X (Twitter)" : k}
                       </option>
                     ))}
                   </select>
@@ -444,6 +462,7 @@ export default function SourcesPage() {
                 />
               </label>
 
+              {form.kind !== "x" ? (
               <button
                 type="button"
                 onClick={() => setAdvanced((v) => !v)}
@@ -455,7 +474,8 @@ export default function SourcesPage() {
                   className={`transition ${advanced ? "rotate-180" : ""}`}
                 />
               </button>
-              {advanced ? (
+              ) : null}
+              {advanced && form.kind !== "x" ? (
                 <div className="space-y-3.5 rounded-xl border border-line bg-surface-2 p-3.5">
                   <label className="block">
                     <span className="mb-1.5 block text-xs font-medium text-ink-2">

@@ -20,6 +20,7 @@ async fn live_eval_suite_passes_and_dataset_exports_golden_cases() {
         NewsConfig {
             allow_private_hosts: false,
             seed_default_sources: false,
+            ..Default::default()
         },
     );
     let rt = Runtime::start(cfg, apps).await.unwrap();

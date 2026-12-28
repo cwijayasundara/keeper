@@ -12,7 +12,7 @@ use keeper_core::store::outbox;
 use keeper_core::store::runs::{self, NewStep};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -114,12 +114,21 @@ async fn generate_locked(state: &AppState, date: &str, now: i64) -> anyhow::Resu
     let db = &state.db;
     let window_start = now - WINDOW_MS;
     let window_end = now;
-    let items = news_items::list_between(db, window_start, window_end, MAX_ITEMS).await?;
-    let names: HashMap<String, String> = sources::list(db)
-        .await?
-        .into_iter()
-        .map(|s| (s.id, s.name))
+    let all_items = news_items::list_between(db, window_start, window_end, MAX_ITEMS).await?;
+    let srcs = sources::list(db).await?;
+    let names: HashMap<String, String> = srcs
+        .iter()
+        .map(|s| (s.id.clone(), s.name.clone()))
         .collect();
+    let x_ids: HashSet<String> = srcs
+        .iter()
+        .filter(|s| s.kind == "x")
+        .map(|s| s.id.clone())
+        .collect();
+    let (x_items, web_items): (Vec<NewsItem>, Vec<NewsItem>) = all_items
+        .into_iter()
+        .partition(|it| x_ids.contains(&it.source_id));
+    let total_items = web_items.len() + x_items.len();
     let settings = load_settings(db).await?;
 
     let run = runs::create(db, "main", "digest", now).await?;
@@ -129,17 +138,22 @@ async fn generate_locked(state: &AppState, date: &str, now: i64) -> anyhow::Resu
     let mut input_tokens = 0i64;
     let mut output_tokens = 0i64;
 
-    if items.is_empty() {
-        fallback_reason = Some("no new items in the window".into());
+    if web_items.is_empty() {
+        fallback_reason = Some(if total_items == 0 {
+            "no new items in the window".into()
+        } else {
+            "no new web items in the window".into()
+        });
     } else {
-        let prompt = build_user_prompt(date, &items, &names, &settings);
+        let prompt = build_user_prompt(date, &web_items, &names, &settings);
         let req = keeper_core::model::CompletionRequest {
             system: NEWS_EDITOR_SYSTEM.to_string(),
             messages: vec![keeper_core::model::ChatMessage::user(prompt)],
             tools: Vec::new(),
         };
         let step_input =
-            json!({"date": date, "item_count": items.len(), "top_n": settings.top_n}).to_string();
+            json!({"date": date, "item_count": web_items.len(), "top_n": settings.top_n})
+                .to_string();
         let started = Instant::now();
         let res = state.provider.complete(&req).await;
         let duration_ms = started.elapsed().as_millis() as i64;
@@ -147,7 +161,7 @@ async fn generate_locked(state: &AppState, date: &str, now: i64) -> anyhow::Resu
             Ok(resp) => {
                 input_tokens = resp.usage.input_tokens as i64;
                 output_tokens = resp.usage.output_tokens as i64;
-                let parsed = parse_model_plan(&resp.text, &items, settings.top_n.max(1));
+                let parsed = parse_model_plan(&resp.text, &web_items, settings.top_n.max(1));
                 let outcome = if parsed.is_some() {
                     generated_by = "model";
                     plan = parsed;
@@ -204,7 +218,8 @@ async fn generate_locked(state: &AppState, date: &str, now: i64) -> anyhow::Resu
         date,
         window_start,
         window_end,
-        items: &items,
+        items: &web_items,
+        x_items: &x_items,
         source_names: &names,
         settings: &settings,
         plan: plan.as_ref(),
@@ -234,7 +249,7 @@ async fn generate_locked(state: &AppState, date: &str, now: i64) -> anyhow::Resu
             generated_by: generated_by.to_string(),
             fallback_reason: fallback_reason.clone(),
             content_hash,
-            item_count: items.len() as i64,
+            item_count: total_items as i64,
             model: Some(state.config.model.clone()).filter(|m| !m.is_empty()),
             run_id: Some(run.id.clone()),
         },
@@ -252,7 +267,7 @@ async fn generate_locked(state: &AppState, date: &str, now: i64) -> anyhow::Resu
         digests::set_outbox(db, date, outbox_id).await?;
     }
 
-    let outcome = if items.is_empty() {
+    let outcome = if total_items == 0 {
         "quiet"
     } else {
         "messaged"

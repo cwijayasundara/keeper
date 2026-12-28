@@ -19,7 +19,7 @@ scraper = "0.29.0"
 regex = "1"
 sha2 = "0.10"
 toml = "1"
-reqwest = { version = "0.13", features = ["json"] }
+reqwest = { version = "0.13", features = ["json", "query"] }
 futures-util = "0.3"
 tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }

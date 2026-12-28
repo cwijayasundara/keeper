@@ -10,7 +10,8 @@ original assistant/GTM demo remains available behind `--profile assistant`.
   `sources.toml`): RSS/Atom feeds are auto-discovered; plain HTML news pages fall
   back to headline-link extraction. A fresh data dir starts with five example
   sources (Anthropic Engineering/Research, Claude Dev, OpenAI Engineering,
-  Google DeepMind), fully editable/deletable.
+  Google DeepMind) plus five X accounts (@hwchase17, @LangChain, @AnthropicAI,
+  @addyosmani, @OpenAI) — all editable/deletable in the UI.
 - **Deterministic ingestion** — polling runs in Rust with no model involved:
   SSRF-safe fetch (`crates/keeper-web/src/net.rs`), feed parsing (`feed-rs`), HTML extraction
   (`scraper`), canonical-URL dedupe (tracking params stripped).
@@ -225,6 +226,8 @@ With only `FIREWORKS_API_KEY` in `./.env`, `keeper serve` uses
 | `--profile` `KEEPER_PROFILE` | `news` | `news` watcher or `assistant` (legacy seeded GTM demo) |
 | `--news-seed-default-sources` `KEEPER_NEWS_SEED_DEFAULT_SOURCES` | `true` | seed the 5 example sources on a fresh data dir (bool value required: `true`/`false`) |
 | `--news-allow-private-hosts` `KEEPER_NEWS_ALLOW_PRIVATE_HOSTS` | `false` | opt-in for intranet/tests: allow loopback/private IPs and non-80/443 ports |
+| `--x-bearer-token` `KEEPER_X_BEARER_TOKEN` (or `X_BEARER_TOKEN` in `.env`) | none | app-only X API v2 Bearer token for `kind = "x"` sources |
+| `--x-api-base` `KEEPER_X_API_BASE` | `https://api.x.com` | X API base URL override (tests/mock servers) |
 | `--clock-scale`, `--clock-start` | `1.0`, now | simulated clock (e.g. `--clock-scale 0` freezes time for demos/tests) |
 | `--ui-origin` | `http://localhost:3000` | allowed console origin(s), comma-separated; loopback aliases (`localhost`, `127.0.0.1`, `[::1]`) on the same port are added automatically |
 | `--run-workers` | `4` | legacy agent loop workers (unused by news polling) |
@@ -244,10 +247,20 @@ A fresh `news` data dir seeds (marked `seeded=1`, editable/deletable in **Source
 - OpenAI Engineering — https://openai.com/news/engineering/
 - Google DeepMind — https://blog.google/innovation-and-ai/models-and-research/google-deepmind/
 
+Default **X accounts** (`kind = "x"`, category `X`) are also seeded:
+
+- @hwchase17 — https://x.com/hwchase17
+- @LangChain — https://x.com/langchain
+- @AnthropicAI — https://x.com/anthropicai
+- @addyosmani — https://x.com/addyosmani
+- @OpenAI — https://x.com/openai
+
 Existing data directories from the legacy `assistant` profile are upgraded on the
 first start with the news profile: the default sources are imported once and the
 old assistant tables are left in place (hidden from the news UI). A data dir
-already running the news profile is never re-seeded.
+already running the news profile is never re-seeded for web sources; older news data dirs
+receive the five default X accounts once on the next startup (guarded separately, so a deleted
+X account is not restored).
 
 You can also drop a `<data-dir>/sources.toml` before first start:
 
@@ -263,12 +276,74 @@ max_items = 20
 # include_pattern = "/news/"    # optional URL substring filter
 ```
 
+## Monitoring X (Twitter) accounts
+
+X has no RSS feed; Keeper uses the **official X API v2** with an app-only Bearer token and
+pay-per-use credits. X posts are stored as normal items (`source_kind = "x"`) but are always
+**shown separately** from website stories:
+
+- **X Feed** page (`/x`) — dedicated feed with account chips, unread toggle, optimistic
+  read state and mark-all-read scoped to X.
+- **Today** — "From X" strip after the brief; web "Latest stories" exclude X.
+- **Items** — web archive only (X sources are hidden from its filter and mark-all-read).
+- **Daily brief** — website sections as before plus a separate **From X** section in the HTML
+  and Markdown (deterministic, chronological; the model only ranks web stories).
+
+### Setup
+
+1. Create an X developer account + app at `console.x.com` / `developer.x.com`, add a small
+   amount of **pay-per-use credits** (new payers get $20 free credits after adding a card and
+   first purchase). Pricing: **$0.005 per post read**, **$0.010 per user lookup**; the same
+   resource re-requested within a UTC day is not billed again. See
+   `docs/x-twitter-feasibility.md`.
+2. Generate an **app-only Bearer token** for the app (read access is enough).
+3. Put it in `./.env` (never commit it) and restart the API:
+
+```bash
+echo 'X_BEARER_TOKEN=your_app_bearer_token' >> .env
+./target/release/keeper serve
+```
+
+(Keeper also accepts `KEEPER_X_BEARER_TOKEN` or `--x-bearer-token <token>`. Without a token
+the X sources show a clear error on **Sources** / **X Feed**; website sources keep working.)
+
+### Adding accounts from the UI
+
+**Sources → New source**: choose type **`x — X (Twitter)`**, enter `@handle`, `handle`,
+`x.com/handle`, `twitter.com/handle` or a profile URL, name optional (defaults to `@handle`),
+then **Add source**. Same via API:
+
+```bash
+curl -s -X POST http://127.0.0.1:8787/api/sources -H 'content-type: application/json' \
+  -d '{"kind":"x","url":"@karpathy","category":"X"}'
+```
+
+Edit/Pause/Poll now/Delete work like any other source. `Poll now` costs at most one incremental
+timeline request (plus one user lookup the first time per handle, cached in `meta`).
+
+### Cost & scheduling notes
+
+- Polling stores a `since_id` cursor per X source (`meta` key `news:x:since:<source_id>`), so
+  only newly published posts are returned and billed; empty polls return no post resources.
+- Poll interval is editable per source (minimum 5 minutes in validation); **15–60 minutes** is
+  recommended for X. Example: 10 accounts polled every 30 minutes with ~50 new posts/day total
+  ≈ **$0.25/day (~$7.50/month)**; first-run backfill costs `max_items` (min 5) posts per
+  account. Avoid polling the full timeline repeatedly without a cursor.
+- Excludes replies and retweets (`exclude=replies,retweets`); text-only (media is not
+  downloaded); `t.co` links in post text are expanded to their destination URLs; tweet URL is
+  `https://x.com/<handle>/status/<id>`.
+- Errors are recorded on the source row: missing token (`X_BEARER_TOKEN` hint), 401/403
+  (credentials/app access), 429 (rate/credit limit), 5xx/network — the poller retries on the
+  next interval.
+
 ## How polling works
 
 1. A background loop (every tick, disabled while the KILL switch is engaged)
    claims sources whose interval elapsed (`fetch_interval_minutes`, default 60,
    range 5–1440; `max_items` default 25, range 1–100) and polls up to 8 at a time
-   with bounded concurrency (4).
+   with bounded concurrency (4). `kind = "x"` sources take the official X API v2 path
+   described above (cached user id + `since_id` cursor); everything else uses the
+   feed/HTML path below.
 2. **Auto discovery**: fetch the source URL. If the body parses as a feed, use it.
    Otherwise look for `<link rel="alternate" type="application/rss+xml|atom+xml">`
    and for feed-like `href`s (`/rss/`, `/feed.xml`, `…`), preferring one in the
@@ -308,6 +383,10 @@ integration tests.
   parsed leniently (code fences stripped) and validated: only real item ids,
   no duplicates, ≤ `top_n`, non-empty sections/blurbs, lengths capped. The model
   never writes HTML.
+- **X posts**: items from `kind = "x"` sources are excluded from the model prompt and
+  rendered in a separate **From X** section at the end of the HTML and Markdown (author
+  badge + post text/link). If there are only X posts, no model call is made and the
+  fallback edition still carries the From X section.
 - **Render**: Rust builds the Markdown (outbox/webhook payload) and a
   self-contained HTML document (inline CSS, light editorial styling + print styles, all dynamic text
   HTML-escaped, non-http(s) URLs rendered inert, `target="_blank"
@@ -337,7 +416,10 @@ dependencies were added.
   (standalone file `keeper-brief-YYYY-MM-DD.html`) / **Run digest now**; fallback
   reason when applicable; "Latest stories" feed with source monograms; coverage stats and
   source health rail.
-- **Sources** (`/sources`) — add/edit form (name, URL, category, type, poll
+- **X Feed** (`/x`) — dedicated feed for X accounts: account filter chips, All/Unread
+  toggle, post cards with X badge/author/time/text and "View on X", optimistic mark
+  read/unread and mark-all-read scoped to X; "Add X account" links to Sources.
+- **Sources** (`/sources`) — add/edit form (name, URL, category, type (auto/rss/atom/html/x), poll
   interval, max items, advanced CSS selector + URL filter, enabled), per-source
   status/error/last-polled/counts, Poll now, Pause/Enable, Edit, Delete.
 - **Items** (`/items`) — source filter, debounced search, unread-only toggle,
@@ -361,10 +443,14 @@ News:
 - `GET /api/sources` → `{sources:[{…, unread, item_count, new_24h}]}`;
   `POST /api/sources`; `GET|PUT|DELETE /api/sources/{id}`;
   `POST /api/sources/{id}/poll` (synchronous poll result `{status,new_items,error}`)
-- `GET /api/news/items?source_id=&q=&unread=1&limit=&before_id=&since=` →
-  `{items:[{…, source_name}], unread_total}`
+- `GET /api/news/items?source_id=&kind=&exclude_kind=&q=&unread=1&limit=&before_id=&since=` →
+  `{items:[{…, source_name, source_kind}], unread_total}` (`kind=x` for X posts,
+  `exclude_kind=x` for web items; `unread_total` reflects the same scope)
 - `POST /api/news/items/{id}/read` `{"read":true|false}`;
-  `POST /api/news/read-all` `{"source_id"?}`
+  `POST /api/news/read-all` `{"source_id"?, "kind"?, "exclude_kind"?}` (e.g.
+  `{"kind":"x"}` marks only X posts read; `{"exclude_kind":"x"}` only web items)
+- X source validation: `kind:"x"` accepts `@handle` / handle / x.com/twitter.com URL,
+  stores `https://x.com/<handle>`, defaults name to `@handle`
 - `GET|PUT /api/news/settings` (`digest_time`, `tz_offset_minutes`, `top_n`,
   `interests`)
 - `GET /api/digests?limit=30`; `GET /api/digests/latest`;
@@ -395,7 +481,8 @@ plus the legacy kinds.
 `timers`, `sessions`, `messages`, `runs`, `steps`, `approvals`, `outbox`,
 `memory_files`, `memory_versions`, `model_usage`, `tool_effects`, `audit_log`,
 `meta`. News app tables (`crates/keeper-news`): `sources`, `news_items` (unique
-canonical `url`), `digests` (unique `digest_date`), `digest_items`, settings in
+canonical `url`; X posts use `https://x.com/<handle>/status/<id>` URLs), `digests`
+(unique `digest_date`), `digest_items`, settings in
 `meta` (`news.settings`). Assistant app tables (`crates/keeper-assistant`):
 `goals`, `goal_snapshots`, `feedback`, `workspace_notes`, `sent_reminders`.
 Digest files live in `<data-dir>/digests/`. `keeper backup --data-dir ./data --out
@@ -404,7 +491,7 @@ snap.db` takes a consistent online snapshot (`VACUUM INTO`).
 ## Testing and verification
 
 ```bash
-cargo test --workspace                       # full suite incl. framework extension/cleanliness test (news + runtime + tools + framework)
+cargo test --workspace                       # full suite incl. framework extension test + X mock-API tests (tests/x_source.rs)
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 cd ui && npm run build                       # TypeScript + production build
@@ -457,6 +544,9 @@ scripts/ci.sh                                # fmt + clippy + tests + UI build +
   DNS pinning, redirect and content-type rules still apply.
 - The legacy `assistant` profile (notes/goals/approvals/dream/chat) keeps its
   backend modules and APIs but has no console pages in the news UI.
+- X integration requires an X developer app with pay-per-use credits and an app-only Bearer
+  token; replies/retweets and media are not collected, and without credits/token X sources
+  report errors while website sources continue normally.
 
 ## Source articles
 

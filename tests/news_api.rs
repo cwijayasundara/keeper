@@ -665,3 +665,146 @@ async fn digest_endpoints_render_html_and_run_now() {
     assert_eq!(list.as_array().unwrap().len(), 1);
     assert!(list[0].get("html").is_none());
 }
+
+#[tokio::test]
+async fn x_sources_normalize_validate_and_items_are_separated_by_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_d, state, base, c) = spawn(base_cfg(dir.path())).await;
+
+    // create via @handle: URL normalized, name defaults to @handle
+    let created = j(c
+        .post(format!("{base}/api/sources"))
+        .json(&json!({"kind": "x", "url": "@OpenAI", "category": "X"}))
+        .send()
+        .await
+        .unwrap())
+    .await;
+    assert_eq!(created["kind"], "x");
+    assert_eq!(created["url"], "https://x.com/openai");
+    assert_eq!(created["name"], "@openai");
+    let xid = created["id"].as_str().unwrap().to_string();
+
+    // twitter.com URL and bare handle normalize to the same canonical URL -> duplicate 409
+    let dup = c
+        .post(format!("{base}/api/sources"))
+        .json(&json!({"name": "OpenAI X", "kind": "x", "url": "https://twitter.com/OpenAI"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dup.status().as_u16(), 409);
+
+    // invalid X handle rejected
+    for bad in [
+        "@bad handle!",
+        "https://x.com/this_handle_is_too_long",
+        "https://example.com/OpenAI",
+    ] {
+        let r = c
+            .post(format!("{base}/api/sources"))
+            .json(&json!({"kind": "x", "url": bad}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 400, "expected 400 for {bad}");
+    }
+
+    // second X account added by profile URL
+    let created2 = j(c
+        .post(format!("{base}/api/sources"))
+        .json(&json!({"name": "@LangChain", "kind": "x", "url": "x.com/LangChain"}))
+        .send()
+        .await
+        .unwrap())
+    .await;
+    assert_eq!(created2["url"], "https://x.com/langchain");
+    let xid2 = created2["id"].as_str().unwrap().to_string();
+
+    // web source + items
+    let web = j(c
+        .post(format!("{base}/api/sources"))
+        .json(&json!({"name": "Web Source", "url": "https://web.example/"}))
+        .send()
+        .await
+        .unwrap())
+    .await;
+    let wid = web["id"].as_str().unwrap().to_string();
+    let now = t0().timestamp_millis();
+    let mk = |sid: &str, url: &str, title: &str| NewNewsItem {
+        source_id: sid.into(),
+        url: url.into(),
+        title: title.into(),
+        summary: Some("summary".into()),
+        author: None,
+        published_at: None,
+    };
+    news_items::insert_ignore(
+        &state.db,
+        &[
+            mk(&wid, "https://web.example/story-1", "Web one"),
+            mk(&xid, "https://x.com/openai/status/1", "X one"),
+            mk(&xid2, "https://x.com/langchain/status/2", "X two"),
+        ],
+        now,
+    )
+    .await
+    .unwrap();
+
+    // kind=x returns only X items with source_kind and filtered unread total
+    let x_list = j(c
+        .get(format!("{base}/api/news/items?kind=x&limit=10"))
+        .send()
+        .await
+        .unwrap())
+    .await;
+    assert_eq!(x_list["items"].as_array().unwrap().len(), 2);
+    assert_eq!(x_list["unread_total"], 2);
+    assert!(
+        x_list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["source_kind"] == "x")
+    );
+    // exclude_kind=x returns only web items and its own unread total
+    let web_list = j(c
+        .get(format!("{base}/api/news/items?exclude_kind=x&limit=10"))
+        .send()
+        .await
+        .unwrap())
+    .await;
+    assert_eq!(web_list["items"].as_array().unwrap().len(), 1);
+    assert_eq!(web_list["unread_total"], 1);
+    assert_eq!(web_list["items"][0]["source_kind"], "auto");
+
+    // mark-all-read scoped to web must not touch X unread items
+    let ra = j(c
+        .post(format!("{base}/api/news/read-all"))
+        .json(&json!({"exclude_kind": "x"}))
+        .send()
+        .await
+        .unwrap())
+    .await;
+    assert_eq!(ra["updated"], 1);
+    let x_still = j(c
+        .get(format!("{base}/api/news/items?kind=x"))
+        .send()
+        .await
+        .unwrap())
+    .await;
+    assert_eq!(x_still["unread_total"], 2);
+    let rax = j(c
+        .post(format!("{base}/api/news/read-all"))
+        .json(&json!({"kind": "x"}))
+        .send()
+        .await
+        .unwrap())
+    .await;
+    assert_eq!(rax["updated"], 2);
+    let web_after = j(c
+        .get(format!("{base}/api/news/items?exclude_kind=x"))
+        .send()
+        .await
+        .unwrap())
+    .await;
+    assert_eq!(web_after["unread_total"], 0);
+}

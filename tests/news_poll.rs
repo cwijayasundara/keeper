@@ -14,6 +14,14 @@ async fn setup() -> (tempfile::TempDir, Db) {
     (dir, db)
 }
 
+fn cfg(allow_private: bool) -> keeper::apps::NewsConfig {
+    keeper::apps::NewsConfig {
+        allow_private_hosts: allow_private,
+        seed_default_sources: false,
+        ..Default::default()
+    }
+}
+
 fn new_source(name: &str, url: &str) -> NewSource {
     NewSource {
         name: name.into(),
@@ -101,7 +109,7 @@ async fn poll_rss_extracts_and_dedupes() {
         .await
         .unwrap();
 
-    let out = poll_source(&db, &bus, &src, true, now).await.unwrap();
+    let out = poll_source(&db, &bus, &src, &cfg(true), now).await.unwrap();
     assert_eq!(out.status, "ok", "{out:?}");
     assert_eq!(out.new_items, 2);
     assert!(out.error.is_none());
@@ -113,7 +121,7 @@ async fn poll_rss_extracts_and_dedupes() {
     assert!(kinds.iter().any(|k| k == "source_polled"), "{kinds:?}");
     assert!(kinds.iter().any(|k| k == "news_items_added"), "{kinds:?}");
 
-    let again = poll_source(&db, &bus, &src, true, now + 1000)
+    let again = poll_source(&db, &bus, &src, &cfg(true), now + 1000)
         .await
         .unwrap();
     assert_eq!(again.status, "ok");
@@ -127,7 +135,7 @@ async fn poll_rss_extracts_and_dedupes() {
     );
 
     // SSRF: without allow_private the loopback URL is refused and recorded as a source error
-    let denied = poll_source(&db, &bus, &src, false, now + 2000)
+    let denied = poll_source(&db, &bus, &src, &cfg(false), now + 2000)
         .await
         .unwrap();
     assert_eq!(denied.status, "error");
@@ -157,7 +165,9 @@ async fn poll_html_and_discovery() {
     )
     .await
     .unwrap();
-    let out = poll_source(&db, &bus, &html_src, true, now).await.unwrap();
+    let out = poll_source(&db, &bus, &html_src, &cfg(true), now)
+        .await
+        .unwrap();
     assert_eq!(out.status, "ok", "{out:?}");
     assert_eq!(out.new_items, 2);
     let items = news_items::list(&db, &ItemFilter::default()).await.unwrap();
@@ -189,7 +199,9 @@ async fn poll_html_and_discovery() {
     // use distinct URLs globally? same URLs already inserted -> dedupe gives 0 new items, but
     // we can still verify extraction via a fresh DB-less check through the parse module elsewhere;
     // here assert the poll is healthy and adds nothing new because URLs already exist.
-    let out_f = poll_source(&db, &bus, &filtered, true, now).await.unwrap();
+    let out_f = poll_source(&db, &bus, &filtered, &cfg(true), now)
+        .await
+        .unwrap();
     assert_eq!(out_f.status, "ok");
 
     // auto mode discovers the feed link and remembers feed_url + kind
@@ -200,14 +212,16 @@ async fn poll_html_and_discovery() {
     )
     .await
     .unwrap();
-    let out_d = poll_source(&db, &bus, &disc, true, now).await.unwrap();
+    let out_d = poll_source(&db, &bus, &disc, &cfg(true), now)
+        .await
+        .unwrap();
     assert_eq!(out_d.status, "ok", "{out_d:?}");
     assert_eq!(out_d.new_items, 2);
     let got = sources::get(&db, &disc.id).await.unwrap().unwrap();
     assert_eq!(got.feed_url, Some(format!("{base}/feed.xml")));
     assert_eq!(got.kind, "rss");
     // second poll uses the stored feed_url directly
-    let out_d2 = poll_source(&db, &bus, &got, true, now + 1000)
+    let out_d2 = poll_source(&db, &bus, &got, &cfg(true), now + 1000)
         .await
         .unwrap();
     assert_eq!(out_d2.status, "ok");
@@ -226,7 +240,7 @@ async fn poll_due_selects_due_and_records_errors() {
     let bad = sources::create(&db, new_source("Bad", &format!("{base}/fail")), now)
         .await
         .unwrap();
-    let outcomes = poll_due(&db, &bus, now, true, 2, 8).await.unwrap();
+    let outcomes = poll_due(&db, &bus, now, &cfg(true), 2, 8).await.unwrap();
     assert_eq!(outcomes.len(), 2, "{outcomes:?}");
     let ok_out = outcomes.iter().find(|o| o.source_id == ok.id).unwrap();
     let bad_out = outcomes.iter().find(|o| o.source_id == bad.id).unwrap();
@@ -242,9 +256,11 @@ async fn poll_due_selects_due_and_records_errors() {
     assert!(bad_row.last_error.unwrap_or_default().contains("500"));
 
     // both were just polled; within the 60 minute interval nothing is due
-    let none = poll_due(&db, &bus, now + 1000, true, 2, 8).await.unwrap();
+    let none = poll_due(&db, &bus, now + 1000, &cfg(true), 2, 8)
+        .await
+        .unwrap();
     assert!(none.is_empty(), "{none:?}");
-    let later = poll_due(&db, &bus, now + 60 * 60_000, true, 2, 8)
+    let later = poll_due(&db, &bus, now + 60 * 60_000, &cfg(true), 2, 8)
         .await
         .unwrap();
     assert_eq!(later.len(), 2);
@@ -259,7 +275,7 @@ async fn canonical_variants_do_not_duplicate() {
     let src = sources::create(&db, new_source("Dup", &format!("{base}/dup.xml")), now)
         .await
         .unwrap();
-    let out = poll_source(&db, &bus, &src, true, now).await.unwrap();
+    let out = poll_source(&db, &bus, &src, &cfg(true), now).await.unwrap();
     assert_eq!(out.status, "ok", "{out:?}");
     assert_eq!(
         out.new_items, 1,

@@ -75,5 +75,11 @@ export const IconStar = (p: IconProps) =>
   base(p, <><path d="m12 4 2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2 8 13.7 4 9.8 9.6 9 12 4Z" /></>);
 export const IconBookmark = (p: IconProps) =>
   base(p, <><path d="M6 4h12v17l-6-4-6 4V4Z" /></>);
+export const IconXLogo = ({ size = 18, ...props }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...props}>
+    <path d="M17.53 3h3.02l-6.6 7.54L21.75 21h-6.07l-4.76-6.22L5.47 21H2.45l7.06-8.07L2.25 3h6.22l4.3 5.69L17.53 3Zm-1.06 16.2h1.67L7.65 4.72H5.86L16.47 19.2Z" />
+  </svg>
+);
+
 export const IconAlert = (p: IconProps) =>
   base(p, <><path d="M12 4 3 20h18L12 4Z" /><path d="M12 10v4M12 17v.5" /></>);

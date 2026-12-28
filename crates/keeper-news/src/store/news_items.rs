@@ -29,6 +29,10 @@ pub struct NewNewsItem {
 #[derive(Clone, Debug)]
 pub struct ItemFilter {
     pub source_id: Option<String>,
+    /// Only items from sources with this kind (e.g. "x").
+    pub source_kind: Option<String>,
+    /// Exclude items from sources with this kind (e.g. "x").
+    pub exclude_source_kind: Option<String>,
     pub q: Option<String>,
     pub unread_only: bool,
     pub since: Option<i64>,
@@ -40,6 +44,8 @@ impl Default for ItemFilter {
     fn default() -> Self {
         ItemFilter {
             source_id: None,
+            source_kind: None,
+            exclude_source_kind: None,
             q: None,
             unread_only: false,
             since: None,
@@ -102,19 +108,39 @@ pub async fn insert_ignore(
     Ok(rows)
 }
 
-pub async fn list(db: &Db, f: &ItemFilter) -> anyhow::Result<Vec<NewsItem>> {
-    let mut sql = format!("SELECT {COLS} FROM news_items WHERE 1=1");
+fn like_needle(raw: &str) -> String {
+    format!(
+        "%{}%",
+        raw.trim()
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    )
+}
+
+fn push_scope_filters(sql: &mut String, f: &ItemFilter) {
     if f.source_id.is_some() {
         sql.push_str(" AND source_id=?");
+    }
+    if f.source_kind.is_some() {
+        sql.push_str(" AND source_id IN (SELECT id FROM sources WHERE kind=?)");
+    }
+    if f.exclude_source_kind.is_some() {
+        sql.push_str(" AND source_id NOT IN (SELECT id FROM sources WHERE kind=?)");
     }
     if f.q.as_ref().map(|q| !q.trim().is_empty()).unwrap_or(false) {
         sql.push_str(" AND (title LIKE ? ESCAPE '\\' OR COALESCE(summary,'') LIKE ? ESCAPE '\\')");
     }
-    if f.unread_only {
-        sql.push_str(" AND read_at IS NULL");
-    }
     if f.since.is_some() {
         sql.push_str(" AND first_seen_at >= ?");
+    }
+}
+
+pub async fn list(db: &Db, f: &ItemFilter) -> anyhow::Result<Vec<NewsItem>> {
+    let mut sql = format!("SELECT {COLS} FROM news_items WHERE 1=1");
+    push_scope_filters(&mut sql, f);
+    if f.unread_only {
+        sql.push_str(" AND read_at IS NULL");
     }
     if f.before_id.is_some() {
         sql.push_str(" AND id < ?");
@@ -124,14 +150,14 @@ pub async fn list(db: &Db, f: &ItemFilter) -> anyhow::Result<Vec<NewsItem>> {
     if let Some(s) = &f.source_id {
         q = q.bind(s);
     }
-    if let Some(raw) = &f.q {
-        let needle = format!(
-            "%{}%",
-            raw.trim()
-                .replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-        );
+    if let Some(k) = &f.source_kind {
+        q = q.bind(k);
+    }
+    if let Some(k) = &f.exclude_source_kind {
+        q = q.bind(k);
+    }
+    if let Some(raw) = f.q.as_ref().filter(|q| !q.trim().is_empty()) {
+        let needle = like_needle(raw);
         q = q.bind(needle.clone()).bind(needle);
     }
     if let Some(s) = f.since {
@@ -143,6 +169,30 @@ pub async fn list(db: &Db, f: &ItemFilter) -> anyhow::Result<Vec<NewsItem>> {
     q = q.bind(f.limit.clamp(1, 500));
     let rows = q.fetch_all(db).await?;
     Ok(rows)
+}
+
+/// Count unread items matching the filter's scope (source/source_kind/exclude/q/since).
+pub async fn unread_count_filtered(db: &Db, f: &ItemFilter) -> anyhow::Result<i64> {
+    let mut sql = String::from("SELECT COUNT(*) FROM news_items WHERE read_at IS NULL");
+    push_scope_filters(&mut sql, f);
+    let mut q = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql));
+    if let Some(s) = &f.source_id {
+        q = q.bind(s);
+    }
+    if let Some(k) = &f.source_kind {
+        q = q.bind(k);
+    }
+    if let Some(k) = &f.exclude_source_kind {
+        q = q.bind(k);
+    }
+    if let Some(raw) = f.q.as_ref().filter(|q| !q.trim().is_empty()) {
+        let needle = like_needle(raw);
+        q = q.bind(needle.clone()).bind(needle);
+    }
+    if let Some(s) = f.since {
+        q = q.bind(s);
+    }
+    Ok(q.fetch_one(db).await?)
 }
 
 /// Mark one item read (`read_at=now`) or unread (`read_at=NULL`).
@@ -159,23 +209,35 @@ pub async fn set_read(db: &Db, id: i64, read: bool, now: i64) -> anyhow::Result<
     get(db, id).await
 }
 
-pub async fn mark_all_read(db: &Db, source_id: Option<&str>, now: i64) -> anyhow::Result<u64> {
+pub async fn mark_all_read(
+    db: &Db,
+    source_id: Option<&str>,
+    source_kind: Option<&str>,
+    exclude_source_kind: Option<&str>,
+    now: i64,
+) -> anyhow::Result<u64> {
     let _w = keeper_core::db::write_guard().await;
-    let res = match source_id {
-        Some(sid) => {
-            sqlx::query("UPDATE news_items SET read_at=? WHERE read_at IS NULL AND source_id=?")
-                .bind(now)
-                .bind(sid)
-                .execute(db)
-                .await?
-        }
-        None => {
-            sqlx::query("UPDATE news_items SET read_at=? WHERE read_at IS NULL")
-                .bind(now)
-                .execute(db)
-                .await?
-        }
-    };
+    let mut sql = String::from("UPDATE news_items SET read_at=? WHERE read_at IS NULL");
+    if source_id.is_some() {
+        sql.push_str(" AND source_id=?");
+    }
+    if source_kind.is_some() {
+        sql.push_str(" AND source_id IN (SELECT id FROM sources WHERE kind=?)");
+    }
+    if exclude_source_kind.is_some() {
+        sql.push_str(" AND source_id NOT IN (SELECT id FROM sources WHERE kind=?)");
+    }
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(now);
+    if let Some(s) = source_id {
+        q = q.bind(s);
+    }
+    if let Some(k) = source_kind {
+        q = q.bind(k);
+    }
+    if let Some(k) = exclude_source_kind {
+        q = q.bind(k);
+    }
+    let res = q.execute(db).await?;
     Ok(res.rows_affected())
 }
 

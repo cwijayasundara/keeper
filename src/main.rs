@@ -126,6 +126,12 @@ struct ServeArgs {
     /// Seed the initial default news sources on a fresh data dir (default true; disable to start empty)
     #[arg(long, env = "KEEPER_NEWS_SEED_DEFAULT_SOURCES", default_value_t = true, action = clap::ArgAction::Set)]
     news_seed_default_sources: bool,
+    /// X (Twitter) API v2 app-only Bearer token for kind=x sources (also read from X_BEARER_TOKEN in .env)
+    #[arg(long, env = "KEEPER_X_BEARER_TOKEN")]
+    x_bearer_token: Option<String>,
+    /// X API base URL (default https://api.x.com; override for mock servers/tests)
+    #[arg(long, env = "KEEPER_X_API_BASE")]
+    x_api_base: Option<String>,
 }
 
 #[tokio::main]
@@ -256,11 +262,22 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         args.sandbox_token.clone(),
         args.sandbox_cli.clone(),
     );
+    let x_bearer_token = pick(args.x_bearer_token, "X_BEARER_TOKEN")
+        .or_else(|| pick(None, "KEEPER_X_BEARER_TOKEN"))
+        .or_else(|| {
+            std::env::var("X_BEARER_TOKEN")
+                .ok()
+                .filter(|s| !s.is_empty())
+        });
+    let x_api_base = pick(args.x_api_base, "KEEPER_X_API_BASE")
+        .unwrap_or_else(|| keeper::news::x::DEFAULT_X_API_BASE.to_string());
     let apps = apps::for_profile(
         profile,
         NewsConfig {
             allow_private_hosts: args.news_allow_private_hosts,
             seed_default_sources: args.news_seed_default_sources,
+            x_bearer_token,
+            x_api_base,
         },
     );
 

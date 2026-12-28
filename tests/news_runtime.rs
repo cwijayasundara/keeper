@@ -64,6 +64,7 @@ async fn runtime_polls_local_source_and_generates_catch_up_digest() {
         keeper::apps::NewsConfig {
             allow_private_hosts: true,
             seed_default_sources: false,
+            ..Default::default()
         },
     );
     let rt = Runtime::start(cfg, apps).await.unwrap();
@@ -158,6 +159,7 @@ async fn kill_switch_prevents_news_polling_and_digest() {
         keeper::apps::NewsConfig {
             allow_private_hosts: true,
             seed_default_sources: false,
+            ..Default::default()
         },
     );
     let rt = Runtime::start(cfg, apps).await.unwrap();

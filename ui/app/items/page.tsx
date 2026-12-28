@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/Badge";
 import { Time } from "@/components/Time";
-import { IconCheck, IconInbox, IconSearch } from "@/components/Icons";
+import { IconCheck, IconInbox, IconSearch, IconXLogo } from "@/components/Icons";
 import {
   Monogram,
   PageHeader,
@@ -112,10 +113,11 @@ export default function ItemsPage() {
     return () => clearTimeout(t);
   }, [query]);
 
-  const itemsKey = `items:${sourceId}:${debounced.trim()}:${unreadOnly ? "1" : "0"}`;
+  const itemsKey = `items:web:${sourceId}:${debounced.trim()}:${unreadOnly ? "1" : "0"}`;
   const items = useResource(
     () =>
       getNewsItems({
+        exclude_kind: "x",
         source_id: sourceId || undefined,
         q: debounced || undefined,
         unread: unreadOnly,
@@ -126,7 +128,7 @@ export default function ItemsPage() {
     itemsKey,
   );
 
-  const sourceList: Source[] = sources.data?.sources ?? [];
+  const sourceList: Source[] = (sources.data?.sources ?? []).filter((s) => s.kind !== "x");
   const rows: NewsItemView[] = items.data?.items ?? [];
   const unreadTotal = items.data?.unread_total ?? 0;
 
@@ -174,7 +176,7 @@ export default function ItemsPage() {
       return { items: itemsNext, unread_total: 0 };
     });
     try {
-      await markAllRead(sourceId || undefined);
+      await markAllRead({ exclude_kind: "x", source_id: sourceId || undefined });
       sources.refresh();
       void before;
     } catch (e) {
@@ -186,13 +188,21 @@ export default function ItemsPage() {
   return (
     <div className="rise">
       <PageHeader
-        eyebrow="Feed"
+        eyebrow="Web Feed"
         title="Items"
-        subtitle="Every story Keeper has collected from your sources, newest first."
+        subtitle="Stories collected from your monitored websites. Posts from X accounts live in the X feed."
         meta={
-          <Badge tone={unreadTotal > 0 ? "red" : "gray"} dot={unreadTotal > 0}>
-            {unreadTotal} unread
-          </Badge>
+          <>
+            <Badge tone={unreadTotal > 0 ? "red" : "gray"} dot={unreadTotal > 0}>
+              {unreadTotal} unread
+            </Badge>
+            <Link
+              href="/x"
+              className="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-ink px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-ink-2"
+            >
+              <IconXLogo size={12} /> Open X feed
+            </Link>
+          </>
         }
       />
 

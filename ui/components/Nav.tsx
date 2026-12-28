@@ -8,10 +8,12 @@ import {
   IconSettings,
   IconSources,
   IconToday,
+  IconXLogo,
 } from "./Icons";
 
 const NAV = [
   { href: "/", label: "Today", Icon: IconToday },
+  { href: "/x", label: "X Feed", Icon: IconXLogo },
   { href: "/sources", label: "Sources", Icon: IconSources },
   { href: "/items", label: "Items", Icon: IconItems },
   { href: "/runs", label: "Runs", Icon: IconRuns },

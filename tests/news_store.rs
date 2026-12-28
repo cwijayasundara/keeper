@@ -304,7 +304,7 @@ async fn items_dedupe_filter_and_read() {
     .unwrap();
     assert_eq!(page.len(), 2);
 
-    let updated = news_items::mark_all_read(&db, Some(&s.id), now + 30)
+    let updated = news_items::mark_all_read(&db, Some(&s.id), None, None, now + 30)
         .await
         .unwrap();
     assert_eq!(updated, 2);

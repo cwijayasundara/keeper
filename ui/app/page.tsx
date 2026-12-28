@@ -10,6 +10,7 @@ import {
   IconExternal,
   IconInbox,
   IconSpark,
+  IconXLogo,
 } from "@/components/Icons";
 import {
   EmptyState,
@@ -128,10 +129,16 @@ export default function TodayPage() {
   );
   const sources = useResource(getSources, ["source_changed", "source_polled", "resync"], [], "sources");
   const items = useResource(
-    () => getNewsItems({ limit: 8 }),
+    () => getNewsItems({ limit: 8, exclude_kind: "x" }),
     ["news_items_added", "news_item_read", "digest_published", "resync"],
     [],
-    "items:latest",
+    "items:latest:web",
+  );
+  const xPosts = useResource(
+    () => getNewsItems({ kind: "x", limit: 3 }),
+    ["news_items_added", "news_item_read", "resync"],
+    [],
+    "items:latest:x",
   );
 
   const meta = brief.data?.meta ?? null;
@@ -141,7 +148,8 @@ export default function TodayPage() {
   const errored = sourceList.filter((s) => s.last_status === "error").length;
   const new24 = sourceList.reduce((n, s) => n + s.new_24h, 0);
   const latestItems: NewsItemView[] = items.data?.items ?? [];
-  const unread = items.data?.unread_total ?? 0;
+  const xLatest: NewsItemView[] = xPosts.data?.items ?? [];
+  const unread = sourceList.reduce((n, s) => n + s.unread, 0);
   const dateLabel = meta ? formatDate(meta.digest_date) : formatDate(undefined);
   const loadingBrief = brief.loading && !brief.data;
 
@@ -152,6 +160,7 @@ export default function TodayPage() {
       await runDigestNow();
       brief.refresh();
       items.refresh();
+      xPosts.refresh();
     } catch (e) {
       setErr(friendlyError(e));
     } finally {
@@ -296,6 +305,83 @@ export default function TodayPage() {
           </div>
         </section>
       )}
+
+      <div className="mt-8">
+        <Panel
+          eyebrow="X"
+          title="From X"
+          action={
+            <Link
+              href="/x"
+              className="inline-flex items-center gap-1 text-xs font-medium text-blue hover:underline"
+            >
+              Open X feed <IconArrowRight size={13} />
+            </Link>
+          }
+          bodyClassName="p-4"
+        >
+          {xPosts.loading && !xPosts.data ? (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} className="h-32 w-full rounded-xl" />
+              ))}
+            </div>
+          ) : xLatest.length === 0 ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl bg-canvas px-4 py-4">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-white">
+                <IconXLogo size={14} />
+              </span>
+              <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted">
+                No X posts yet. Add accounts in Sources and set{" "}
+                <code className="font-mono text-[11px] text-ink">X_BEARER_TOKEN</code> in{" "}
+                <code className="font-mono text-[11px] text-ink">.env</code> to poll the official X
+                API.
+              </p>
+              <Link href="/sources" className={btnSecondary}>
+                Manage accounts
+              </Link>
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {xLatest.map((post) => (
+                <article
+                  key={post.id}
+                  className="flex flex-col rounded-xl border border-line bg-surface-2/60 p-4 transition hover:border-line-strong hover:shadow-lift"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink text-white">
+                      <IconXLogo size={12} />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">
+                      {post.source_name}
+                    </span>
+                    <Time ms={post.published_at ?? post.first_seen_at} />
+                  </div>
+                  <p className="mt-2.5 line-clamp-4 flex-1 text-[13.5px] leading-relaxed text-ink-2">
+                    {post.summary || post.title}
+                  </p>
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${post.read_at === null ? "bg-accent" : "bg-line-strong"}`}
+                      title={post.read_at === null ? "Unread" : "Read"}
+                    />
+                    {isHttp(post.url) ? (
+                      <a
+                        href={post.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-blue hover:underline"
+                      >
+                        View on X <IconExternal size={11} />
+                      </a>
+                    ) : null}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </Panel>
+      </div>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <Panel

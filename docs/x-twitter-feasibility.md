@@ -1,5 +1,9 @@
 # Can Keeper consume feeds from X (Twitter)? — Feasibility (checked 2026-12-28)
 
+> **Status: implemented** as the `x` source kind (`crates/keeper-news/src/x.rs`), seeded with
+> @hwchase17, @LangChain, @AnthropicAI, @addyosmani, @OpenAI, with a separate **X Feed** page,
+> Today "From X" strip and digest "From X" section. See README "Monitoring X (Twitter) accounts".
+
 **Short answer: yes, via the official X API v2 using an app-only Bearer token and pay-per-use
 credits. There is no real RSS feed for X accounts.** Direct HTML scraping of x.com requires
 JavaScript/login and third-party RSS bridges are unreliable. An incremental-polling X source

@@ -132,10 +132,10 @@ url = "https://www.anthropic.com/engineering"
     assert_eq!(settings.top_n, 8);
 
     let list = keeper::store::sources::list(&db).await.unwrap();
-    // 5 default sites (OpenAI duplicate collapsed) + 1 custom; duplicate URL from sources.toml skipped
+    // 5 default web sites + 5 default X accounts + 1 custom; duplicate Anthropic URL skipped
     assert_eq!(
         list.len(),
-        6,
+        11,
         "{:?}",
         list.iter().map(|s| &s.url).collect::<Vec<_>>()
     );
@@ -151,6 +151,22 @@ url = "https://www.anthropic.com/engineering"
             .unwrap()
             .unwrap();
         assert_eq!(s.seeded, 1);
+    }
+    for (name, url) in [
+        ("@hwchase17", "https://x.com/hwchase17"),
+        ("@LangChain", "https://x.com/langchain"),
+        ("@AnthropicAI", "https://x.com/anthropicai"),
+        ("@addyosmani", "https://x.com/addyosmani"),
+        ("@OpenAI", "https://x.com/openai"),
+    ] {
+        let xs = keeper::store::sources::get_by_url(&db, url)
+            .await
+            .unwrap()
+            .unwrap_or_else(|| panic!("missing seeded X source {url}"));
+        assert_eq!(xs.kind, "x");
+        assert_eq!(xs.name, name);
+        assert_eq!(xs.category.as_deref(), Some("X"));
+        assert_eq!(xs.seeded, 1);
     }
     let custom = keeper::store::sources::get_by_url(&db, "https://custom.example/feed.xml")
         .await
@@ -196,7 +212,7 @@ async fn legacy_data_dir_upgrades_to_news_sources_once() {
     let list = keeper::store::sources::list(&db).await.unwrap();
     assert_eq!(
         list.len(),
-        5,
+        10,
         "{:?}",
         list.iter().map(|s| &s.url).collect::<Vec<_>>()
     );
@@ -216,7 +232,7 @@ async fn legacy_data_dir_upgrades_to_news_sources_once() {
 
     // second start is a no-op (no duplicates)
     assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
-    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 5);
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 10);
 }
 
 #[tokio::test]
@@ -227,25 +243,24 @@ async fn existing_news_dir_does_not_reseed_deleted_sources() {
     let clock = Clock::manual(t0());
     assert!(seed_news(&db, &clock, dir.path(), true).await.unwrap());
     let list = keeper::store::sources::list(&db).await.unwrap();
-    assert_eq!(list.len(), 5);
-    // user deletes one source in the UI
-    assert!(
-        keeper::store::sources::delete(&db, &list[0].id)
-            .await
-            .unwrap()
-    );
-    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 4);
+    assert_eq!(list.len(), 10);
+    // user deletes one web source in the UI
+    let web = list.iter().find(|s| s.kind != "x").unwrap().clone();
+    assert!(keeper::store::sources::delete(&db, &web.id).await.unwrap());
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 9);
     // simulate an older news binary (profile=news, seeded=1, but no seeded:news key)
     sqlx::query("DELETE FROM meta WHERE key='seeded:news'")
         .execute(&db)
         .await
         .unwrap();
     assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
+    let after = keeper::store::sources::list(&db).await.unwrap();
     assert_eq!(
-        keeper::store::sources::list(&db).await.unwrap().len(),
-        4,
-        "deleted source must not come back"
+        after.len(),
+        9,
+        "deleted web source must not come back, existing X sources kept"
     );
+    assert!(after.iter().all(|s| s.id != web.id));
     assert_eq!(
         keeper::store::meta::get(&db, "seeded:news")
             .await
@@ -253,6 +268,36 @@ async fn existing_news_dir_does_not_reseed_deleted_sources() {
             .as_deref(),
         Some("1")
     );
+}
+
+#[tokio::test]
+async fn existing_news_dir_gains_default_x_accounts_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = connect(&dir.path().join("t.db")).await.unwrap();
+    migrate(&db).await.unwrap();
+    let clock = Clock::manual(t0());
+    assert!(seed_news(&db, &clock, dir.path(), true).await.unwrap());
+    // simulate an old news install that predates X support: remove X sources + migration marker
+    for src in keeper::store::sources::list(&db).await.unwrap() {
+        if src.kind == "x" {
+            keeper::store::sources::delete(&db, &src.id).await.unwrap();
+        }
+    }
+    sqlx::query("DELETE FROM meta WHERE key='seeded:news:x'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 5);
+    // next start imports the five default X accounts once
+    assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
+    let after = keeper::store::sources::list(&db).await.unwrap();
+    assert_eq!(after.len(), 10);
+    assert_eq!(after.iter().filter(|s| s.kind == "x").count(), 5);
+    // a later restart never re-adds a deleted X account
+    let x = after.iter().find(|s| s.kind == "x").unwrap().clone();
+    keeper::store::sources::delete(&db, &x.id).await.unwrap();
+    assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 9);
 }
 
 #[tokio::test]

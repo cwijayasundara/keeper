@@ -20,12 +20,30 @@ use std::time::Duration;
 pub use crate::schema::migrate_news;
 
 /// News app configuration (kept out of the core `Config`).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct NewsConfig {
     /// Allow polling to reach private/loopback addresses and non-80/443 ports (intranet/tests).
     pub allow_private_hosts: bool,
-    /// Seed the default sources (Anthropic/OpenAI/Claude Dev/Google DeepMind) on a fresh data dir.
+    /// Seed the default sources (web + X accounts) on a fresh data dir.
     pub seed_default_sources: bool,
+    /// X (Twitter) API v2 app-only Bearer token for `kind = "x"` sources.
+    pub x_bearer_token: Option<String>,
+    /// Base URL of the X API (override for mock servers in tests; default https://api.x.com).
+    pub x_api_base: String,
+}
+
+impl std::fmt::Debug for NewsConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewsConfig")
+            .field("allow_private_hosts", &self.allow_private_hosts)
+            .field("seed_default_sources", &self.seed_default_sources)
+            .field(
+                "x_bearer_token",
+                &self.x_bearer_token.as_ref().map(|_| "<redacted>"),
+            )
+            .field("x_api_base", &self.x_api_base)
+            .finish()
+    }
 }
 
 impl Default for NewsConfig {
@@ -33,6 +51,8 @@ impl Default for NewsConfig {
         NewsConfig {
             allow_private_hosts: false,
             seed_default_sources: true,
+            x_bearer_token: None,
+            x_api_base: crate::x::DEFAULT_X_API_BASE.to_string(),
         }
     }
 }
@@ -73,16 +93,7 @@ impl Job for NewsJob {
         Duration::from_millis(self.interval_ms.max(1))
     }
     async fn run(&self, state: Arc<AppState>, now: i64) -> anyhow::Result<()> {
-        match poll_due(
-            &state.db,
-            &state.bus,
-            now,
-            self.config.allow_private_hosts,
-            4,
-            8,
-        )
-        .await
-        {
+        match poll_due(&state.db, &state.bus, now, &self.config, 4, 8).await {
             Ok(outcomes) => {
                 for o in outcomes {
                     if o.status == "ok" && o.new_items > 0 {

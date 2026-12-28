@@ -277,6 +277,7 @@ export interface NewsItemView {
   id: number;
   source_id: string;
   source_name: string;
+  source_kind?: string;
   url: string;
   title: string;
   summary: string | null;

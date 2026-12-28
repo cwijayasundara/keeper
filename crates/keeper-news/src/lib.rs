@@ -12,5 +12,6 @@ pub mod seed;
 pub mod settings;
 pub mod store;
 pub mod url;
+pub mod x;
 
 pub use app::{NewsApp, NewsConfig, migrate_news};

@@ -27,6 +27,24 @@ pub struct SourceBody {
     enabled: Option<bool>,
 }
 
+/// Normalize an `x` source: accept `@handle`, `handle`, `x.com/handle`, `twitter.com/handle`
+/// or a profile/post URL; store the canonical `https://x.com/<handle>` and default the name.
+fn normalize_x_source(s: &mut sources::NewSource) -> Result<(), ApiError> {
+    if s.kind.as_deref() != Some("x") {
+        return Ok(());
+    }
+    let handle = crate::x::parse_handle(&s.url).ok_or_else(|| {
+        ApiError::bad(
+            "X source URL must be an X handle or profile URL (e.g. @OpenAI or https://x.com/OpenAI)",
+        )
+    })?;
+    s.url = crate::x::profile_url(&handle);
+    if s.name.trim().is_empty() {
+        s.name = format!("@{handle}");
+    }
+    Ok(())
+}
+
 fn validate_source(s: &sources::NewSource) -> Result<(), ApiError> {
     let name = s.name.trim();
     if name.is_empty() || name.chars().count() > 100 {
@@ -38,7 +56,7 @@ fn validate_source(s: &sources::NewSource) -> Result<(), ApiError> {
     }
     let kind = s.kind.as_deref().unwrap_or("auto");
     if !sources::KINDS.contains(&kind) {
-        return Err(ApiError::bad("kind must be auto|rss|atom|html"));
+        return Err(ApiError::bad("kind must be auto|rss|atom|html|x"));
     }
     if let Some(i) = s.fetch_interval_minutes
         && !(5..=1440).contains(&i)
@@ -161,7 +179,8 @@ pub async fn source_create(
     Extension(rid): Extension<RequestId>,
     Json(body): Json<SourceBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let new = new_source_from_body(&body);
+    let mut new = new_source_from_body(&body);
+    normalize_x_source(&mut new)?;
     validate_source(&new)?;
     if sources::get_by_url(&state.db, new.url.trim())
         .await?
@@ -196,7 +215,8 @@ pub async fn source_update(
     let Some(existing) = sources::get(&state.db, &id).await? else {
         return Err(ApiError::not_found(format!("source not found: {id}")));
     };
-    let merged = merged_source(&existing, &body);
+    let mut merged = merged_source(&existing, &body);
+    normalize_x_source(&mut merged)?;
     validate_source(&merged)?;
     if merged.url.trim() != existing.url
         && let Some(other) = sources::get_by_url(&state.db, merged.url.trim()).await?
@@ -248,9 +268,7 @@ pub async fn source_poll(
         return Err(ApiError::not_found(format!("source not found: {id}")));
     };
     let now = state.clock.now_ms();
-    let outcome =
-        crate::poller::poll_source(&state.db, &state.bus, &source, cfg.allow_private_hosts, now)
-            .await?;
+    let outcome = crate::poller::poll_source(&state.db, &state.bus, &source, &cfg, now).await?;
     Ok(Json(json!(outcome)))
 }
 
@@ -265,6 +283,14 @@ pub async fn news_items_list(
         .clamp(1, 200);
     let filter = news_items::ItemFilter {
         source_id: q.get("source_id").cloned().filter(|s| !s.is_empty()),
+        source_kind: q
+            .get("kind")
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty()),
+        exclude_source_kind: q
+            .get("exclude_kind")
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty()),
         q: q.get("q").cloned().filter(|s| !s.trim().is_empty()),
         unread_only: matches!(
             q.get("unread").map(|s| s.as_str()),
@@ -275,23 +301,22 @@ pub async fn news_items_list(
         limit,
     };
     let items = news_items::list(&state.db, &filter).await?;
-    let names: std::collections::HashMap<String, String> = sources::list(&state.db)
+    let meta: std::collections::HashMap<String, (String, String)> = sources::list(&state.db)
         .await?
         .into_iter()
-        .map(|s| (s.id, s.name))
+        .map(|s| (s.id, (s.name, s.kind)))
         .collect();
     let mut out = Vec::with_capacity(items.len());
     for it in items {
         let mut v = serde_json::to_value(&it).map_err(|e| ApiError::from(anyhow::Error::new(e)))?;
         if let Some(m) = v.as_object_mut() {
-            m.insert(
-                "source_name".into(),
-                json!(names.get(&it.source_id).cloned().unwrap_or_default()),
-            );
+            let (name, kind) = meta.get(&it.source_id).cloned().unwrap_or_default();
+            m.insert("source_name".into(), json!(name));
+            m.insert("source_kind".into(), json!(kind));
         }
         out.push(v);
     }
-    let unread_total = news_items::unread_count(&state.db).await?;
+    let unread_total = news_items::unread_count_filtered(&state.db, &filter).await?;
     Ok(Json(json!({"items": out, "unread_total": unread_total})))
 }
 
@@ -318,6 +343,8 @@ pub async fn news_item_read(
 #[derive(Deserialize)]
 pub struct ReadAllBody {
     source_id: Option<String>,
+    kind: Option<String>,
+    exclude_kind: Option<String>,
 }
 
 pub async fn news_read_all(
@@ -326,10 +353,25 @@ pub async fn news_read_all(
 ) -> Result<Json<Value>, ApiError> {
     let now = state.clock.now_ms();
     let sid = body.source_id.filter(|s| !s.is_empty());
-    let updated = news_items::mark_all_read(&state.db, sid.as_deref(), now).await?;
+    let kind = body
+        .kind
+        .map(|k| k.trim().to_ascii_lowercase())
+        .filter(|k| !k.is_empty());
+    let exclude_kind = body
+        .exclude_kind
+        .map(|k| k.trim().to_ascii_lowercase())
+        .filter(|k| !k.is_empty());
+    let updated = news_items::mark_all_read(
+        &state.db,
+        sid.as_deref(),
+        kind.as_deref(),
+        exclude_kind.as_deref(),
+        now,
+    )
+    .await?;
     state.bus.publish(
         "news_item_read",
-        json!({"all": true, "source_id": sid, "updated": updated}),
+        json!({"all": true, "source_id": sid, "kind": kind, "exclude_kind": exclude_kind, "updated": updated}),
     );
     Ok(Json(json!({"updated": updated})))
 }

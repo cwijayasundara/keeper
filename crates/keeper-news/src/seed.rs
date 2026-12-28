@@ -34,6 +34,15 @@ const DEFAULT_NEWS_SOURCES: [(&str, &str, &str); 5] = [
     ),
 ];
 
+/// Default X (Twitter) accounts seeded as `kind = "x"` sources (editable/deletable in the UI).
+const DEFAULT_X_SOURCES: [(&str, &str); 5] = [
+    ("@hwchase17", "hwchase17"),
+    ("@LangChain", "langchain"),
+    ("@AnthropicAI", "anthropicai"),
+    ("@addyosmani", "addyosmani"),
+    ("@OpenAI", "openai"),
+];
+
 #[derive(Deserialize)]
 struct SourcesFile {
     #[serde(default)]
@@ -50,6 +59,30 @@ struct SourceEntry {
     max_items: Option<i64>,
     item_selector: Option<String>,
     include_pattern: Option<String>,
+}
+
+async fn seed_x_defaults(db: &Db, now: i64) -> anyhow::Result<()> {
+    for (name, handle) in DEFAULT_X_SOURCES {
+        let url = crate::x::profile_url(handle);
+        if sources::get_by_url(db, &url).await?.is_some() {
+            continue;
+        }
+        sources::create(
+            db,
+            sources::NewSource {
+                name: name.to_string(),
+                url,
+                kind: Some("x".into()),
+                category: Some("X".into()),
+                enabled: Some(true),
+                seeded: true,
+                ..Default::default()
+            },
+            now,
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 async fn seed_sources(
@@ -78,6 +111,9 @@ async fn seed_sources(
             )
             .await?;
         }
+    }
+    if seed_default_sources {
+        seed_x_defaults(db, now).await?;
     }
     let file = data_dir.join("sources.toml");
     if let Ok(raw) = std::fs::read_to_string(&file) {
@@ -134,14 +170,29 @@ pub async fn seed_news(
     data_dir: &Path,
     seed_default_sources: bool,
 ) -> anyhow::Result<bool> {
+    let now = clock.now_ms();
     if meta::get(db, "seeded:news").await?.as_deref() == Some("1") {
+        // Existing news installation: never re-seed web sources, but upgrade old installs once
+        // with the default X accounts (guarded by `seeded:news:x`).
+        if meta::get(db, "seeded:news:x").await?.as_deref() != Some("1") {
+            if seed_default_sources {
+                seed_x_defaults(db, now).await?;
+                tracing::info!("added default X accounts to existing news data dir");
+            }
+            meta::set(db, "seeded:news:x", "1").await?;
+        }
         return Ok(false);
     }
-    let now = clock.now_ms();
     let existing_profile = meta::get(db, "profile").await?;
     if existing_profile.as_deref() == Some("news") {
         // Existing news installation (older binary or restart after user edits): never re-seed.
         meta::set(db, "seeded:news", "1").await?;
+        if meta::get(db, "seeded:news:x").await?.as_deref() != Some("1") {
+            if seed_default_sources {
+                seed_x_defaults(db, now).await?;
+            }
+            meta::set(db, "seeded:news:x", "1").await?;
+        }
         return Ok(false);
     }
     let legacy_seeded = meta::get(db, "seeded").await?.as_deref() == Some("1");
@@ -155,6 +206,7 @@ pub async fn seed_news(
         seed_sources(seed_default_sources, db, data_dir, now).await?;
         meta::set(db, "profile", "news").await?;
         meta::set(db, "seeded:news", "1").await?;
+        meta::set(db, "seeded:news:x", "1").await?;
         tracing::info!("upgraded existing data dir to the news profile");
         return Ok(true);
     }
@@ -168,5 +220,6 @@ pub async fn seed_news(
     meta::set(db, "profile", "news").await?;
     meta::set(db, "seeded", "1").await?;
     meta::set(db, "seeded:news", "1").await?;
+    meta::set(db, "seeded:news:x", "1").await?;
     Ok(true)
 }

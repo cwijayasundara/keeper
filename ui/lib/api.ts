@@ -189,6 +189,10 @@ export const pollSource = (id: string) =>
 
 export interface ItemQuery {
   source_id?: string;
+  /** Only items from sources with this kind (e.g. "x"). */
+  kind?: string;
+  /** Exclude items from sources with this kind (e.g. "x"). */
+  exclude_kind?: string;
   q?: string;
   unread?: boolean;
   limit?: number;
@@ -198,6 +202,8 @@ export interface ItemQuery {
 export const getNewsItems = (p: ItemQuery = {}) => {
   const qs = new URLSearchParams();
   if (p.source_id) qs.set("source_id", p.source_id);
+  if (p.kind) qs.set("kind", p.kind);
+  if (p.exclude_kind) qs.set("exclude_kind", p.exclude_kind);
   if (p.q && p.q.trim()) qs.set("q", p.q.trim());
   if (p.unread) qs.set("unread", "1");
   if (p.limit) qs.set("limit", String(p.limit));
@@ -208,8 +214,16 @@ export const getNewsItems = (p: ItemQuery = {}) => {
 };
 export const setItemRead = (id: number, read: boolean) =>
   post<{ ok: boolean; item: NewsItemView }>(`/api/news/items/${id}/read`, { read });
-export const markAllRead = (source_id?: string) =>
-  post<{ updated: number }>("/api/news/read-all", source_id ? { source_id } : {});
+export interface ReadAllFilter {
+  source_id?: string;
+  kind?: string;
+  exclude_kind?: string;
+}
+export const markAllRead = (filter?: string | ReadAllFilter) => {
+  const body: ReadAllFilter =
+    typeof filter === "string" ? { source_id: filter } : (filter ?? {});
+  return post<{ updated: number }>("/api/news/read-all", body);
+};
 
 export const getNewsSettings = () => api<NewsSettings>("/api/news/settings");
 export const saveNewsSettings = (s: NewsSettings) => put<NewsSettings>("/api/news/settings", s);

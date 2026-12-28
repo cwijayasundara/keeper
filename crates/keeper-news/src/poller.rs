@@ -1,4 +1,5 @@
 //! Deterministic source polling: fetch → parse/discover → canonicalize → dedupe → store.
+use crate::app::NewsConfig;
 use crate::parse::{RawItem, discover_feed_links, extract_html_items, parse_feed};
 use crate::store::news_items::{self, NewNewsItem};
 use crate::store::sources::{self, Source};
@@ -164,10 +165,13 @@ pub async fn poll_source(
     db: &Db,
     bus: &EventBus,
     source: &Source,
-    allow_private: bool,
+    cfg: &NewsConfig,
     now: i64,
 ) -> anyhow::Result<PollOutcome> {
-    match collect(source, allow_private).await {
+    if source.kind == "x" {
+        return poll_x_source(db, bus, source, cfg, now).await;
+    }
+    match collect(source, cfg.allow_private_hosts).await {
         Ok(c) => {
             let items = to_new_items(&source.id, &c.base_url, c.raw);
             let inserted = news_items::insert_ignore(db, &items, now).await?;
@@ -218,12 +222,141 @@ pub async fn poll_source(
     }
 }
 
+/// Poll an X account source via the official API (incremental `since_id` cursor, cached user id).
+async fn poll_x_source(
+    db: &Db,
+    bus: &EventBus,
+    source: &Source,
+    cfg: &NewsConfig,
+    now: i64,
+) -> anyhow::Result<PollOutcome> {
+    async fn fetch_and_store(
+        db: &Db,
+        source: &Source,
+        cfg: &NewsConfig,
+        now: i64,
+    ) -> Result<usize, String> {
+        let token = cfg
+            .x_bearer_token
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| crate::x::X_TOKEN_HINT.to_string())?;
+        let handle = crate::x::parse_handle(&source.url)
+            .ok_or_else(|| format!("invalid X source URL/handle: {}", source.url))?;
+        let uid_key = format!("news:x:uid:{handle}");
+        let uid = match keeper_core::store::meta::get(db, &uid_key)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            Some(v) if !v.trim().is_empty() => v,
+            _ => {
+                let id = crate::x::resolve_user_id(token, &cfg.x_api_base, &handle).await?;
+                keeper_core::store::meta::set(db, &uid_key, &id)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                id
+            }
+        };
+        let since_key = format!("news:x:since:{}", source.id);
+        let since = keeper_core::store::meta::get(db, &since_key)
+            .await
+            .map_err(|e| e.to_string())?;
+        let fetched = crate::x::fetch_user_posts(
+            token,
+            &cfg.x_api_base,
+            &handle,
+            &uid,
+            since.as_deref(),
+            source.max_items,
+        )
+        .await?;
+        let mut items = Vec::new();
+        // X returns newest-first; insert oldest-first so the shared `first_seen_at, id DESC`
+        // ordering lists the newest post first when a poll inserts several at once.
+        let mut fetched_items = fetched.items;
+        fetched_items.sort_by_key(|r| r.published_at);
+        for raw in fetched_items {
+            let Some(url) = canonical(&raw.url, None) else {
+                continue;
+            };
+            let title = truncate(raw.title.trim(), 300);
+            if title.is_empty() {
+                continue;
+            }
+            items.push(NewNewsItem {
+                source_id: source.id.clone(),
+                url,
+                title,
+                summary: raw
+                    .summary
+                    .map(|s| truncate(s.trim(), 500))
+                    .filter(|s| !s.is_empty()),
+                author: raw.author,
+                published_at: raw.published_at,
+            });
+        }
+        let inserted = news_items::insert_ignore(db, &items, now)
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Some(newest) = fetched.newest_id {
+            let should_update = match since.as_deref().filter(|s| !s.is_empty()) {
+                Some(prev) => crate::x::is_newer_id(&newest, prev),
+                None => true,
+            };
+            if should_update {
+                keeper_core::store::meta::set(db, &since_key, &newest)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(inserted.len())
+    }
+
+    match fetch_and_store(db, source, cfg, now).await {
+        Ok(n) => {
+            if n > 0 {
+                bus.publish(
+                    "news_items_added",
+                    json!({"source_id": source.id, "count": n}),
+                );
+            }
+            sources::mark_polled(db, &source.id, "ok", None, n as i64, None, None, now).await?;
+            bus.publish("source_changed", json!({"source_id": source.id}));
+            bus.publish(
+                "source_polled",
+                json!({"source_id": source.id, "status": "ok", "new_items": n, "error": null}),
+            );
+            Ok(PollOutcome {
+                source_id: source.id.clone(),
+                status: "ok".into(),
+                new_items: n,
+                error: None,
+            })
+        }
+        Err(err) => {
+            sources::mark_polled(db, &source.id, "error", Some(&err), 0, None, None, now).await?;
+            bus.publish("source_changed", json!({"source_id": source.id}));
+            bus.publish(
+                "source_polled",
+                json!({"source_id": source.id, "status": "error", "new_items": 0, "error": err}),
+            );
+            Ok(PollOutcome {
+                source_id: source.id.clone(),
+                status: "error".into(),
+                new_items: 0,
+                error: Some(err),
+            })
+        }
+    }
+}
+
 /// Poll up to `limit` sources whose interval has elapsed, with bounded concurrency.
 pub async fn poll_due(
     db: &Db,
     bus: &EventBus,
     now: i64,
-    allow_private: bool,
+    cfg: &NewsConfig,
     concurrency: usize,
     limit: usize,
 ) -> anyhow::Result<Vec<PollOutcome>> {
@@ -234,7 +367,8 @@ pub async fn poll_due(
     let results: Vec<anyhow::Result<PollOutcome>> = stream::iter(due.into_iter().map(|src| {
         let db = db.clone();
         let bus = bus.clone();
-        async move { poll_source(&db, &bus, &src, allow_private, now).await }
+        let cfg = cfg.clone();
+        async move { poll_source(&db, &bus, &src, &cfg, now).await }
     }))
     .buffer_unordered(concurrency.max(1))
     .collect()

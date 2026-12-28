@@ -3,7 +3,7 @@ use keeper_core::db::Db;
 use serde::Serialize;
 use sqlx::FromRow;
 
-pub const KINDS: [&str; 4] = ["auto", "rss", "atom", "html"];
+pub const KINDS: [&str; 5] = ["auto", "rss", "atom", "html", "x"];
 
 #[derive(Clone, Debug, Serialize, FromRow)]
 pub struct Source {

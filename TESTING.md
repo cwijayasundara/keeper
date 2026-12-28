@@ -50,7 +50,9 @@ scripts/smoke.sh                        # real binary, mock, no-network flow →
 scripts/ci.sh                           # fmt + clippy + tests + UI build + smoke + eval gate + export → ALL CHECKS PASSED
 ```
 
-What the suite covers (news): `tests/news_store.rs` (sources CRUD/due/cascade,
+What the suite covers (news): `tests/x_source.rs` (X handle parsing, mock X API polling with
+Bearer auth, `since_id`/cached user id, `t.co` expansion, 401/429/missing-token errors,
+separate X queries/digest section), `tests/news_store.rs` (sources CRUD/due/cascade,
 items dedupe/filter/read, digest upsert/items), `tests/news_parse.rs` (canonical
 URL, RSS/Atom parsing, feed discovery incl. feed-like anchors & section
 preference, HTML extraction/filters/nav-skipping, escaping), `tests/news_poll.rs`
@@ -203,6 +205,26 @@ Run from a fresh data dir with the server + console started (§0).
 2. Stop the API and restart it → chip shows `reconnecting` then `live`; pages
    refetch on the `resync` frame; raw reconnects with `Last-Event-ID` replay
    missed events when they fit in the ring buffer.
+
+### S23 · X (Twitter) feed (optional, needs X API token)
+1. Add `X_BEARER_TOKEN=...` to `./.env` (X developer app with pay-per-use credits; see
+   `docs/x-twitter-feasibility.md`) and restart `keeper serve`. Default X accounts (@hwchase17,
+   @LangChain, @AnthropicAI, @addyosmani, @OpenAI) are seeded automatically (existing news data
+   dirs receive them once on restart).
+2. Open **X Feed** (`/x`): account chips, unread count, post cards with X avatar, author,
+   time, post text with expanded links and **View on X**; filter by account; Mark read/unread
+   updates immediately; **Mark all read** only affects X posts.
+3. **Today**: website **Latest stories** has no X posts; a separate **From X** card shows the
+   latest 3 posts and links to `/x`; the embedded brief ends with a separate **From X** section.
+4. **Items**: only website items (X sources are absent from the source dropdown); **Open X
+   feed** button is in the header.
+5. **Sources**: add an X account with type **x — X (Twitter)** and URL `@karpathy` (name
+   optional, defaults to `@karpathy`) → card shows kind `x`, polls via the X API; **Poll now**
+   updates posts; without a token the card shows the `X_BEARER_TOKEN` error while web sources
+   still work. Try `@bad handle` → 400.
+6. API: `GET /api/news/items?kind=x` returns only X posts (`source_kind: "x"`);
+   `?exclude_kind=x` returns only web items; `POST /api/news/read-all {"kind":"x"}` marks only
+   X posts read.
 
 ---
 
