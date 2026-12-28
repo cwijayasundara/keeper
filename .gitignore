@@ -11,3 +11,8 @@
 .env
 .env.*
 !.env.local.example
+
+# python comparison reference
+bench/deepagents_ref/.venv
+__pycache__/
+bench/fixtures/site/

@@ -1,0 +1,61 @@
+# Python 3.15 + Deep Agents reference (comparison arm)
+
+A compatible implementation of the same platform as Keeper, used to measure the Rust runtime
+against LangChain's **Deep Agents** harness on identical workloads. It is a benchmark
+reference, not a supported product.
+
+- Python 3.15.2, `deepagents==0.7.58`, FastAPI/uvicorn, `sqlite3`, httpx, feedparser
+- Same shared SQLite schema as `keeper-core` (sessions, messages, events, runs, steps, outbox)
+  plus the update-checker tables (sources, news_items, digests), WAL + one process-wide write lock
+- Same durable pipeline: event inbox → claim transaction (one active run per session, run row
+  created in the claim) → N asyncio workers (notify wake-up + 100 ms tick) → steps/messages/
+  outbox → SSE stream with `resync` on connect
+- The agent loop is a real `create_deep_agent(...)` graph (Deep Agents' default middleware,
+  file/delegation tools and system prompt, LangGraph `InMemorySaver` keyed by session),
+  compiled once and invoked per run. A LangChain callback counts model calls, tokens and
+  per-call duration.
+- Update checker: RSS/Atom via feedparser, HTML anchor extraction fallback, the same canonical
+  URL rules as `crates/keeper-news/src/url.rs`, per-source caps, one-call digest with the same
+  strict-JSON plan prompt and deterministic HTML/Markdown fallback.
+
+## Run
+
+```bash
+cd bench/deepagents_ref
+uv venv --python 3.15 .venv
+uv pip install --python .venv/bin/python deepagents==0.7.58 fastapi uvicorn \
+  langchain-fireworks feedparser httpx
+
+# mock model (deterministic, no network)
+.venv/bin/python -m deepagents_ref serve --port 8810 --data-dir ./data-deepagents --provider mock --workers 4
+# real model (reads FIREWORKS_API_KEY from the environment or the repo .env)
+.venv/bin/python -m deepagents_ref serve --port 8810 --data-dir ./data-deepagents --provider fireworks
+```
+
+Then either point the shared harness at it:
+
+```bash
+./target/release/examples/loadtest --base http://127.0.0.1:8810 --scenario e2e --concurrency 1000 --count 1000
+```
+
+or run the whole head-to-head from the repository root: `scripts/compare.sh`.
+
+## HTTP contract
+
+`POST /api/sessions` · `GET /api/sessions` · `GET /api/sessions/{id}` ·
+`POST /api/sessions/{id}/messages` · `GET /api/runs?limit=` · `GET /api/runs/{id}` ·
+`GET /api/outbox` · `GET /api/stream` (SSE) · `GET /healthz` ·
+`GET/POST /api/sources` · `GET /api/sources/{id}` · `POST /api/sources/{id}/poll` ·
+`GET /api/news/items` · `POST /api/news/digest/run` · `GET /api/digests/latest` ·
+`GET /api/digests/{date}/html`.
+
+## Not implemented (Rust-only in Keeper)
+
+Approvals, auth roles/audit log, policy/budgets, memory files + dream, outbox webhooks,
+sandbox, X/Bluesky/Hacker News pollers, eval gate. The comparison paper
+(`docs/whitepaper/index.html`) states this scope explicitly.
+
+## Results
+
+Measured numbers and ranges: `docs/perf/2026-12-28-deepagents-comparison.{json,md}`.
+Raw micro-measurements: `docs/perf/2026-12-28-micro.json`.
