@@ -11,7 +11,7 @@ use axum::routing::{delete, get, post};
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Instant;
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
 /// Per-request correlation id, echoed in the `x-request-id` response header and audit entries.
 #[derive(Clone, Debug)]
@@ -159,14 +159,56 @@ async fn auth_mw(State(state): State<Arc<AppState>>, mut req: Request, next: Nex
     next.run(req).await
 }
 
+/// Parse the configured UI origin list (comma-separated) and expand loopback aliases
+/// (`localhost`, `127.0.0.1`, `[::1]` on the same scheme and port) so the console works whether
+/// it is opened at `http://localhost:3000` or `http://127.0.0.1:3000`.
+pub fn allowed_origins(ui_origin: &str) -> Vec<HeaderValue> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |o: String| {
+        if !out.contains(&o) {
+            out.push(o);
+        }
+    };
+    for raw in ui_origin.split(',') {
+        let raw = raw.trim().trim_end_matches('/');
+        if raw.is_empty() {
+            continue;
+        }
+        let Ok(url) = reqwest::Url::parse(raw) else {
+            continue;
+        };
+        if !matches!(url.scheme(), "http" | "https") {
+            continue;
+        }
+        let Some(host) = url.host_str() else {
+            continue;
+        };
+        let port = url.port();
+        let build = |h: &str| {
+            let mut s = format!("{}://{}", url.scheme(), h);
+            if let Some(p) = port {
+                s.push_str(&format!(":{p}"));
+            }
+            s
+        };
+        match host.to_ascii_lowercase().as_str() {
+            "localhost" | "127.0.0.1" | "::1" | "[::1]" => {
+                push(build("localhost"));
+                push(build("127.0.0.1"));
+                push(build("[::1]"));
+            }
+            other => push(build(other)),
+        }
+    }
+    out.into_iter()
+        .filter_map(|o| HeaderValue::from_str(&o).ok())
+        .collect()
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
-    let origin: HeaderValue = state
-        .config
-        .ui_origin
-        .parse()
-        .unwrap_or_else(|_| HeaderValue::from_static("http://localhost:3000"));
+    let origins = allowed_origins(&state.config.ui_origin);
     let cors = CorsLayer::new()
-        .allow_origin(origin)
+        .allow_origin(AllowOrigin::list(origins))
         .allow_methods(Any)
         .allow_headers(Any);
     let router = Router::new()

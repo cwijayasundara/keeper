@@ -17,6 +17,7 @@ import {
   getSources,
   markAllRead,
   setItemRead,
+  friendlyError,
 } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import type { NewsItemView, Source } from "@/lib/types";
@@ -61,7 +62,7 @@ export default function ItemsPage() {
       await setItemRead(it.id, it.read_at === null);
       items.refresh();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(friendlyError(e));
     } finally {
       setBusyId(null);
     }
@@ -74,7 +75,7 @@ export default function ItemsPage() {
       items.refresh();
       sources.refresh();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(friendlyError(e));
     }
   }
 

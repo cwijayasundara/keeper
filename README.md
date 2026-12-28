@@ -107,7 +107,8 @@ npm run dev                 # development server on http://localhost:3000
 # npm run build && npm run start
 ```
 
-Open **http://localhost:3000**:
+Open **http://localhost:3000** (or **http://127.0.0.1:3000** — loopback aliases on the same
+port are allowed automatically by the API's CORS allowlist):
 - **Today** — the daily HTML brief (falls back to `Run digest now` until the first scheduled brief
   exists); **Sources** — add/edit/pause/delete sites or press **Poll now**; **Items** — search,
   filter and mark read; **Runs** — digest/agent traces; **Settings** — digest time, timezone,
@@ -209,6 +210,7 @@ With only `FIREWORKS_API_KEY` in `./.env`, `keeper serve` uses
 | `--news-seed-default-sources` `KEEPER_NEWS_SEED_DEFAULT_SOURCES` | `true` | seed the 5 example sources on a fresh data dir (bool value required: `true`/`false`) |
 | `--news-allow-private-hosts` `KEEPER_NEWS_ALLOW_PRIVATE_HOSTS` | `false` | opt-in for intranet/tests: allow loopback/private IPs and non-80/443 ports |
 | `--clock-scale`, `--clock-start` | `1.0`, now | simulated clock (e.g. `--clock-scale 0` freezes time for demos/tests) |
+| `--ui-origin` | `http://localhost:3000` | allowed console origin(s), comma-separated; loopback aliases (`localhost`, `127.0.0.1`, `[::1]`) on the same port are added automatically |
 | `--run-workers` | `4` | legacy agent loop workers (unused by news polling) |
 | `--auth-tokens` | empty (dev: local admin) | `token:actor:role,...` (`viewer < operator < admin`) |
 | `--webhook-secret` | none | HMAC secret for signed inbound `POST /api/events` (`X-Keeper-Signature: sha256=…`) |
@@ -401,6 +403,18 @@ scripts/ci.sh                                # fmt + clippy + tests + UI build +
   `docs/superpowers/specs/2026-12-28-keeper-news-watcher-design.md`,
   `docs/superpowers/plans/2026-12-28-keeper-news-watcher-plan.md`,
   `docs/production-readiness.md`, `docs/whitepaper/index.html`.
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| **“Failed to fetch”** / “Cannot reach Keeper API at http://localhost:8787” | The browser could not reach the API: either `keeper serve` is not running, or the console was opened on an origin the API's CORS allowlist rejects (most common: opening `http://127.0.0.1:3000` against an old binary that only allowed `http://localhost:3000`). Restart `keeper serve` with the current build — loopback aliases (`localhost` / `127.0.0.1` / `[::1]` on the same port) are now allowed automatically. For any other origin (LAN IP, custom port, reverse proxy), start the API with `--ui-origin <that origin>` (comma-separated list supported). Also check `curl http://127.0.0.1:8787/api/health` and that `ui/.env.local` does not point `NEXT_PUBLIC_API_BASE` at the wrong host/port. |
+| Console stuck on “Connecting to Keeper…” | API unreachable from the browser (same CORS/not-running causes above). The UI now times out after 5 s and shows the actionable retry notice; verify the API is listening on `127.0.0.1:8787` and restart it with the current build. |
+| `401 authentication required` / `403 forbidden` | Auth tokens are enabled (`--auth-tokens`); sign in with a token of a sufficient role (`viewer < operator < admin`). |
+| `--news-allow-private-hosts` error from clap | Boolean flags need an explicit value: `--news-allow-private-hosts true` (env `KEEPER_NEWS_ALLOW_PRIVATE_HOSTS=true`). |
+| Digest is stuck on “fallback edition” | Provider returned non-JSON (the mock provider always does this). Add `FIREWORKS_API_KEY` to `./.env` and restart for AI editions; fallback briefs are complete and deterministic. |
+| Sources show errors / 0 items | Check the source card's `last_error` (SSRF refusal, HTTP error, or JS-rendered HTML with no links/feed). Add an RSS feed URL or a CSS `item_selector`. |
+| Old process still running after pulling changes | Restart `keeper serve` (Ctrl+C, rerun — old processes keep the old CORS/schema behavior) and restart `next dev` after UI changes. |
 
 ## Known limits
 

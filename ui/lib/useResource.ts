@@ -22,7 +22,7 @@ function describeError(e: unknown): string {
   }
   const unreachable = /failed to fetch|networkerror|load failed|fetch|connection/i.test(raw);
   if (unreachable) {
-    return `Cannot reach Keeper API at ${API_BASE} — retrying… (this page is on ${origin}; the server must allow it as --ui-origin)`;
+    return `Cannot reach Keeper API at ${API_BASE} — retrying… Is \`keeper serve\` running? (this page is on ${origin}; the server allows localhost/127.0.0.1 aliases automatically, other origins need --ui-origin ${origin})`;
   }
   return `${raw} — retrying…`;
 }

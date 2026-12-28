@@ -11,6 +11,7 @@ import {
   getNewsItems,
   getSources,
   runDigestNow,
+  friendlyError,
 } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import type { DigestMeta, NewsItemView } from "@/lib/types";
@@ -71,7 +72,7 @@ export default function TodayPage() {
       digest.refresh();
       items.refresh();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(friendlyError(e));
     } finally {
       setBusy(false);
     }

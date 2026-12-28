@@ -14,8 +14,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     async function check() {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
       try {
-        const health = await fetch(`${API_BASE}/api/health`).then((r) => r.json());
+        const health = await fetch(`${API_BASE}/api/health`, {
+          signal: ctrl.signal,
+          cache: "no-store",
+        }).then((r) => r.json());
         if (cancelled) return;
         if (!health.auth_required) {
           clearToken();
@@ -26,7 +31,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
           setPhase("needs-token");
           return;
         }
-        const probe = await fetch(`${API_BASE}/api/control`, { headers: authHeaders() });
+        const probe = await fetch(`${API_BASE}/api/control`, {
+          headers: authHeaders(),
+          signal: ctrl.signal,
+          cache: "no-store",
+        });
         if (cancelled) return;
         if (probe.ok) {
           setPhase("open");
@@ -38,6 +47,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
       } catch {
         // API not reachable yet: let the page render; resources will show the retrying notice.
         if (!cancelled) setPhase("open");
+      } finally {
+        clearTimeout(timer);
       }
     }
     void check();

@@ -19,6 +19,7 @@ import {
   getSources,
   pollSource,
   updateSource,
+  friendlyError,
 } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import type { PollOutcome, Source, SourceInput } from "@/lib/types";
@@ -124,7 +125,7 @@ export default function SourcesPage() {
       resetForm();
       sources.refresh();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(friendlyError(e));
     } finally {
       setBusy(false);
     }
@@ -136,7 +137,7 @@ export default function SourcesPage() {
       await updateSource(s.id, { enabled: s.enabled !== 1 });
       sources.refresh();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(friendlyError(e));
     }
   }
 
@@ -148,7 +149,7 @@ export default function SourcesPage() {
       setOutcomes((prev) => ({ ...prev, [s.id]: out }));
       sources.refresh();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(friendlyError(e));
     } finally {
       setPolling(null);
     }
@@ -163,7 +164,7 @@ export default function SourcesPage() {
       setNotice(`Deleted “${s.name}”.`);
       sources.refresh();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(friendlyError(e));
     }
   }
 

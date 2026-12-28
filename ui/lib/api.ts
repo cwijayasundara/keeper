@@ -242,3 +242,19 @@ export async function getReady(): Promise<ReadyInfo> {
   const res = await fetch(`${API_BASE}/readyz`, { cache: "no-store" });
   return (await res.json()) as ReadyInfo;
 }
+
+/** Turn raw fetch errors into an actionable message (CORS, API not running, ...). */
+export function friendlyError(e: unknown): string {
+  const raw = e instanceof Error ? e.message : String(e);
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(raw)) {
+    const origin = typeof window !== "undefined" ? window.location.origin : "this origin";
+    const local = origin === "http://localhost:3000" || origin === "http://127.0.0.1:3000";
+    return (
+      `Cannot reach Keeper API at ${API_BASE}. Is \`keeper serve\` running? ` +
+      (local
+        ? "Check that the API process is running on that address and port, then retry."
+        : `If you opened the console at ${origin}, start the API with \`--ui-origin ${origin}\` (or restart it — loopback localhost/127.0.0.1 aliases are allowed automatically).`)
+    );
+  }
+  return raw;
+}

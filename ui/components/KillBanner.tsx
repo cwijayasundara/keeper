@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { getControl, setKill } from "@/lib/api";
+import { friendlyError, getControl, setKill } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import { btnSuccess } from "./ui";
 
@@ -23,7 +23,7 @@ export function KillBanner() {
       await setKill(false);
       control.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(friendlyError(e));
     } finally {
       setBusy(false);
     }

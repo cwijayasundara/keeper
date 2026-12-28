@@ -21,6 +21,7 @@ import {
   getReady,
   saveNewsSettings,
   setKill,
+  friendlyError,
 } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
 import type { AuditEntry, NewsSettings, ReadyInfo } from "@/lib/types";
@@ -70,7 +71,7 @@ export default function SettingsPage() {
         setAudit(rows);
         setAuditErr(null);
       })
-      .catch((e: unknown) => setAuditErr(e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => setAuditErr(friendlyError(e)));
   }, [control.data]);
 
   const knownTz = TZ_OPTIONS.some((o) => o.value === form.tz_offset_minutes);
@@ -86,7 +87,7 @@ export default function SettingsPage() {
       setForm(next);
       setSaved("News settings saved.");
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(friendlyError(e));
     } finally {
       setBusy(false);
     }
@@ -99,7 +100,7 @@ export default function SettingsPage() {
       await setKill(!control.data.kill_switch);
       control.refresh();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(friendlyError(e));
     }
   }
 
