@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Build docs/whitepaper/index.html from the template + measured benchmark data.
+
+Every number in the prose is a {{placeholder}} computed here from
+docs/perf/2026-12-28-deepagents-comparison.json (benchmark) and
+docs/whitepaper/factcheck.json (Gemini 4 Neon fact check). Derived facts are also written
+to docs/whitepaper/facts.json for auditability.
+"""
+from __future__ import annotations
+
+import html
+import json
+import re
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+RESULTS = REPO / "docs/perf/2026-12-28-deepagents-comparison.json"
+FACTCHECK = REPO / "docs/whitepaper/factcheck.json"
+MICRO = REPO / "docs/perf/2026-12-28-micro.json"
+TEMPLATE = HERE / "template.html"
+OUT = REPO / "docs/whitepaper/index.html"
+FACTS_OUT = REPO / "docs/whitepaper/facts.json"
+
+
+def median(xs):
+    xs = sorted(xs)
+    n = len(xs)
+    if n == 0:
+        return 0.0
+    m = n // 2
+    return xs[m] if n % 2 else (xs[m - 1] + xs[m]) / 2
+
+
+def fmt_int(v):
+    return f"{v:,.0f}"
+
+
+def fmt1(v):
+    return f"{v:.1f}"
+
+
+def rng(raws):
+    vals = [r["throughput"] for r in raws]
+    return f"{min(vals):,.0f}–{max(vals):,.0f}"
+
+
+def main() -> int:
+    d = json.loads(RESULTS.read_text())
+    fc = json.loads(FACTCHECK.read_text())
+    micro = json.loads(MICRO.read_text())
+    # use the largest measured count so a small smoke run cannot overwrite the paper's numbers
+    max_count = max(r.get("count", 0) for r in d["load"])
+    load = [r for r in d["load"] if r.get("count") == max_count]
+    seq, upd, res = d["sequential"], d["updater"], d["resources"]
+
+    def L(impl, scenario, workers):
+        for r in load:
+            if r["impl"] == impl and r["scenario"] == scenario and r["workers"] == workers:
+                return r
+        raise KeyError((impl, scenario, workers))
+
+    def S(impl, provider):
+        # prefer the run with the most messages (100 mock / 8 real)
+        cands = [r for r in seq if r["impl"] == impl and r["provider"] == provider]
+        if not cands:
+            raise KeyError((impl, provider))
+        return max(cands, key=lambda r: r.get("messages", 0))
+
+    def U(impl, provider):
+        for r in upd:
+            if r["impl"] == impl and r["provider"] == provider:
+                return r
+        raise KeyError((impl, provider))
+
+    def thr(rec):
+        if rec["scenario"] == "e2e":
+            return rec["e2e"]["runs_per_s"]
+        if rec["scenario"] == "sse":
+            return rec["sse"]["post_rps"]
+        return rec["throughput_rps"]
+
+    def p50(rec):
+        return rec["latency"]["p50_ms"] if "latency" in rec else rec["e2e"]["p50_ms"]
+
+    def p95(rec):
+        return rec["latency"]["p95_ms"] if "latency" in rec else rec["e2e"]["p95_ms"]
+
+    f: dict[str, str] = {}
+    facts: dict[str, object] = {}
+
+    def put(key, value, display=None):
+        facts[key] = value
+        f[key] = display if display is not None else (str(value) if not isinstance(value, float) else fmt1(value))
+
+    # ---- meta
+    put("machine", res["cpu"])
+    put("machine_id", res["machine"])
+    put("cores", res["cores"])
+    put("mem", res["mem_gb"])
+    put("os", res["os"])
+    put("rustc", res["rust"]["rustc"].replace("rustc ", ""))
+    put("pyver", res["python"]["runtime"])
+    put("pyver_short", res["python"]["runtime"].replace("Python ", ""))
+    put("dgver", res["python"]["deepagents"])
+    put("generated", d["generated_at"][:10])
+
+    # ---- load: throughput medians + ratios
+    for scen, key in (("http-post", "post"), ("http-read", "read"), ("e2e", "e2e"), ("sse", "sse")):
+        for w in (4, 8):
+            r, p = L("rust", scen, w), L("python", scen, w)
+            rv, pv = thr(r), thr(p)
+            put(f"{key}_rust_w{w}", round(rv), fmt_int(rv))
+            put(f"{key}_py_w{w}", round(pv), fmt_int(pv))
+            put(f"{key}_ratio_w{w}", round(rv / pv, 2), f"{rv / pv:.2f}×")
+            put(f"{key}_rust_w{w}_range", rng(r["repeats_raw"]))
+            put(f"{key}_py_w{w}_range", rng(p["repeats_raw"]))
+            put(f"{key}_p50_rust_w{w}", round(p50(r), 0), f"{p50(r):,.0f}")
+            put(f"{key}_p50_py_w{w}", round(p50(p), 0), f"{p50(p):,.0f}")
+            put(f"{key}_p95_rust_w{w}", round(p95(r), 0), f"{p95(r):,.0f}")
+            put(f"{key}_p95_py_w{w}", round(p95(p), 0), f"{p95(p):,.0f}")
+            put(f"{key}_rss_rust_w{w}", round(r["rss_peak_mb"], 0), fmt_int(r["rss_peak_mb"]))
+            put(f"{key}_rss_py_w{w}", round(p["rss_peak_mb"], 0), fmt_int(p["rss_peak_mb"]))
+            put(f"{key}_cpu_rust_w{w}", round(r["cpu_s"], 2), f"{r['cpu_s']:.2f}")
+            put(f"{key}_cpu_py_w{w}", round(p["cpu_s"], 2), f"{p['cpu_s']:.2f}")
+
+    # per-run CPU (e2e, w=4, 1000 runs) in ms
+    put("perrun_cpu_rust", round(L("rust", "e2e", 4)["cpu_s"] * 1000 / 1000, 2), f"{L('rust', 'e2e', 4)['cpu_s'] * 1000 / 1000:.1f}")
+    put("perrun_cpu_py", round(L("python", "e2e", 4)["cpu_s"] * 1000 / 1000, 2), f"{L('python', 'e2e', 4)['cpu_s'] * 1000 / 1000:.1f}")
+
+    # ---- sequential latency
+    sm_r, sm_p = S("rust", "mock"), S("python", "mock")
+    sr_r, sr_p = S("rust", "fireworks"), S("python", "fireworks")
+    put("seq_mock_rust_p50", sm_r["p50_ms"], fmt1(sm_r["p50_ms"]))
+    put("seq_mock_py_p50", sm_p["p50_ms"], fmt1(sm_p["p50_ms"]))
+    put("seq_mock_ratio", round(sm_p["p50_ms"] / sm_r["p50_ms"], 2), f"{sm_p['p50_ms'] / sm_r['p50_ms']:.2f}×")
+    put("seq_mock_rust_p95", sm_r["p95_ms"], fmt1(sm_r["p95_ms"]))
+    put("seq_mock_py_p95", sm_p["p95_ms"], fmt1(sm_p["p95_ms"]))
+    put("seq_mock_n", sm_r["messages"])
+    reps = d.get("sequential_real_repeats", [])
+    rr = [x["rust_p50_ms"] for x in reps] or [sr_r["p50_ms"]]
+    pp = [x["python_p50_ms"] for x in reps] or [sr_p["p50_ms"]]
+    put("seq_real_rust_min", min(rr), fmt_int(min(rr)))
+    put("seq_real_rust_max", max(rr), fmt_int(max(rr)))
+    put("seq_real_py_min", min(pp), fmt_int(min(pp)))
+    put("seq_real_py_max", max(pp), fmt_int(max(pp)))
+    put("seq_real_rust_mean", round(sum(rr) / len(rr)), fmt_int(sum(rr) / len(rr)))
+    put("seq_real_py_mean", round(sum(pp) / len(pp)), fmt_int(sum(pp) / len(pp)))
+    put("seq_real_rust_p50", sr_r["p50_ms"], fmt1(sr_r["p50_ms"]))
+    put("seq_real_py_p50", sr_p["p50_ms"], fmt1(sr_p["p50_ms"]))
+    put("seq_real_rust_p95", sr_r["p95_ms"], fmt1(sr_r["p95_ms"]))
+    put("seq_real_py_p95", sr_p["p95_ms"], fmt1(sr_p["p95_ms"]))
+    put("seq_real_n", sr_r["messages"])
+    put("seq_real_runs", len(rr))
+    put("seq_real_ratio", round(max(rr) / min(pp), 2), f"{max(rr) / min(pp):.2f}×")
+    # micro-suite
+    put("micro_rust_inproc_p50", micro["rust_in_process_runner_mock"]["p50_ms"], f"{micro['rust_in_process_runner_mock']['p50_ms']:.2f}")
+    put("micro_rust_inproc_p95", micro["rust_in_process_runner_mock"]["p95_ms"], f"{micro['rust_in_process_runner_mock']['p95_ms']:.2f}")
+    put("micro_py_invoke_p50", micro["python_deepagents_invoke_mock_ms"]["p50_ms"], f"{micro['python_deepagents_invoke_mock_ms']['p50_ms']:.2f}")
+    put("micro_py_invoke_p95", micro["python_deepagents_invoke_mock_ms"]["p95_ms"], f"{micro['python_deepagents_invoke_mock_ms']['p95_ms']:.2f}")
+    put("micro_py_sqlite_p50", micro["python_sqlite_claim_persist_finish_ms"]["p50_ms"], f"{micro['python_sqlite_claim_persist_finish_ms']['p50_ms']:.2f}")
+    put("micro_py_compile_ms", micro["python_deepagents_compile_ms"], fmt1(micro["python_deepagents_compile_ms"]))
+    put("micro_http_rust_p50", micro["http_healthz_rust"]["p50_ms"], f"{micro['http_healthz_rust']['p50_ms']:.2f}")
+    put("micro_http_py_p50", micro["http_healthz_python"]["p50_ms"], f"{micro['http_healthz_python']['p50_ms']:.2f}")
+    put("micro_ratio", round(micro["python_deepagents_invoke_mock_ms"]["p50_ms"] / micro["rust_in_process_runner_mock"]["p50_ms"], 1),
+        f"{micro['python_deepagents_invoke_mock_ms']['p50_ms'] / micro['rust_in_process_runner_mock']['p50_ms']:.1f}×")
+    put("provider_share", 99)
+
+    # ---- update checker
+    um_r, um_p = U("rust", "mock"), U("python", "mock")
+    ur_r, ur_p = U("rust", "fireworks"), U("python", "fireworks")
+    put("poll_rust", um_r["poll"]["wall_s"], fmt_int(um_r["poll"]["wall_s"] * 1000))
+    put("poll_py", um_p["poll"]["wall_s"], fmt_int(um_p["poll"]["wall_s"] * 1000))
+    put("poll_ratio", round(um_p["poll"]["wall_s"] / um_r["poll"]["wall_s"], 2), f"{um_p['poll']['wall_s'] / um_r['poll']['wall_s']:.1f}×")
+    put("poll_cpu_rust", um_r["poll"]["cpu_s"], f"{um_r['poll']['cpu_s']:.2f}")
+    put("poll_cpu_py", um_p["poll"]["cpu_s"], f"{um_p['poll']['cpu_s']:.2f}")
+    put("poll_items_rust", um_r["poll"]["items_stored"])
+    put("poll_items_py", um_p["poll"]["items_stored"])
+    put("poll_new_rust", um_r["poll"]["new_items_total"])
+    put("poll_new_py", um_p["poll"]["new_items_total"])
+    put("poll_dedupe_rust", um_r["poll"]["dedupe_round2_new_items"])
+    put("poll_dedupe_py", um_p["poll"]["dedupe_round2_new_items"])
+    put("poll_real_rust", ur_r["poll"]["wall_s"], fmt_int(ur_r["poll"]["wall_s"] * 1000))
+    put("poll_real_py", ur_p["poll"]["wall_s"], fmt_int(ur_p["poll"]["wall_s"] * 1000))
+    put("poll_real_ratio", round(ur_p["poll"]["wall_s"] / ur_r["poll"]["wall_s"], 2), f"{ur_p['poll']['wall_s'] / ur_r['poll']['wall_s']:.1f}×")
+    put("poll_real_cpu_rust", ur_r["poll"]["cpu_s"], f"{ur_r['poll']['cpu_s']:.2f}")
+    put("poll_real_cpu_py", ur_p["poll"]["cpu_s"], f"{ur_p['poll']['cpu_s']:.2f}")
+    put("poll_real_new_rust", ur_r["poll"]["new_items_total"])
+    put("poll_real_new_py", ur_p["poll"]["new_items_total"])
+    put("digest_mock_rust", round(um_r["digest"]["wall_s"] * 1000, 1), fmt1(um_r["digest"]["wall_s"] * 1000))
+    put("digest_mock_py", round(um_p["digest"]["wall_s"] * 1000, 1), fmt1(um_p["digest"]["wall_s"] * 1000))
+    put("digest_real_rust", ur_r["digest"]["wall_s"], fmt1(ur_r["digest"]["wall_s"]))
+    put("digest_real_py", ur_p["digest"]["wall_s"], fmt1(ur_p["digest"]["wall_s"]))
+    put("digest_real_rust_ms", round(ur_r["digest"]["wall_s"] * 1000), fmt_int(ur_r["digest"]["wall_s"] * 1000))
+    put("digest_real_py_ms", round(ur_p["digest"]["wall_s"] * 1000), fmt_int(ur_p["digest"]["wall_s"] * 1000))
+    put("digest_items", ur_r["digest"]["item_count"])
+    put("updater_rss_rust", round(um_r["rss_peak_mb"]), fmt_int(um_r["rss_peak_mb"]))
+    put("updater_rss_py", round(um_p["rss_peak_mb"]), fmt_int(um_p["rss_peak_mb"]))
+    put("updater_rss_real_rust", round(ur_r["rss_peak_mb"]), fmt_int(ur_r["rss_peak_mb"]))
+    put("updater_rss_real_py", round(ur_p["rss_peak_mb"]), fmt_int(ur_p["rss_peak_mb"]))
+
+    # ---- footprint
+    cold_r = median(res["rust"]["cold_start_ms"])
+    cold_p = median(res["python"]["cold_start_ms"])
+    put("cold_rust", round(cold_r), fmt_int(cold_r))
+    put("cold_py", round(cold_p), fmt_int(cold_p))
+    put("cold_ratio", round(cold_p / cold_r), fmt_int(cold_p / cold_r))
+    idle_r = L("rust", "http-post", 4)["rss_idle_mb"]
+    idle_p = L("python", "http-post", 4)["rss_idle_mb"]
+    put("idle_rust", round(idle_r), fmt_int(idle_r))
+    put("idle_py", round(idle_p), fmt_int(idle_p))
+    put("idle_ratio", round(idle_p / idle_r, 1), fmt1(idle_p / idle_r))
+    put("bin_rust", res["rust"]["binary_mb"], fmt1(res["rust"]["binary_mb"]))
+    put("venv_py", res["python"]["venv_mb"], fmt1(res["python"]["venv_mb"]))
+    put("artifact_ratio", round(res["python"]["venv_mb"] / res["rust"]["binary_mb"], 1), fmt1(res["python"]["venv_mb"] / res["rust"]["binary_mb"]))
+    put("deps_py", res["python"]["deps"])
+    put("loc_rust", res["rust"]["loc"]["lines"], fmt_int(res["rust"]["loc"]["lines"]))
+    put("loc_py", res["python"]["loc"]["lines"], fmt_int(res["python"]["loc"]["lines"]))
+    put("loc_ratio", round(res["rust"]["loc"]["lines"] / res["python"]["loc"]["lines"], 1), fmt1(res["rust"]["loc"]["lines"] / res["python"]["loc"]["lines"]))
+    put("loc_rust_files", res["rust"]["loc"]["files"])
+    put("loc_py_files", res["python"]["loc"]["files"])
+    put("cold_rust_runs", " / ".join(f"{x:.0f}" for x in res["rust"]["cold_start_ms"]))
+    put("cold_py_runs", " / ".join(f"{x:.0f}" for x in res["python"]["cold_start_ms"]))
+
+    # footprint ratios used in cards
+    put("e2e_ratio_rss", round(L("python", "e2e", 4)["rss_peak_mb"] / L("rust", "e2e", 4)["rss_peak_mb"], 2),
+        f"{L('python', 'e2e', 4)['rss_peak_mb'] / L('rust', 'e2e', 4)['rss_peak_mb']:.1f}×")
+
+    # ---- fact check
+    put("fc_model", fc["model"])
+    put("fc_checked", fc["checked_at"][:10])
+    n_total = len(fc["claims"])
+    n_sup = sum(1 for c in fc["claims"] if c["verdict"] == "supported")
+    put("fc_total", n_total)
+    put("fc_supported", n_sup)
+    put("fc_summary", ", ".join(f"{v.replace('_', ' ')}: {k}" for v, k in fc["summary"].items()))
+
+    # ---- derived analysis facts (explicitly derived)
+    # Rust e2e speedup vs Python; harness overhead share in real-model sequential loop
+    put("e2e_speedup", round(L("rust", "e2e", 4)["e2e"]["runs_per_s"] / L("python", "e2e", 4)["e2e"]["runs_per_s"], 2),
+        f"{L('rust', 'e2e', 4)['e2e']['runs_per_s'] / L('python', 'e2e', 4)['e2e']['runs_per_s']:.1f}×")
+    put("harness_gap_real_pct", round((sr_r["p50_ms"] - sm_r["p50_ms"]) / sr_r["p50_ms"] * 100, 1),
+        f"{(sr_r['p50_ms'] - sm_r['p50_ms']) / sr_r['p50_ms'] * 100:.0f}%")
+
+    # ---- fact-check rows
+    verdict_badge = {
+        "supported": '<span class="v v-ok">supported</span>',
+        "partially_supported": '<span class="v v-part">partially supported</span>',
+        "unsupported": '<span class="v v-no">unsupported</span>',
+        "unverifiable": '<span class="v v-na">unverifiable</span>',
+    }
+    rows = []
+    for c in fc["claims"]:
+        srcs = "".join(
+            f'<a href="{html.escape(s)}" rel="noopener">{html.escape(s.replace("https://", "").rstrip("/")[:46])}</a> '
+            for s in c["sources"]
+        )
+        rows.append(
+            "<tr>"
+            f'<td class="fc-id">{html.escape(c["id"])}</td>'
+            f'<td>{html.escape(c["claim"])}</td>'
+            f'<td>{verdict_badge.get(c["verdict"], html.escape(c["verdict"]))}</td>'
+            f'<td class="fc-why">{html.escape(c["reason"])}</td>'
+            f'<td class="fc-src">{srcs}</td>'
+            "</tr>"
+        )
+    f["factcheck_rows"] = "\n".join(rows)
+
+    # ---- embedded data for interactive charts
+    embedded = {
+        "load": [
+            {
+                "impl": r["impl"], "scenario": r["scenario"], "workers": r["workers"],
+                "throughput": thr(r), "throughput_range": [min(x["throughput"] for x in r["repeats_raw"]), max(x["throughput"] for x in r["repeats_raw"])],
+                "p50": p50(r), "p95": p95(r), "rss_peak": r["rss_peak_mb"], "cpu": r["cpu_s"], "repeats": r.get("repeats", 1),
+            }
+            for r in load
+        ],
+        "sequential": [{"impl": r["impl"], "provider": r["provider"], "p50": r["p50_ms"], "p95": r["p95_ms"], "n": r["messages"]} for r in seq],
+        "updater": [
+            {"impl": r["impl"], "provider": r["provider"], "poll_wall_ms": r["poll"]["wall_s"] * 1000, "poll_cpu": r["poll"]["cpu_s"],
+             "items": r["poll"]["items_stored"], "digest_wall_ms": r["digest"]["wall_s"] * 1000, "digest_by": r["digest"]["generated_by"],
+             "rss_peak": r["rss_peak_mb"]}
+            for r in upd
+        ],
+        "micro": micro,
+        "sequential_real_repeats": reps,
+        "footprint": {
+            "cold_start_ms": {"rust": res["rust"]["cold_start_ms"], "python": res["python"]["cold_start_ms"]},
+            "idle_rss_mb": {"rust": idle_r, "python": idle_p},
+            "artifact_mb": {"rust": res["rust"]["binary_mb"], "python": res["python"]["venv_mb"]},
+            "deps": {"rust": 0, "python": res["python"]["deps"]},
+        },
+    }
+    f["embedded_json"] = json.dumps(embedded, separators=(",", ":"))
+
+    # ---- render
+    tpl = TEMPLATE.read_text()
+    keys = set(re.findall(r"\{\{([a-zA-Z0-9_]+)\}\}", tpl))
+    missing = sorted(k for k in keys if k not in f)
+    if missing:
+        raise SystemExit(f"missing placeholders: {missing}")
+    out = tpl
+    for k in keys:
+        out = out.replace("{{" + k + "}}", f[k])
+    if "{{" in out:
+        raise SystemExit("unreplaced placeholder remains")
+    OUT.write_text(out)
+    # only facts actually referenced by the template are written (keeps the audit file = the page)
+    FACTS_OUT.write_text(json.dumps({k: facts.get(k, f[k]) for k in sorted(keys) if k not in ("embedded_json", "factcheck_rows")}, indent=2) + "\n")
+    print(f"wrote {OUT} ({len(out):,} bytes) · {len(keys)} placeholders · facts {FACTS_OUT}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

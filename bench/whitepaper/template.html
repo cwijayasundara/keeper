@@ -1,0 +1,1053 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust vs Python Deep Agents — measuring an always-on agent stack · Keeper white paper</title>
+<meta name="description" content="White paper v2: a persistent, proactive agent framework and its update checker, implemented in Rust (Keeper) and in Python 3.15 on LangChain Deep Agents, measured head-to-head on the same machine with the same harness. Receipts, ranges and a Gemini 4 Neon fact check.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2317191c'/%3E%3Cpath d='M16 46V18h8v18l12-18h9L33 34l12 12h-9L24 34v12z' fill='%23f5f0e6'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --paper:#f5f0e6; --paper-2:#fdfbf6; --paper-3:#efe8da;
+    --ink:#17191c; --ink-2:#3a3f46; --muted:#6d6a61; --faint:#928c7e;
+    --rule:#ddd4c4; --rule-2:#eae3d6;
+    --accent:#b5431c; --accent-ink:#7c2d12; --accent-soft:#f5e0d3;
+    --teal:#0f6b62; --teal-soft:#dcefeb;
+    --blue:#1d4ed8; --blue-soft:#e0e7fb;
+    --amber:#8f5606; --amber-soft:#f6ead2;
+    --rose:#9f1239; --rose-soft:#fbe1e7;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+    --shadow:0 20px 44px -36px rgba(40,28,12,.55);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0; background:var(--paper); color:var(--ink); font-family:var(--sans); font-size:15px; line-height:1.62; -webkit-font-smoothing:antialiased;}
+  a{color:var(--accent-ink); text-decoration-thickness:1px; text-underline-offset:2px}
+  a:hover{color:var(--accent)}
+  code,pre,.mono{font-family:var(--mono)}
+  code{background:var(--paper-3); border:1px solid var(--rule-2); border-radius:5px; padding:0 4px; font-size:.86em; color:var(--ink-2)}
+  pre{background:var(--paper-2); border:1px solid var(--rule); border-radius:10px; padding:14px 16px; overflow:auto; font-size:12px; line-height:1.6; color:var(--ink-2)}
+  ::selection{background:var(--accent-soft)}
+  .wrap{max-width:1140px; margin:0 auto; padding:0 30px}
+
+  /* progress + masthead */
+  #progress{position:fixed; top:0; left:0; height:3px; width:0; background:linear-gradient(90deg,var(--accent),#d97706); z-index:60; transition:width .08s linear}
+  .masthead{position:sticky; top:0; z-index:50; background:rgba(245,240,230,.9); backdrop-filter:blur(10px); border-bottom:1px solid var(--rule)}
+  .masthead .inner{display:flex; align-items:center; justify-content:space-between; height:52px; gap:18px}
+  .brand{display:flex; align-items:center; gap:10px; font-family:var(--mono); font-size:11px; letter-spacing:.18em; text-transform:uppercase; color:var(--ink-2); white-space:nowrap}
+  .brand .dot{width:22px; height:22px; border-radius:6px; background:var(--ink); color:var(--paper); display:inline-flex; align-items:center; justify-content:center; font-family:var(--serif); font-size:14px; font-weight:700; letter-spacing:0}
+  .masthead nav{display:flex; gap:3px; overflow-x:auto; scrollbar-width:none}
+  .masthead nav a{font-size:11.5px; color:var(--muted); text-decoration:none; padding:5px 6px; border-radius:7px; white-space:nowrap}
+  .masthead .inner{gap:10px}
+  .brand{font-size:10.5px; letter-spacing:.14em}
+  .masthead nav a:hover{background:var(--paper-3); color:var(--ink)}
+
+  /* hero */
+  .hero{display:grid; grid-template-columns:minmax(0,1.55fr) minmax(300px,.85fr); gap:40px; align-items:end; padding:58px 0 34px}
+  .eyebrow{font-family:var(--mono); font-size:11px; letter-spacing:.2em; text-transform:uppercase; color:var(--accent); font-weight:600}
+  h1{font-family:var(--serif); font-weight:600; font-size:clamp(34px,5.2vw,60px); line-height:1.03; letter-spacing:-.02em; margin:14px 0 18px}
+  h1 em{font-style:italic; color:var(--accent)}
+  .deck{font-size:18px; line-height:1.55; color:var(--ink-2); max-width:660px; margin:0 0 20px}
+  .chips{display:flex; flex-wrap:wrap; gap:8px}
+  .chip{display:inline-flex; align-items:center; gap:7px; font-size:11.5px; padding:5px 11px; border:1px solid var(--rule); border-radius:999px; background:var(--paper-2); color:var(--ink-2)}
+  .chip b{font-family:var(--mono); font-weight:600; font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+  .chip.good{border-color:#b9d9d3; background:var(--teal-soft); color:var(--teal)}
+  .hero-card{background:var(--ink); color:var(--paper); border-radius:16px; padding:22px 22px 18px; box-shadow:var(--shadow); position:relative; overflow:hidden}
+  .hero-card::after{content:""; position:absolute; inset:auto -40px -60px auto; width:220px; height:220px; border-radius:50%; background:radial-gradient(circle,rgba(214,119,6,.45),transparent 65%)}
+  .hc-k{font-family:var(--mono); font-size:10.5px; letter-spacing:.18em; text-transform:uppercase; color:#c7bda9}
+  .hc-big{font-family:var(--serif); font-size:64px; line-height:1; letter-spacing:-.03em; margin:6px 0 4px; color:#f6e7c8}
+  .hc-s{font-size:13px; color:#d9d1c1; line-height:1.45}
+  .hero-card hr{border:0; border-top:1px solid rgba(245,240,230,.18); margin:16px 0 12px}
+  .hc-rows div{display:flex; justify-content:space-between; align-items:baseline; font-size:12.5px; padding:4px 0; color:#cfc6b4}
+  .hc-rows b{color:var(--paper); font-family:var(--mono); font-weight:600; font-size:12.5px}
+
+  /* sections */
+  .sec{padding:46px 0 8px; border-top:1px solid var(--rule); scroll-margin-top:64px}
+  .sec-head{display:flex; align-items:baseline; gap:14px; margin-bottom:6px}
+  .sec-head .num{font-family:var(--mono); font-size:11px; color:var(--accent); border:1px solid #e2b8a4; background:var(--accent-soft); border-radius:6px; padding:2px 7px; flex:none}
+  h2{font-family:var(--serif); font-weight:600; font-size:clamp(24px,3vw,32px); line-height:1.12; letter-spacing:-.01em; margin:0}
+  .kicker{font-family:var(--mono); font-size:10.5px; letter-spacing:.18em; text-transform:uppercase; color:var(--muted); margin:0 0 18px}
+  h3{font-family:var(--serif); font-size:18px; margin:26px 0 8px; letter-spacing:-.005em}
+  p{margin:10px 0; color:var(--ink-2)}
+  p.lead{font-size:17px; line-height:1.6; color:var(--ink)}
+  strong{color:var(--ink)}
+  ul,ol{margin:8px 0 8px 20px; padding:0; color:var(--ink-2)}
+  li{margin:5px 0}
+  .small{font-size:12.5px}
+  .muted{color:var(--muted)}
+  .mono-s{font-family:var(--mono); font-size:12px}
+  .cols2{display:grid; grid-template-columns:1fr 1fr; gap:34px}
+  .cols3{display:grid; grid-template-columns:repeat(3,1fr); gap:18px}
+  .stack{display:flex; flex-direction:column; gap:14px}
+
+  /* cards */
+  .card{background:var(--paper-2); border:1px solid var(--rule); border-radius:14px; padding:18px 20px; box-shadow:var(--shadow)}
+  .card h4, .card .card-k{font-family:var(--mono); font-size:10.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--muted); margin:0 0 10px; font-weight:600}
+  .stats{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; margin:16px 0}
+  .metric{background:var(--paper-2); border:1px solid var(--rule); border-radius:14px; padding:15px 16px 13px; box-shadow:var(--shadow)}
+  .metric .k{font-family:var(--mono); font-size:10px; letter-spacing:.15em; text-transform:uppercase; color:var(--muted)}
+  .metric .v{font-family:var(--serif); font-size:34px; line-height:1.05; letter-spacing:-.02em; margin:4px 0 2px; color:var(--ink)}
+  .metric .v small{font-size:16px; font-family:var(--sans); color:var(--muted); letter-spacing:0; margin-left:2px}
+  .metric .s{font-size:12px; color:var(--muted); line-height:1.4}
+  .metric .s b{color:var(--ink-2)}
+  .pill{display:inline-block; font-family:var(--mono); font-size:10.5px; padding:1px 7px; border-radius:999px; margin-left:6px; vertical-align:middle; white-space:nowrap}
+  .pill.up{background:var(--teal-soft); color:var(--teal)}
+  .pill.down{background:var(--rose-soft); color:var(--rose)}
+  .pill.flat{background:var(--amber-soft); color:var(--amber)}
+  .pill.rust{background:var(--accent-soft); color:var(--accent-ink)}
+  .pill.py{background:var(--blue-soft); color:var(--blue)}
+
+  /* receipts */
+  .receipts{display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:22px 0 6px}
+  .receipt{background:var(--paper-2); border:1px solid var(--rule); border-top:3px solid var(--teal); border-radius:12px; padding:14px 16px}
+  .receipt.tested{border-top-color:var(--blue)}
+  .receipt.trusted{border-top-color:var(--amber)}
+  .receipt h4{font-family:var(--mono); font-size:10.5px; letter-spacing:.16em; text-transform:uppercase; margin:0 0 6px; color:var(--teal)}
+  .receipt.tested h4{color:var(--blue)}
+  .receipt.trusted h4{color:var(--amber)}
+  .receipt ul{margin:0 0 0 16px; font-size:12.5px}
+  .receipt li{margin:3px 0}
+
+  /* callouts */
+  .callout{background:var(--paper-2); border:1px solid var(--rule); border-left:3px solid var(--teal); border-radius:10px; padding:13px 16px; margin:16px 0; font-size:13.5px; color:var(--ink-2)}
+  .callout b{color:var(--ink)}
+  .callout.scope{border-left-color:var(--amber); background:#fbf5e9}
+  .callout.limits{border-left-color:var(--rose); background:#fbf1f3}
+  .callout.verdict{border-left-color:var(--ink); background:var(--paper-2)}
+  .quote{font-family:var(--serif); font-size:20px; line-height:1.4; color:var(--ink); margin:6px 0}
+
+  /* tables */
+  .tbl-wrap{overflow-x:auto; border:1px solid var(--rule); border-radius:12px; background:var(--paper-2); margin:14px 0}
+  table{border-collapse:collapse; width:100%; font-size:13px}
+  th{font-family:var(--mono); font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); text-align:left; padding:10px 12px; border-bottom:1px solid var(--rule); font-weight:600; white-space:nowrap}
+  td{padding:9px 12px; border-bottom:1px solid var(--rule-2); vertical-align:top; color:var(--ink-2)}
+  tr:last-child td{border-bottom:0}
+  td.n, th.n{text-align:right; font-family:var(--mono); font-size:12px; white-space:nowrap; color:var(--ink)}
+  td.rust{color:var(--accent-ink); font-weight:600}
+  td.py{color:var(--blue); font-weight:600}
+  tbody tr:hover{background:#f7f1e5}
+  .cap{font-size:12px; color:var(--muted); margin:6px 0 0}
+
+  /* charts */
+  .chart{background:var(--paper-2); border:1px solid var(--rule); border-radius:14px; padding:18px 20px; box-shadow:var(--shadow); margin:16px 0}
+  .chart-head{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px}
+  .chart-title{font-family:var(--mono); font-size:10.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--muted)}
+  .tabs{display:inline-flex; flex-wrap:wrap; gap:4px; background:var(--paper-3); padding:3px; border-radius:9px}
+  .tab{border:0; background:transparent; font-family:var(--mono); font-size:11px; color:var(--ink-2); padding:5px 9px; border-radius:7px; cursor:pointer}
+  .tab.active{background:var(--ink); color:var(--paper)}
+  .bars{display:flex; flex-direction:column; gap:10px; margin-top:12px}
+  .brow{display:grid; grid-template-columns:130px 1fr 118px; gap:12px; align-items:center}
+  .brow .bl{font-family:var(--mono); font-size:11px; color:var(--ink-2); text-transform:uppercase; letter-spacing:.08em}
+  .brow .bl.rust{color:var(--accent-ink)}
+  .brow .bl.py{color:var(--blue)}
+  .track{position:relative; height:20px; background:var(--paper-3); border-radius:6px; overflow:hidden}
+  .fill{position:absolute; left:0; top:0; bottom:0; width:0; border-radius:6px; transition:width .7s cubic-bezier(.2,.7,.2,1)}
+  .fill.rust{background:linear-gradient(90deg,#c2531f,#e2874f)}
+  .fill.py{background:linear-gradient(90deg,#1e4fb5,#6f96ee)}
+  .fill.muted{background:#b9ab93}
+  .whisker{position:absolute; top:9px; height:2px; background:rgba(23,25,28,.55); border-radius:2px}
+  .whisker::before,.whisker::after{content:""; position:absolute; top:-3px; width:2px; height:8px; background:rgba(23,25,28,.55)}
+  .whisker::before{left:0} .whisker::after{right:0}
+  .bval{font-family:var(--mono); font-size:12px; color:var(--ink); text-align:right; white-space:nowrap}
+  .bval small{color:var(--muted); font-size:10.5px}
+  .chart-foot{font-size:12px; color:var(--muted); margin:10px 0 0; border-top:1px dashed var(--rule); padding-top:10px}
+  .legend{display:flex; gap:14px; font-size:11.5px; color:var(--muted); font-family:var(--mono)}
+  .legend i{display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px}
+  .legend .l-rust{background:#c2531f} .legend .l-py{background:#1d4ed8}
+
+  /* architecture diagram */
+  .flow{display:grid; grid-template-columns:repeat(6,1fr); gap:8px; margin:18px 0 6px}
+  .fnode{background:var(--paper-2); border:1px solid var(--rule); border-radius:10px; padding:10px 10px 9px; font-size:11.5px; line-height:1.4; color:var(--ink-2); position:relative}
+  .fnode b{display:block; font-family:var(--mono); font-size:9.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--accent-ink); margin-bottom:3px}
+  .fnode span{font-family:var(--mono); font-size:10px; color:var(--muted)}
+  .fnode.dark{background:var(--ink); color:#e9e1d1; border-color:var(--ink)}
+  .fnode.dark b{color:#f0b27a} .fnode.dark span{color:#bdb3a0}
+
+  /* fact-check table */
+  .fc td{font-size:12px}
+  .fc .fc-id{font-family:var(--mono); color:var(--accent-ink); white-space:nowrap}
+  .fc .fc-why{color:var(--ink-2); max-width:340px}
+  .fc .fc-src a{display:block; font-family:var(--mono); font-size:10.5px; word-break:break-all}
+  .v{display:inline-block; font-family:var(--mono); font-size:10px; letter-spacing:.06em; text-transform:uppercase; padding:2px 7px; border-radius:999px; white-space:nowrap}
+  .v-ok{background:var(--teal-soft); color:var(--teal)}
+  .v-part{background:var(--amber-soft); color:var(--amber)}
+  .v-no{background:var(--rose-soft); color:var(--rose)}
+  .v-na{background:var(--paper-3); color:var(--muted)}
+
+  /* verdict cards */
+  .choice{display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:16px 0}
+  .choice .card{display:flex; flex-direction:column}
+  .choice h4{color:var(--ink); font-size:11.5px; letter-spacing:.1em}
+  .choice p{font-size:13px; margin:4px 0}
+  .choice .tag{margin-top:auto; font-family:var(--mono); font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; padding-top:8px}
+  .choice .tag.r{color:var(--accent-ink)} .choice .tag.p{color:var(--blue)} .choice .tag.n{color:var(--muted)}
+
+  details{border:1px solid var(--rule); border-radius:10px; background:var(--paper-2); padding:10px 14px; margin:10px 0}
+  summary{cursor:pointer; font-size:13px; color:var(--ink); font-weight:600}
+  details .tbl-wrap{margin:12px 0 4px}
+
+  footer{margin-top:40px; border-top:1px solid var(--rule); padding:26px 0 60px; font-size:12.5px; color:var(--muted)}
+  footer p{margin:6px 0; color:var(--muted)}
+  .refs{font-size:12.5px; color:var(--ink-2)}
+  .refs li{margin:5px 0}
+
+  @media (max-width:980px){
+    .hero{grid-template-columns:1fr; padding-top:34px}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .receipts,.cols2,.cols3,.choice{grid-template-columns:1fr}
+    .cols2{gap:18px}
+    .flow{grid-template-columns:repeat(2,1fr)}
+    .brow{grid-template-columns:96px 1fr 92px}
+    .masthead nav{display:none}
+  }
+  @media (max-width:560px){
+    .wrap{padding:0 18px}
+    .stats{grid-template-columns:1fr}
+    .brow{grid-template-columns:80px 1fr 78px; gap:8px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    html{scroll-behavior:auto}
+    .fill{transition:none}
+    #progress{transition:none}
+  }
+  @media print{
+    body{background:#fff; font-size:11px}
+    #progress,.masthead,.tabs,.legend,.chart-head .tabs{display:none !important}
+    .wrap{max-width:100%; padding:0 10mm}
+    .hero{grid-template-columns:1fr; padding:10px 0}
+    .hero-card{background:#fff; color:#000; border:1px solid #999; box-shadow:none}
+    .hero-card .hc-big,.hc-rows b{color:#000}
+    .card,.metric,.chart,.receipt,.tbl-wrap,.callout{box-shadow:none; break-inside:avoid; background:#fff}
+    .sec{padding-top:18px; break-inside:auto}
+    h2{font-size:20px}
+    a{color:#000; text-decoration:none}
+    .fill{-webkit-print-color-adjust:exact; print-color-adjust:exact; transition:none}
+  }
+</style>
+</head>
+<body>
+<div id="progress"></div>
+
+<header class="masthead">
+  <div class="wrap inner">
+    <div class="brand"><span class="dot">K</span> Keeper Research · White Paper 02</div>
+    <nav>
+      <a href="#abstract">Abstract</a>
+      <a href="#platform">Two builds</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#headtohead">Head-to-head</a>
+      <a href="#latency">Latency</a>
+      <a href="#updater">Update checker</a>
+      <a href="#footprint">Footprint</a>
+      <a href="#fairness">Limits</a>
+      <a href="#receipts">Fact check</a>
+      <a href="#verdict">Verdict</a>
+      <a href="#appendix">Reproduce</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- ============ HERO ============ -->
+  <section class="hero">
+    <div>
+      <div class="eyebrow">White paper · Agent runtimes · Rust vs Python</div>
+      <h1>Rust vs Python Deep&nbsp;Agents:<br><em>measuring</em> an always-on agent stack</h1>
+      <p class="deck">A persistent, proactive agent framework — and the website <strong>update checker</strong> built on it — implemented twice: once in <strong>Rust</strong> (Keeper), once in <strong>Python {{pyver_short}} on LangChain Deep Agents {{dgver}}</strong>. Same machine, same load harness, same SQLite schema, same fixtures, same model. This paper reports what was measured, what it establishes, and what it does not.</p>
+      <div class="chips">
+        <span class="chip"><b>Hardware</b> {{machine}} · {{cores}} cores · {{mem}} GB</span>
+        <span class="chip"><b>Rust</b> keeper 0.1.0 · rustc {{rustc}}</span>
+        <span class="chip"><b>Python</b> {{pyver_short}} · deepagents {{dgver}}</span>
+        <span class="chip good"><b>Fact check</b> Gemini 4 Neon · {{fc_supported}}/{{fc_total}} supported</span>
+      </div>
+    </div>
+    <aside class="hero-card" aria-label="Headline result">
+      <div class="hc-k">Headline · mock-model end-to-end</div>
+      <div class="hc-big">{{e2e_speedup}}</div>
+      <div class="hc-s">more completed runs per second in Rust at 1,000 concurrent sessions ({{e2e_rust_w4}} vs {{e2e_py_w4}} runs/s, 4 workers)</div>
+      <hr>
+      <div class="hc-rows">
+        <div><span>single-session latency</span><b>{{seq_mock_rust_p50}} vs {{seq_mock_py_p50}} ms p50</b></div>
+        <div><span>idle memory</span><b>{{idle_ratio}}× less</b></div>
+        <div><span>cold start</span><b>{{cold_ratio}}× faster</b></div>
+        <div><span>real-model latency</span><b>no measurable gap</b></div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ============ 00 ABSTRACT ============ -->
+  <section class="sec" id="abstract">
+    <div class="sec-head"><span class="num">00</span><h2>Abstract &amp; receipts</h2></div>
+    <p class="kicker">The question · the answer · what kind of evidence it rests on</p>
+
+    <p class="lead">Keeper's previous white paper compared its Rust runtime with LangChain and Deep Agents <em>by architecture</em>, and said plainly that no Python implementation had been benchmarked. This revision removes that caveat: it adds a compatible Python {{pyver_short}} + Deep Agents implementation of the same platform and measures both head-to-head on one machine.</p>
+
+    <div class="stats">
+      <div class="metric"><div class="k">Mock e2e throughput</div><div class="v">{{e2e_rust_w4}}<small>vs {{e2e_py_w4}} runs/s</small></div><div class="s">1,000 sessions, 4 workers<span class="pill up">{{e2e_ratio_w4}} faster</span></div></div>
+      <div class="metric"><div class="k">Single-session reply</div><div class="v">{{seq_mock_rust_p50}}<small>vs {{seq_mock_py_p50}} ms</small></div><div class="s">post → reply, mock model<span class="pill up">{{seq_mock_ratio}} faster</span></div></div>
+      <div class="metric"><div class="k">Update-checker poll</div><div class="v">{{poll_rust}}<small>vs {{poll_py}} ms</small></div><div class="s">4 identical sources, 100 items<span class="pill up">{{poll_ratio}} faster</span></div></div>
+      <div class="metric"><div class="k">Idle memory</div><div class="v">{{idle_rust}}<small>vs {{idle_py}} MB</small></div><div class="s">cold, before any request<span class="pill up">{{idle_ratio}}× less</span></div></div>
+    </div>
+
+    <div class="cols2">
+      <div>
+        <h3>What the numbers answer</h3>
+        <p><strong>Yes, the Rust implementation is more performant, lower-latency and lighter on hardware — for everything the agent runtime does itself.</strong> End-to-end mock runs complete <strong>{{e2e_ratio_w4}} faster</strong> ({{e2e_rust_w4}} vs {{e2e_py_w4}} runs/s; p50 {{e2e_p50_rust_w4}} vs {{e2e_p50_py_w4}} ms). A single message→reply round trip is <strong>{{seq_mock_ratio}} faster</strong> ({{seq_mock_rust_p50}} vs {{seq_mock_py_p50}} ms p50). Polling four identical sources takes <strong>{{poll_ratio}} faster</strong> ({{poll_rust}} vs {{poll_py}} ms) and about half the CPU. The server idles at <strong>{{idle_rust}} MB instead of {{idle_py}} MB</strong>, starts in <strong>{{cold_rust}} ms instead of {{cold_py}} ms</strong>, and ships as a <strong>{{bin_rust}} MB single binary instead of a {{venv_py}} MB, {{deps_py}}-package virtual environment</strong>.</p>
+        <p><strong>No, it is not meaningfully faster once a real model call is in the request.</strong> With the same Fireworks <code>deepseek-v4p1-flash-1214</code> call, single-session p50 was {{seq_real_rust_min}}–{{seq_real_rust_max}} ms in Rust and {{seq_real_py_min}}–{{seq_real_py_max}} ms in Python across {{seq_real_runs}} small runs — provider variance, not harness. A one-model-call digest took {{digest_real_rust}} s vs {{digest_real_py}} s. When the provider dominates, the harness is invisible; what differs is how many runs can wait on the provider at once.</p>
+        <p><strong>The HTTP layer is closer than the folklore suggests.</strong> Ingest throughput was {{post_ratio_w4}} ({{post_rust_w4}} vs {{post_py_w4}} req/s at 1,000 concurrent), session reads {{read_ratio_w4}} ({{read_rust_w4}} vs {{read_py_w4}} req/s). FastAPI on uvicorn is not the bottleneck; the <em>agent harness and the single event loop</em> are.</p>
+      </div>
+      <div class="stack">
+        <div class="card">
+          <h4>Why these numbers can be trusted — and where they stop</h4>
+          <ul>
+            <li><strong>One benchmark binary.</strong> <code>examples/loadtest.rs --base</code> drives both servers; the same concurrency, session count and prompts are used.</li>
+            <li><strong>Same storage contract.</strong> Both use SQLite in WAL mode with the same shared tables, pragmas and one-active-run-per-session claim transaction.</li>
+            <li><strong>Repeats, not a lucky run.</strong> Three fresh-server repeats per configuration; medians are reported with min–max ranges inside every chart and table.</li>
+            <li><strong>Honest scope.</strong> The Python reference ports the platform contract and the update checker, not every Keeper feature (list in <a href="#fairness">§07</a>).</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="receipts">
+      <div class="receipt">
+        <h4>Measured</h4>
+        <ul>
+          <li>48 harness runs (4 scenarios × 2 implementations × 2 worker counts × 3 repeats), 1,000 concurrent requests / 1,000 sessions each, mock model</li>
+          <li>100 sequential single-session messages (mock); 3 × 8-call real-model loops</li>
+          <li>Update checker: 4 identical local sources (RSS 50, Atom 40, HTML 60 links, 6.9 MB RSS), two poll rounds, digest with mock and real model</li>
+          <li>Cold start (median of 3), idle RSS, 30 ms RSS sampling, whole-process CPU seconds</li>
+        </ul>
+      </div>
+      <div class="receipt tested">
+        <h4>Tested</h4>
+        <ul>
+          <li>Both implementations returned 100 items from the same fixtures and 0 new items on the second poll (dedupe)</li>
+          <li>Zero errors across every load-test and sequential run; every run finished <code>done / messaged</code>, avg 1.00 model calls per run</li>
+          <li>Repository suite: <code>cargo test --release</code> → 193 passed, 0 failed, 1 ignored</li>
+          <li>Real-model HTML digests produced by both (<code>generated_by = model</code>), with a deterministic fallback verified under the mock model</li>
+        </ul>
+      </div>
+      <div class="receipt trusted">
+        <h4>Trusted</h4>
+        <ul>
+          <li>The host was shared with unrelated processes (load average ≈ 6–8 during the window): absolute numbers are lower than on a quiet box, and Rust's 8-worker run is the noisiest cell — see <a href="#fairness">§07</a></li>
+          <li>Fireworks latency varies with provider load; single-call timings (digests) are therefore weaker evidence than the 8-call loops</li>
+          <li>The Python reference is a faithful implementation of the contract, not a Keeper port (feature list in <a href="#fairness">§07</a>)</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 01 PLATFORM ============ -->
+  <section class="sec" id="platform">
+    <div class="sec-head"><span class="num">01</span><h2>Two implementations of one platform</h2></div>
+    <p class="kicker">A generic always-on framework, an update checker on top, and a compatible Python twin</p>
+
+    <div class="cols2">
+      <div>
+        <h3>Rust: Keeper (the framework + the update checker)</h3>
+        <p>Keeper is a workspace of four crates. <strong><code>keeper-core</code></strong> is the generic framework: a durable event inbox, run workers, timers, a provider layer with retries and a circuit breaker, policy and approvals, versioned memory files, an outbox with delivery, audit, bearer auth with roles, Prometheus metrics, SSE with replay, signed webhooks, and the <code>App</code>/<code>Job</code>/<code>Tool</code> extension traits. <strong><code>keeper-web</code></strong> is an optional capability pack (SSRF-safe fetch, keyless search, web tools). <strong><code>keeper-news</code></strong> is the <strong>update checker</strong> built entirely on that framework: user-managed sources, deterministic polling (RSS/Atom via <code>feed-rs</code>, HTML headline extraction, canonical-URL dedupe), a daily brief generated by <em>one</em> strict-JSON model call with a deterministic fallback, and its own routes. <strong><code>keeper-assistant</code></strong> is the legacy app kept behind <code>--profile assistant</code>.</p>
+        <p>Size: <strong>{{loc_rust}} lines</strong> across {{loc_rust_files}} Rust files; one {{bin_rust}} MB release binary; no runtime interpreter.</p>
+      </div>
+      <div>
+        <h3>Python: a compatible Deep Agents reference</h3>
+        <p><code>bench/deepagents_ref/</code> is the comparison arm: <strong>{{loc_py}} lines</strong> across {{loc_py_files}} Python files on <strong>{{pyver}}</strong> with <strong>deepagents {{dgver}}</strong>, FastAPI/uvicorn, <code>sqlite3</code>, httpx and feedparser. It implements the same contract the load harness expects: durable inbox with the same tables and claim transaction, one active run per session, background workers with notify + 100 ms tick, steps and outbox rows, an SSE stream with <code>resync</code> on connect, and the update checker (sources, polling, canonical dedupe, items, one-call digest with the same prompt and fallback).</p>
+        <p>The agent loop is the real thing: one compiled <code>create_deep_agent(...)</code> graph per process — Deep Agents' default middleware, file/delegation tools and system prompt, plus a LangGraph <code>InMemorySaver</code> checkpointer keyed by session — invoked once per run. A LangChain callback counts model calls, tokens and per-call time so runs carry the same fields as Keeper's.</p>
+      </div>
+    </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Surface</th><th>Rust Keeper</th><th>Python reference (deepagents {{dgver}})</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Durable inbox</strong></td><td>events table; process-wide FIFO write guard; indexed claim in one transaction; run row created inside the claim</td><td>same tables; <code>threading.Lock</code> write guard; same claim SQL semantics and run-row placement</td></tr>
+          <tr><td><strong>Agent harness</strong></td><td>own runner: memory blocks, 40-message window, compaction, 12 tool specs, allow/ask/deny policy</td><td><code>create_deep_agent</code> (LangGraph): default middleware, file/task tools, <code>InMemorySaver</code> per <code>thread_id</code></td></tr>
+          <tr><td><strong>Workers</strong></td><td>N tokio tasks; <code>Notify</code> wake-up + 100 ms fallback tick; 12-connection WAL pool</td><td>N asyncio tasks; <code>Event</code> wake-up + 100 ms tick; blocking <code>sqlite3</code> on one connection under a lock</td></tr>
+          <tr><td><strong>Model</strong></td><td><code>rig</code> OpenAI-compatible client, retries, circuit breaker</td><td>LangChain <code>BaseChatModel</code> mock; <code>ChatFireworks</code> for the real model</td></tr>
+          <tr><td><strong>Streaming</strong></td><td>broadcast bus, 1024 buffer, resync + replay headers</td><td>per-subscriber bounded queue, resync on connect</td></tr>
+          <tr><td><strong>Update checker</strong></td><td>feed-rs + scraper; canonical URL rules (tracking params stripped, sorted query); one-call digest + fallback</td><td>feedparser + <code>html.parser</code>; same canonical rules; same prompt, same strict-JSON plan validation, same fallback</td></tr>
+          <tr><td><strong>Not ported</strong></td><td>—</td><td>approvals, auth roles/audit, policy/budgets, memory files + dream, webhooks, sandbox, X/Bluesky/HN pollers, eval gate</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">Both implementations expose <code>POST /api/sessions</code>, <code>GET /api/sessions/:id</code>, <code>POST /api/sessions/:id/messages</code>, <code>GET /api/runs</code>, <code>GET /api/stream</code>, <code>GET /healthz</code>, <code>POST /api/sources</code>, <code>POST /api/sources/:id/poll</code> and <code>POST /api/news/digest/run</code> with the same response shapes used by the harness.</p>
+  </section>
+
+  <!-- ============ 02 ARCHITECTURE ============ -->
+  <section class="sec" id="architecture">
+    <div class="sec-head"><span class="num">02</span><h2>The shape both implementations share</h2></div>
+    <p class="kicker">Why the comparison is like-for-like: the same durable pipeline, two engines underneath</p>
+
+    <div class="flow" aria-label="Request pipeline">
+      <div class="fnode"><b>1 · Inbox</b>POST message → <code>events</code> row (priority, payload, dedupe key)<br><span>SQLite · WAL</span></div>
+      <div class="fnode"><b>2 · Claim</b>begin immediate → pick free session → create <code>runs</code> row → mark events<br><span>one active run / session</span></div>
+      <div class="fnode dark"><b>3 · Agent harness</b>Rust: runner + context<br>Python: Deep Agents graph<br><span>the measured difference</span></div>
+      <div class="fnode"><b>4 · Persist</b>user message + assistant message + <code>steps</code> row + outbox row in the finishing transaction<br><span>same tables</span></div>
+      <div class="fnode"><b>5 · Dispatch</b>outbox → delivered; <code>outbox_delivered</code> on the bus</div>
+      <div class="fnode"><b>6 · Stream</b>SSE <code>/api/stream</code>; <code>resync</code> on connect; <code>run_finished</code> events</div>
+    </div>
+    <p class="cap">Both servers execute this pipeline; the load harness only sees the HTTP/SQLite edges. Everything in the middle — how a run is executed — is what the benchmark isolates.</p>
+
+    <div class="cols2">
+      <div class="card">
+        <h4>Where the Rust engine differs</h4>
+        <ul>
+          <li><strong>Multi-threaded from the socket to the database.</strong> Tokio worker threads, axum/hyper, a pooled SQLite reader set and a FIFO write guard; four run workers genuinely run in parallel.</li>
+          <li><strong>A hand-written loop.</strong> Keeper assembles context (system prompt, memory files, 40-message window, compaction), advertises only policy-allowed tools and records each step in the same transaction.</li>
+          <li><strong>Zero interpreter at rest.</strong> The release binary (thin LTO) embeds the HTTP server, the runtime and the SQLite driver.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4>Where the Python engine differs</h4>
+        <ul>
+          <li><strong>One event loop.</strong> uvicorn + FastAPI + asyncio; handler → worker → Deep Agents graph all run on a single thread, so extra workers add no parallel throughput (measured: {{e2e_py_w4}} runs/s at 4 workers vs {{e2e_py_w8}} at 8).</li>
+          <li><strong>A compiled graph per process, invoked per run.</strong> Deep Agents middleware and LangGraph stepping cost {{micro_py_invoke_p50}} ms per mock-model run in isolation (Rust's whole in-process batch including claim and persistence: {{micro_rust_inproc_p50}} ms).</li>
+          <li><strong>75 packages before the first request.</strong> LangChain, LangGraph, deepagents, FastAPI, uvicorn, httpx, feedparser and their transitive closure.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <h4>Tuning behind the Rust numbers (all already in <code>keeper-core</code>)</h4>
+      <div class="cols3 small">
+        <ul>
+          <li><strong>FIFO write guard</strong> in front of every write: writers queue in tokio instead of sleeping in SQLite's busy handler (this replaced 1–100 ms busy sleeps).</li>
+          <li><strong>12-connection WAL pool</strong>: one connection for the serialized writer, eleven for parallel readers; 16 MB page cache + 256 MB read-only mmap per connection.</li>
+        </ul>
+        <ul>
+          <li><strong>SQL-side claim selection</strong> with the run row created inside the claim transaction: O(N²) row parsing became one indexed query and one-active-run-per-session holds across N workers.</li>
+          <li><strong>Hourly <code>model_usage</code> buckets</strong> for the call budget instead of counting the steps table on every model call.</li>
+        </ul>
+        <ul>
+          <li><strong>Continuously draining dispatcher</strong> and <strong>Notify wake-up</strong> on enqueue: no 100 ms tick latency for outbox delivery or new work.</li>
+          <li><strong>Non-blocking log writer</strong> (tracing-appender) and a single-query memory block: request logging has no measurable cost on the measured path.</li>
+        </ul>
+      </div>
+      <p class="cap">These came from the load-test work recorded in <code>docs/perf/2026-12-28-loadtest-report.md</code>. The Python reference deliberately mirrors the storage pragmas and the write lock, but not this Rust-specific tuning; that is part of what the ratio measures.</p>
+    </div>
+  </section>
+
+  <!-- ============ 03 HEAD TO HEAD ============ -->
+  <section class="sec" id="headtohead">
+    <div class="sec-head"><span class="num">03</span><h2>Head-to-head: the harness scenarios</h2></div>
+    <p class="kicker">1,000 concurrent requests · 1,000 sessions · mock model · three repeats · medians with ranges</p>
+
+    <p>The repository's own load generator (<code>examples/loadtest.rs</code>) sends traffic to either server via <code>--base</code>. It creates 1,000 sessions, fires 1,000 requests in flight, and for the end-to-end scenario waits until every session has a terminal run. The model is a deterministic mock on both sides, so nothing measured here is network or provider latency — it is the cost of running the platform.</p>
+
+    <div class="chart" id="scenario-chart">
+      <div class="chart-head">
+        <div class="chart-title">Throughput · Rust vs Python</div>
+        <div class="tabs" id="scenario-tabs">
+          <button class="tab active" data-scenario="e2e">end-to-end</button>
+          <button class="tab" data-scenario="http-post">ingest</button>
+          <button class="tab" data-scenario="http-read">reads</button>
+          <button class="tab" data-scenario="sse">SSE fan-out</button>
+        </div>
+        <div class="tabs" id="worker-tabs">
+          <button class="tab active" data-workers="4">4 workers</button>
+          <button class="tab" data-workers="8">8 workers</button>
+        </div>
+      </div>
+      <div class="legend"><span><i class="l-rust"></i>Rust Keeper</span><span><i class="l-py"></i>Python + Deep Agents</span><span>whiskers = min–max of 3 repeats</span></div>
+      <div class="bars" id="scenario-bars"></div>
+      <div class="chart-foot" id="scenario-foot"></div>
+    </div>
+    <noscript><div class="callout scope"><b>JavaScript is off.</b> The static tables below carry the same numbers.</div></noscript>
+
+    <details open>
+      <summary>All harness numbers (static table)</summary>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Scenario</th><th>Workers</th><th class="n">Rust median (range)</th><th class="n">Python median (range)</th><th class="n">Ratio</th><th class="n">Rust p50 / p95</th><th class="n">Python p50 / p95</th></tr></thead>
+          <tbody>
+            <tr><td><strong>http-post</strong> · ingest</td><td>4</td><td class="n rust">{{post_rust_w4}} ({{post_rust_w4_range}})</td><td class="n py">{{post_py_w4}} ({{post_py_w4_range}})</td><td class="n">{{post_ratio_w4}}</td><td class="n">{{post_p50_rust_w4}} / {{post_p95_rust_w4}} ms</td><td class="n">{{post_p50_py_w4}} / {{post_p95_py_w4}} ms</td></tr>
+            <tr><td><strong>http-post</strong> · ingest</td><td>8</td><td class="n rust">{{post_rust_w8}} ({{post_rust_w8_range}})</td><td class="n py">{{post_py_w8}} ({{post_py_w8_range}})</td><td class="n">{{post_ratio_w8}}</td><td class="n">{{post_p50_rust_w8}} / {{post_p95_rust_w8}} ms</td><td class="n">{{post_p50_py_w8}} / {{post_p95_py_w8}} ms</td></tr>
+            <tr><td><strong>http-read</strong> · session GET</td><td>4</td><td class="n rust">{{read_rust_w4}} ({{read_rust_w4_range}})</td><td class="n py">{{read_py_w4}} ({{read_py_w4_range}})</td><td class="n">{{read_ratio_w4}}</td><td class="n">{{read_p50_rust_w4}} / {{read_p95_rust_w4}} ms</td><td class="n">{{read_p50_py_w4}} / {{read_p95_py_w4}} ms</td></tr>
+            <tr><td><strong>http-read</strong> · session GET</td><td>8</td><td class="n rust">{{read_rust_w8}} ({{read_rust_w8_range}})</td><td class="n py">{{read_py_w8}} ({{read_py_w8_range}})</td><td class="n">{{read_ratio_w8}}</td><td class="n">{{read_p50_rust_w8}} / {{read_p95_rust_w8}} ms</td><td class="n">{{read_p50_py_w8}} / {{read_p95_py_w8}} ms</td></tr>
+            <tr><td><strong>e2e</strong> · 1,000 runs</td><td>4</td><td class="n rust">{{e2e_rust_w4}} ({{e2e_rust_w4_range}})</td><td class="n py">{{e2e_py_w4}} ({{e2e_py_w4_range}})</td><td class="n">{{e2e_ratio_w4}}</td><td class="n">{{e2e_p50_rust_w4}} / {{e2e_p95_rust_w4}} ms</td><td class="n">{{e2e_p50_py_w4}} / {{e2e_p95_py_w4}} ms</td></tr>
+            <tr><td><strong>e2e</strong> · 1,000 runs</td><td>8</td><td class="n rust">{{e2e_rust_w8}} ({{e2e_rust_w8_range}})</td><td class="n py">{{e2e_py_w8}} ({{e2e_py_w8_range}})</td><td class="n">{{e2e_ratio_w8}}</td><td class="n">{{e2e_p50_rust_w8}} / {{e2e_p95_rust_w8}} ms</td><td class="n">{{e2e_p50_py_w8}} / {{e2e_p95_py_w8}} ms</td></tr>
+            <tr><td><strong>sse</strong> · 200 subscribers</td><td>4</td><td class="n rust">{{sse_rust_w4}} ({{sse_rust_w4_range}})</td><td class="n py">{{sse_py_w4}} ({{sse_py_w4_range}})</td><td class="n">{{sse_ratio_w4}}</td><td class="n">{{sse_p50_rust_w4}} / {{sse_p95_rust_w4}} ms</td><td class="n">{{sse_p50_py_w4}} / {{sse_p95_py_w4}} ms</td></tr>
+            <tr><td><strong>sse</strong> · 200 subscribers</td><td>8</td><td class="n rust">{{sse_rust_w8}} ({{sse_rust_w8_range}})</td><td class="n py">{{sse_py_w8}} ({{sse_py_w8_range}})</td><td class="n">{{sse_ratio_w8}}</td><td class="n">{{sse_p50_rust_w8}} / {{sse_p95_rust_w8}} ms</td><td class="n">{{sse_p50_py_w8}} / {{sse_p95_py_w8}} ms</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="cap">Throughput for ingest/reads/SSE = HTTP requests per second (SSE = driver POSTs with 200 subscribers connected). e2e = completed runs per second; p50/p95 = message → terminal run. Mock model. Range = min–max of three fresh-server repeats.</p>
+    </details>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Scenario (4 workers)</th><th class="n">Peak RSS · Rust</th><th class="n">Peak RSS · Python</th><th class="n">CPU s · Rust</th><th class="n">CPU s · Python</th><th>Read</th></tr></thead>
+        <tbody>
+          <tr><td>http-post</td><td class="n">{{post_rss_rust_w4}} MB</td><td class="n">{{post_rss_py_w4}} MB</td><td class="n">{{post_cpu_rust_w4}}</td><td class="n">{{post_cpu_py_w4}}</td><td>Ingest cost is close; memory delta is the runtime footprint</td></tr>
+          <tr><td>http-read</td><td class="n">{{read_rss_rust_w4}} MB</td><td class="n">{{read_rss_py_w4}} MB</td><td class="n">{{read_cpu_rust_w4}}</td><td class="n">{{read_cpu_py_w4}}</td><td>Rust spreads work over threads; whole-process CPU-seconds are not per-request cost</td></tr>
+          <tr><td>e2e</td><td class="n">{{e2e_rss_rust_w4}} MB</td><td class="n">{{e2e_rss_py_w4}} MB</td><td class="n">{{e2e_cpu_rust_w4}} s</td><td class="n">{{e2e_cpu_py_w4}} s</td><td>≈{{perrun_cpu_rust}} vs {{perrun_cpu_py}} ms of CPU per run</td></tr>
+          <tr><td>sse</td><td class="n">{{sse_rss_rust_w4}} MB</td><td class="n">{{sse_rss_py_w4}} MB</td><td class="n">{{sse_cpu_rust_w4}} s</td><td class="n">{{sse_cpu_py_w4}} s</td><td>Rust publishes more event kinds per message — see note</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">Peak RSS is the maximum sampled at 30 ms during the scenario (includes the 1,000-session setup). CPU seconds are whole-process user+system time for the scenario; a multi-threaded server that finishes sooner can show more total CPU-seconds than a single-threaded one.</p>
+
+    <h3>Reading the table</h3>
+    <ul>
+      <li><strong>End-to-end is where the harness shows.</strong> Each run is claim transaction + agent execution + step/message/outbox writes + finish. Rust's 4 workers complete {{e2e_rust_w4}} runs/s (p50 {{e2e_p50_rust_w4}} ms); Python's one event loop completes {{e2e_py_w4}} runs/s (p50 {{e2e_p50_py_w4}} ms). The gap is {{e2e_ratio_w4}}.</li>
+      <li><strong>Extra workers do not scale Python here.</strong> 4 → 8 workers moved Python from {{e2e_py_w4}} to {{e2e_py_w8}} runs/s (range {{e2e_py_w8_range}}) — asyncio tasks share one thread, so the agent graph and the synchronous SQLite calls serialize. Rust at 4 workers is the stable comparison ({{e2e_rust_w4}} runs/s, range {{e2e_rust_w4_range}}); its 8-worker repeats were hit hardest by unrelated host load ({{e2e_rust_w8_range}}) and are reported but not interpreted.</li>
+      <li><strong>SSE fan-out amplifies the same difference.</strong> With 200 subscribers connected, the driver's POST throughput is {{sse_ratio_w4}} higher on Rust ({{sse_rust_w4}} vs {{sse_py_w4}} req/s) and the driver's p95 {{sse_p95_rust_w4}} ms vs {{sse_p95_py_w4}} ms. Rust publishes more event kinds per message (≈2.7× the frames received per post), so its per-request event work is larger — yet its driver throughput is higher.</li>
+      <li><strong>Ingest and reads are close.</strong> {{post_ratio_w4}} and {{read_ratio_w4}} at 4 workers — both HTTP stacks are competent. The large ratios live in the agent path, not in REST plumbing.</li>
+    </ul>
+
+    <div class="callout limits"><b>What this does not establish:</b> the 8-worker Rust cells are noisy on this shared host (end-to-end range {{e2e_rust_w8_range}} runs/s). The stable comparison is 4 workers, repeated three times (range {{e2e_rust_w4_range}}). The Python side could be parallelised differently (process workers, a thread pool for SQLite, aiosqlite); that variant was not measured — see <a href="#fairness">§07</a>.</div>
+  </section>
+
+  <!-- ============ 04 LATENCY ============ -->
+  <section class="sec" id="latency">
+    <div class="sec-head"><span class="num">04</span><h2>Low latency, and where the time goes</h2></div>
+    <p class="kicker">One session · no concurrency · post → <code>run_finished</code> over SSE</p>
+
+    <p>Throughput tells you what happens under load. Latency tells you what one user feels. The sequential loop opens one session, posts a message, and waits for that run's <code>run_finished</code> event on <code>/api/stream</code> — no polling, no other sessions. It is the smallest possible always-on agent step.</p>
+
+    <div class="chart" id="seq-chart">
+      <div class="chart-head">
+        <div class="chart-title">Single-session message→reply latency · p50</div>
+        <div class="tabs" id="seq-tabs">
+          <button class="tab active" data-seq="mock">mock model · 100 messages</button>
+          <button class="tab" data-seq="real">Fireworks model · 3 × 8 calls</button>
+        </div>
+      </div>
+      <div class="legend"><span><i class="l-rust"></i>Rust Keeper</span><span><i class="l-py"></i>Python + Deep Agents</span></div>
+      <div class="bars" id="seq-bars"></div>
+      <div class="chart-foot" id="seq-foot"></div>
+    </div>
+
+    <div class="stats">
+      <div class="metric"><div class="k">Rust in-process runner</div><div class="v">{{micro_rust_inproc_p50}}<small>ms p50</small></div><div class="s">claim + run_batch + persistence, mock model, {{micro_rust_inproc_p95}} ms p95</div></div>
+      <div class="metric"><div class="k">Python Deep Agents invoke</div><div class="v">{{micro_py_invoke_p50}}<small>ms p50</small></div><div class="s">compiled graph, mock model, in isolation ({{micro_py_invoke_p95}} ms p95)</div></div>
+      <div class="metric"><div class="k">Python SQLite claim+persist</div><div class="v">{{micro_py_sqlite_p50}}<small>ms p50</small></div><div class="s">claim, messages, step, finish — not the bottleneck</div></div>
+      <div class="metric"><div class="k">HTTP RTT · /healthz</div><div class="v">{{micro_http_rust_p50}}<small>vs {{micro_http_py_p50}} ms</small></div><div class="s">sequential p50, 200 calls — the HTTP layer is close</div></div>
+    </div>
+
+    <div class="cols2">
+      <div>
+        <h3>Mock model: the harness is visible</h3>
+        <p>With zero network, one message→reply round trip is <strong>{{seq_mock_rust_p50}} ms in Rust vs {{seq_mock_py_p50}} ms in Python</strong> (p50; p95 {{seq_mock_rust_p95}} vs {{seq_mock_py_p95}} ms; {{seq_mock_n}} messages). The Rust loop is {{seq_mock_ratio}} faster. The in-process micro-measurements explain almost all of it:</p>
+        <ul>
+          <li><strong>Python spends {{micro_py_invoke_p50}} ms</strong> inside the Deep Agents graph on the mock model (middleware, LangGraph stepping, state copy) before its {{micro_py_sqlite_p50}} ms SQLite write and ~{{micro_http_py_p50}} ms HTTP cost. Compiling the graph once took {{micro_py_compile_ms}} ms at start-up, so compilation is not per-request cost.</li>
+          <li><strong>Rust spends {{micro_rust_inproc_p50}} ms</strong> on the whole batch including the claim transaction, context assembly, the mock completion and persistence — {{micro_ratio}} less per run than the Python graph alone.</li>
+          <li>The SQLite contract is <em>not</em> the difference: Python's claim + persist + finish is {{micro_py_sqlite_p50}} ms, and Rust uses the same WAL schema with a write guard.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Real model: the provider is the floor</h3>
+        <p>Swap the mock for the same Fireworks <code>deepseek-v4p1-flash-1214</code> call and the loop becomes <strong>{{seq_real_rust_min}}–{{seq_real_rust_max}} ms in Rust vs {{seq_real_py_min}}–{{seq_real_py_max}} ms in Python</strong> p50 across {{seq_real_runs}} runs of {{seq_real_n}} calls (means {{seq_real_rust_mean}} vs {{seq_real_py_mean}} ms). The differences are the size of provider variance; the faster side changes between runs.</p>
+        <p>That is the expected result, not a null one. A single model round trip costs ~0.5 s; the harness costs {{seq_mock_rust_p50}}–{{seq_mock_py_p50}} ms on a mock. Even a 5× harness advantage disappears into a 0.5 s call's noise. <strong>The runtime difference becomes visible again only when many sessions wait on the provider at once</strong>, where the number of runs that can be in flight and the queueing delay determine throughput — which is the end-to-end scenario in <a href="#headtohead">§03</a>.</p>
+        <div class="callout"><b>Rule of thumb (derived, not measured directly).</b> With W workers and provider latency h, throughput is ≈ W / (harness + h). The measured harness cost is ≈1.2 ms per run-slot in Rust ({{e2e_rust_w4}} runs/s at 4 workers) and ≈4.3 ms in Python ({{e2e_py_w4}} runs/s on one loop). At h ≈ 0.5 s the two formulae give a ratio of ≈1.01 — parity, matching the real-model loops; at h ≈ 0 the ratio is the harness ratio, {{e2e_ratio_w4}}. Harness choice matters in proportion to how much of the loop is <em>not</em> the provider.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 05 UPDATE CHECKER ============ -->
+  <section class="sec" id="updater">
+    <div class="sec-head"><span class="num">05</span><h2>The update checker workload</h2></div>
+    <p class="kicker">The app built on the framework · identical local fixtures · no network variance</p>
+
+    <p>Keeper's default profile is the update checker: it watches the sites you choose, extracts what is new, dedupes it, and writes a daily brief. The workload is deliberately <strong>model-light</strong>: polling is deterministic Rust (or Python) work, and the brief is exactly one model call. That makes it the clearest view of the runtime's own cost.</p>
+
+    <p>Both servers were pointed at the same local fixture server: an RSS 2.0 feed (50 items), an Atom feed (40 entries), an HTML listing page (60 links + navigation noise), and a 6.9 MB full-content RSS feed (the shape of a large real-world feed). Four sources were created on each server and polled concurrently through <code>POST /api/sources/:id/poll</code>; then a second round checked dedupe; then a digest was generated with the mock model and with Fireworks.</p>
+
+    <div class="chart" id="upd-chart">
+      <div class="chart-head">
+        <div class="chart-title">Update checker · wall time</div>
+        <div class="tabs" id="upd-tabs">
+          <button class="tab active" data-upd="poll">poll 4 sources</button>
+          <button class="tab" data-upd="digest">digest (1 model call)</button>
+        </div>
+      </div>
+      <div class="legend"><span><i class="l-rust"></i>Rust Keeper</span><span><i class="l-py"></i>Python + Deep Agents</span></div>
+      <div class="bars" id="upd-bars"></div>
+      <div class="chart-foot" id="upd-foot"></div>
+    </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Update checker</th><th class="n">Rust</th><th class="n">Python</th><th>Note</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Poll 4 sources — wall</strong> (mock)</td><td class="n rust">{{poll_rust}} ms</td><td class="n py">{{poll_py}} ms</td><td>{{poll_ratio}} faster; includes fetch, parse, canonicalise, dedupe, store</td></tr>
+          <tr><td><strong>Poll 4 sources — CPU</strong> (mock)</td><td class="n">{{poll_cpu_rust}} s</td><td class="n">{{poll_cpu_py}} s</td><td>about half the CPU</td></tr>
+          <tr><td><strong>Items stored / new</strong></td><td class="n">{{poll_items_rust}} / {{poll_new_rust}}</td><td class="n">{{poll_items_py}} / {{poll_new_py}}</td><td>identical extraction from the same fixtures</td></tr>
+          <tr><td><strong>Dedupe — round 2 new items</strong></td><td class="n">{{poll_dedupe_rust}}</td><td class="n">{{poll_dedupe_py}}</td><td>canonical URL rules agree on both sides</td></tr>
+          <tr><td><strong>Digest — mock model</strong></td><td class="n rust">{{digest_mock_rust}} ms</td><td class="n py">{{digest_mock_py}} ms</td><td>deterministic fallback edition, no network</td></tr>
+          <tr><td><strong>Digest — Fireworks</strong> (1 call)</td><td class="n rust">{{digest_real_rust}} s</td><td class="n py">{{digest_real_py}} s</td><td>model-generated edition on both sides; provider variance dominates</td></tr>
+          <tr><td><strong>Peak RSS — poll + digest</strong> (mock)</td><td class="n">{{updater_rss_rust}} MB</td><td class="n">{{updater_rss_py}} MB</td><td>the 6.9 MB feed is parsed in memory on both</td></tr>
+          <tr><td><strong>Peak RSS — poll + digest</strong> (Fireworks)</td><td class="n">{{updater_rss_real_rust}} MB</td><td class="n">{{updater_rss_real_py}} MB</td><td>Python includes the Fireworks client stack</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="cols2">
+      <div>
+        <h3>What the update checker shows</h3>
+        <p>Polling is where a website watcher spends most of its wall time, and it never touches a model. Rust finishes the four-source poll in <strong>{{poll_rust}} ms vs {{poll_py}} ms</strong> ({{poll_ratio}}), on <strong>{{poll_cpu_rust}} s vs {{poll_cpu_py}} s</strong> of CPU. The fixtures include one 6.9 MB feed and an HTML page, so this exercises fetch, two feed parsers, an HTML anchor extractor, URL canonicalisation and a 100-row SQLite upsert — not a micro-loop. Both implementations store the same {{poll_items_rust}} items and report {{poll_dedupe_rust}} new items on the second round.</p>
+        <p>The digest is a single model call with a strict JSON plan and a deterministic fallback. Under the mock model it is a few milliseconds on both ({{digest_mock_rust}} vs {{digest_mock_py}} ms). With Fireworks it is {{digest_real_rust}} s vs {{digest_real_py}} s — the call, not the runtime. Both produced a model-authored edition from the same {{digest_items}} items.</p>
+      </div>
+      <div>
+        <div class="card">
+          <h4>Why polling is the fair runtime test</h4>
+          <ul>
+            <li><strong>No model in the loop.</strong> Any difference is parser, network, CPU or storage — exactly the runtime's own work.</li>
+            <li><strong>Same bytes.</strong> The fixture server serves the same files to both; no third-party variance.</li>
+            <li><strong>Same outputs.</strong> Item counts and dedupe counts match, so neither side wins by doing less.</li>
+            <li><strong>Realistic shape.</strong> Per-site feeds including a 6.9 MB full-content feed, plus HTML fallback.</li>
+          </ul>
+        </div>
+        <div class="callout limits"><b>Scope note:</b> the Python reference implements the web-source path (RSS/Atom/HTML). Keeper's X, Bluesky and Hacker News pollers were not ported — the poll comparison is web fixtures only.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 06 FOOTPRINT ============ -->
+  <section class="sec" id="footprint">
+    <div class="sec-head"><span class="num">06</span><h2>Resources &amp; operating footprint</h2></div>
+    <p class="kicker">What it costs to keep the daemon running on a box</p>
+
+    <div class="chart" id="fp-chart">
+      <div class="chart-head">
+        <div class="chart-title">Footprint · lower is better</div>
+        <div class="tabs" id="fp-tabs">
+          <button class="tab active" data-fp="cold">cold start (ms)</button>
+          <button class="tab" data-fp="idle">idle RSS (MB)</button>
+          <button class="tab" data-fp="artifact">artifact (MB)</button>
+          <button class="tab" data-fp="deps">packages</button>
+        </div>
+      </div>
+      <div class="legend"><span><i class="l-rust"></i>Rust Keeper</span><span><i class="l-py"></i>Python + Deep Agents</span></div>
+      <div class="bars" id="fp-bars"></div>
+      <div class="chart-foot" id="fp-foot"></div>
+    </div>
+
+    <div class="stats">
+      <div class="metric"><div class="k">Cold start to first 200</div><div class="v">{{cold_rust}}<small>vs {{cold_py}} ms</small></div><div class="s">median of 3<span class="pill up">{{cold_ratio}}× faster</span></div></div>
+      <div class="metric"><div class="k">Idle RSS</div><div class="v">{{idle_rust}}<small>vs {{idle_py}} MB</small></div><div class="s">settled, no requests<span class="pill up">{{idle_ratio}}× less</span></div></div>
+      <div class="metric"><div class="k">Artifact on disk</div><div class="v">{{bin_rust}}<small>vs {{venv_py}} MB</small></div><div class="s">single binary vs venv<span class="pill up">{{artifact_ratio}}× smaller</span></div></div>
+      <div class="metric"><div class="k">Runtime packages</div><div class="v">0<small>vs {{deps_py}}</small></div><div class="s">nothing to resolve on the target host</div></div>
+    </div>
+
+    <div class="cols2">
+      <div>
+        <h3>What the footprint means for an always-on agent</h3>
+        <p>An always-on agent is a daemon: it sits idle most of the day, wakes on timers and events, and occasionally makes a model call. Idle cost therefore matters more than peak throughput. Rust sits at <strong>{{idle_rust}} MB</strong> after start-up; the Python + Deep Agents service sits at <strong>{{idle_py}} MB</strong> simply from imported modules ({{deps_py}} packages, a {{venv_py}} MB virtual environment). Cold start is <strong>{{cold_rust}} ms vs {{cold_py}} ms</strong> — the difference between a daemon that is back before the first event fires and one that needs half a second to import its world.</p>
+        <p>Under load the gap narrows. Peak RSS during the 1,000-session end-to-end burst was <strong>{{e2e_rss_rust_w4}} MB vs {{e2e_rss_py_w4}} MB</strong>, because Rust's SQLite page caches (12 connections × 16 MB ceiling) and 1,000 in-flight requests grow its working set. Memory is tunable on the Rust side (pool size, page cache, mmap); the Python floor is not: it is the interpreter plus the dependency closure before a single request arrives.</p>
+      </div>
+      <div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Footprint</th><th class="n">Rust</th><th class="n">Python + Deep Agents</th></tr></thead>
+            <tbody>
+              <tr><td>Cold start (ms, 3 runs)</td><td class="n rust">{{cold_rust_runs}}</td><td class="n py">{{cold_py_runs}}</td></tr>
+              <tr><td>Idle RSS (MB)</td><td class="n">{{idle_rust}}</td><td class="n">{{idle_py}}</td></tr>
+              <tr><td>Peak RSS, e2e burst (MB)</td><td class="n">{{e2e_rss_rust_w4}}</td><td class="n">{{e2e_rss_py_w4}}</td></tr>
+              <tr><td>CPU per run, e2e (ms)</td><td class="n">{{perrun_cpu_rust}}</td><td class="n">{{perrun_cpu_py}}</td></tr>
+              <tr><td>Artifact</td><td class="n">{{bin_rust}} MB binary</td><td class="n">{{venv_py}} MB venv</td></tr>
+              <tr><td>Third-party packages</td><td class="n">0 at runtime</td><td class="n">{{deps_py}}</td></tr>
+              <tr><td>Source lines</td><td class="n">{{loc_rust}} ({{loc_rust_files}} files)</td><td class="n">{{loc_py}} ({{loc_py_files}} files, subset)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout"><b>Hardware class, stated plainly.</b> On a small always-on box (a 1–2 GB VPS or an edge device), a {{idle_py}} MB idle process leaves little room beside a model client and a database; {{idle_rust}} MB does. On a 64 GB developer laptop neither matters — choose by latency, ecosystem and team skills instead.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 07 FAIRNESS ============ -->
+  <section class="sec" id="fairness">
+    <div class="sec-head"><span class="num">07</span><h2>Fairness, threats to validity, gaps</h2></div>
+    <p class="kicker">What was matched · what was not · what this does not establish</p>
+
+    <div class="cols3">
+      <div class="card">
+        <h4 style="color:var(--teal)">Matched</h4>
+        <ul>
+          <li>Same physical machine ({{machine}}, {{cores}} cores, {{mem}} GB), same day, same OS</li>
+          <li>Same load-test binary and scenarios: 1,000 concurrency, 1,000 sessions, 3 repeats</li>
+          <li>Same SQLite shared schema, WAL, <code>synchronous=NORMAL</code>, 2 s busy timeout, 16 MB page cache, 256 MB mmap</li>
+          <li>Single process each; worker count 4 and 8; 100 ms fallback tick; <code>Notify</code>/<code>Event</code> wake-up</li>
+          <li>Mock chat model with zero network on both sides for harness measurement</li>
+          <li>Same real model, same prompt, same digest prompt and JSON plan; same fixtures</li>
+          <li>Fresh data dir per repeat; medians with ranges reported</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4 style="color:var(--amber)">Not matched — read these before quoting ratios</h4>
+        <ul>
+          <li><strong>Feature surface.</strong> The Python reference ports the platform contract and the update checker; approvals, auth/roles/audit, memory files, dream, policy/budgets, webhooks, sandbox, X/Bluesky/HN pollers and the eval gate are Rust-only.</li>
+          <li><strong>Agent behaviour.</strong> Deep Agents' default middleware and system prompt are not Keeper's prompt, context window or tool set. The comparison is "Keeper's runner vs Deep Agents' default harness", not equal prompts.</li>
+          <li><strong>Python persistence variant.</strong> The reference uses blocking <code>sqlite3</code> under a lock inside the event loop. A thread-pool or <code>aiosqlite</code> variant, or uvicorn with multiple processes, was not measured.</li>
+          <li><strong>Host contention.</strong> Unrelated processes kept load average around 6–8 during the window. Multi-threaded Rust is more sensitive to CPU contention, so its 8-worker numbers are noisy — and its measured advantage on a quiet box would be at least as large.</li>
+          <li><strong>Storage engines.</strong> Both use SQLite on one node. LangGraph/LangSmith deployments commonly use Postgres plus a separate Agent Server; that is a different (heavier) architecture and was not measured.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4 style="color:var(--rose)">What this does not establish</h4>
+        <ul>
+          <li>It is <strong>not</strong> a general claim that "Python agents are 3.6× slower". The HTTP layer was within {{post_ratio_w4}}, reads within {{read_ratio_w4}}, and with a real model the two were indistinguishable.</li>
+          <li>It is <strong>not</strong> a comparison with LangSmith Managed Agents, a LangGraph Platform server, or any managed Python runtime.</li>
+          <li>It is <strong>not</strong> a security review, nor a durability proof beyond the exercised paths (claim atomicity, crash recovery were not fault-injected here).</li>
+          <li>Milliseconds on the mock path are <strong>not</strong> user-visible latency in production; they matter through concurrency (how many runs can wait on the provider) and through idle footprint.</li>
+          <li>Fireworks latency is an external variable: single-call digest timings ({{digest_real_rust}} s vs {{digest_real_py}} s) are weaker evidence than the {{seq_real_runs}} × {{seq_real_n}} real-call loops.</li>
+          <li>The numbers describe one machine and one dependency set (deepagents {{dgver}}, {{pyver_short}}). Re-run `scripts/compare.sh` on your own host before making a procurement decision.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 08 RECEIPTS & FACT CHECK ============ -->
+  <section class="sec" id="receipts">
+    <div class="sec-head"><span class="num">08</span><h2>Receipts &amp; fact check with Gemini 4 Neon</h2></div>
+    <p class="kicker">What was measured here · what was verified externally · how</p>
+
+    <p>A number is only as good as the chain behind it. This paper separates three things: the <strong>receipt</strong> for its own measurements (a generator bound to the raw results file), the <strong>fact check</strong> for external claims, and the <strong>trusted base</strong> that remains.</p>
+
+    <div class="receipts" style="grid-template-columns:repeat(2,1fr)">
+      <div class="receipt">
+        <h4>Internal receipt — mechanical</h4>
+        <ul>
+          <li>Every benchmark number in this page is injected by <code>bench/whitepaper/build.py</code> from <code>docs/perf/2026-12-28-deepagents-comparison.json</code> and <code>docs/perf/2026-12-28-micro.json</code>; the script fails if a placeholder is missing.</li>
+          <li>End-to-end ratios are recomputed from the medians (not typed): <code>{{e2e_ratio_w4}}</code> = {{e2e_rust_w4}} ÷ {{e2e_py_w4}}; <code>{{poll_ratio}}</code> = {{poll_py}} ÷ {{poll_rust}} ms; <code>{{idle_ratio}}×</code> = {{idle_py}} ÷ {{idle_rust}} MB.</li>
+          <li>Raw repeats, per-source poll outcomes and timing samples stay in the JSON; the companion markdown report is generated from the same file.</li>
+          <li>Zero errors and identical item/dedupe outputs were observed in every run (checked by scripts, not asserted).</li>
+        </ul>
+      </div>
+      <div class="receipt tested">
+        <h4>External fact check — Gemini 4 Neon</h4>
+        <ul>
+          <li>Model: <code>{{fc_model}}</code> via the Gemini API (<code>generateContent</code>, <code>thinkingLevel=low</code>, JSON response mode), run {{fc_checked}}.</li>
+          <li>Method: each claim was paired with live primary-source evidence fetched at run time (the linked articles, LangChain docs, PyPI JSON, python.org release page, Google AI Studio model docs, an observed Fireworks response, the installed deepagents package) and judged with a fixed rubric.</li>
+          <li>Result: <strong>{{fc_supported}} of {{fc_total}} claims supported</strong> ({{fc_summary}}). Verdict, confidence, reason and quoted evidence are saved in <code>docs/whitepaper/factcheck.json</code>.</li>
+          <li>Limits: a model verdict is a judgement, not a proof; quotes and sources are recorded so a person can re-check. Internal benchmark claims are <em>not</em> sent to the model — they are derived from the results file.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="tbl-wrap">
+      <table class="fc">
+        <thead><tr><th>ID</th><th>External claim</th><th>Gemini 4 Neon verdict</th><th>Reason</th><th>Sources</th></tr></thead>
+        <tbody>
+{{factcheck_rows}}
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">Full verdicts, confidence scores, quotes and evidence in <code>docs/whitepaper/factcheck.json</code>; reproduce with <code>python3 bench/factcheck/factcheck.py</code> (needs a <code>GEMINI_API_KEY</code>).</p>
+  </section>
+
+  <!-- ============ 09 VERDICT ============ -->
+  <section class="sec" id="verdict">
+    <div class="sec-head"><span class="num">09</span><h2>Verdict: when to choose which</h2></div>
+    <p class="kicker">The measured answer, stated with its boundaries</p>
+
+    <div class="callout verdict">
+      <div class="quote">The Rust implementation is more performant, lower-latency and lighter on hardware for what the agent runtime itself does — by {{e2e_ratio_w4}} on end-to-end mock runs, {{seq_mock_ratio}} on single-session reply latency, {{poll_ratio}} on update-checker polling, {{idle_ratio}}× on idle memory and {{cold_ratio}}× on cold start. Once a real model call dominates the request, the two are the same speed: the provider is the floor, and the runtime difference shows up as concurrency and cost, not as one reply's latency.</div>
+    </div>
+
+    <div class="choice">
+      <div class="card">
+        <h4>Pick Rust Keeper when…</h4>
+        <p>the agent runs always-on on a small or fixed box; idle memory, start-up and polling cost matter; you want one self-contained binary, deterministic budgets, policy and audit; the workload is many short background runs and web watching.</p>
+        <p class="small muted">Measured: {{idle_rust}} MB idle, {{cold_rust}} ms cold start, {{poll_ratio}} faster polling, {{e2e_ratio_w4}} more runs/s at 1000 concurrency.</p>
+        <div class="tag r">overhead-bound · single node · low footprint</div>
+      </div>
+      <div class="card">
+        <h4>Pick Python + Deep Agents when…</h4>
+        <p>the team's leverage is the LangChain ecosystem and Python skills; you need subagents, skills, filesystem context, checkpointers, LangSmith observability or a managed Agent Server; iteration speed beats per-run overhead; your workloads are dominated by long model calls anyway.</p>
+        <p class="small muted">Measured: real-model single-session p50 {{seq_real_py_min}}–{{seq_real_py_max}} ms vs {{seq_real_rust_min}}–{{seq_real_rust_max}} ms — parity; HTTP ingest {{post_ratio_w4}} of Rust; one call's digest within provider variance.</p>
+        <div class="tag p">provider-bound · rich ecosystem · team velocity</div>
+      </div>
+      <div class="card">
+        <h4>Do not use this paper for…</h4>
+        <p>procurement between managed platforms; multi-node throughput claims; security sign-off; or any workload where the model latency is unknown. Re-run <code>scripts/compare.sh</code> on the target host, with your own prompts and provider.</p>
+        <p class="small muted">The honest summary: the strongest claims here are about idle footprint, poll CPU and single-node run overhead — not about model-in-the-loop wall time.</p>
+        <div class="tag n">out of scope · re-measure first</div>
+      </div>
+    </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Workload</th><th>What decides it</th><th>Measured outcome</th></tr></thead>
+        <tbody>
+          <tr><td>Always-on daemon on a small box</td><td>idle memory, start-up, no runtime</td><td>Rust {{idle_rust}} MB vs {{idle_py}} MB; {{cold_rust}} ms vs {{cold_py}} ms</td></tr>
+          <tr><td>Update checker / web watcher</td><td>fetch + parse + dedupe + store, no model</td><td>Rust {{poll_ratio}} faster; {{poll_cpu_rust}} s vs {{poll_cpu_py}} s CPU</td></tr>
+          <tr><td>Many concurrent short agent runs (mock/no provider)</td><td>agent harness + concurrency</td><td>Rust {{e2e_ratio_w4}} more runs/s; p50 {{e2e_p50_rust_w4}} vs {{e2e_p50_py_w4}} ms</td></tr>
+          <tr><td>REST ingest / session reads</td><td>HTTP stack</td><td>{{post_ratio_w4}} / {{read_ratio_w4}} — close on both</td></tr>
+          <tr><td>Single reply with a real model</td><td>provider latency (~0.5 s)</td><td>Parity: {{seq_real_rust_min}}–{{seq_real_rust_max}} vs {{seq_real_py_min}}–{{seq_real_py_max}} ms</td></tr>
+          <tr><td>Daily brief / digest</td><td>one model call</td><td>Provider variance: {{digest_real_rust}} s vs {{digest_real_py}} s</td></tr>
+          <tr><td>Rich agent features (subagents, skills, MCP, managed runtime)</td><td>ecosystem</td><td>Deep Agents ahead; Keeper narrower by design</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ APPENDIX ============ -->
+  <section class="sec" id="appendix">
+    <div class="sec-head"><span class="num">A</span><h2>Appendix — reproduce, repository map, references</h2></div>
+    <p class="kicker">Everything here can be re-run on your machine</p>
+
+    <div class="cols2">
+      <div>
+        <h3>Reproduce</h3>
+<pre># 1. Python reference environment (Python 3.15 + deepagents {{dgver}})
+cd bench/deepagents_ref
+uv venv --python 3.15 .venv
+uv pip install --python .venv/bin/python deepagents=={{dgver}} fastapi uvicorn \
+  langchain-fireworks feedparser httpx
+
+# 2. Build the Rust binaries + load generator + in-process micro bench
+cd ../.. &amp;&amp; cargo build --release --bin keeper --example loadtest --example runbench
+
+# 3. Full head-to-head (mock + real Fireworks + footprint + fixtures)
+bench/deepagents_ref/.venv/bin/python bench/compare/bench.py \
+  --suite all --count 1000 --workers 4,8 --seq-n 100 --repeats 3
+
+# 4. Micro-measurements (HTTP RTT, in-process graph/runner, SQLite)
+bench/deepagents_ref/.venv/bin/python bench/compare/micro.py
+
+# 5. Tables, fact check, white paper
+python3 bench/compare/report.py
+python3 bench/factcheck/factcheck.py          # needs GEMINI_API_KEY
+python3 bench/whitepaper/build.py</pre>
+        <p class="cap">A single entry point, <code>scripts/compare.sh</code>, runs steps 3–5. Each server is also usable directly: <code>./target/release/keeper serve --provider mock</code> and <code>python -m deepagents_ref serve --provider mock</code>.</p>
+      </div>
+      <div>
+        <h3>New and changed in this revision</h3>
+        <ul>
+          <li><code>bench/deepagents_ref/</code> — Python 3.15 + Deep Agents reference implementation ({{loc_py}} lines)</li>
+          <li><code>bench/compare/bench.py</code>, <code>micro.py</code>, <code>report.py</code> — head-to-head harness, micro-measurements, table generator</li>
+          <li><code>bench/fixtures/</code> — deterministic update-checker fixtures + threaded server</li>
+          <li><code>bench/factcheck/factcheck.py</code> + <code>docs/whitepaper/factcheck.json</code> — Gemini 4 Neon fact check</li>
+          <li><code>examples/runbench.rs</code> — in-process Rust runner micro-benchmark</li>
+          <li><code>docs/perf/2026-12-28-deepagents-comparison.json</code> / <code>.md</code> / <code>micro.json</code> — raw data and tables</li>
+          <li><code>bench/whitepaper/build.py</code> + <code>template.html</code> — this page, with numbers bound to the results file</li>
+        </ul>
+        <p class="cap">Previous paper: the architecture-only comparison this revision replaces as the primary evidence (kept in git history).</p>
+      </div>
+    </div>
+
+    <h3>References</h3>
+    <ol class="refs">
+      <li>Anthropic, <em>Building always-on agents: agentic AI architecture</em>. claude.com/resources/articles/building-always-on-agents</li>
+      <li>LangChain, <em>Building Persistent Agents</em>. blog.langchain.com/building-persistent-agents/</li>
+      <li>LangChain, <em>What We've Learned Building Proactive Agents</em>. blog.langchain.com/what-weve-learned-building-proactive-agents/</li>
+      <li>LangChain, <em>Deep Agents overview</em>. docs.langchain.com/oss/python/deepagents/overview</li>
+      <li>PyPI, <em>deepagents {{dgver}}</em>. pypi.org/pypi/deepagents/json</li>
+      <li>Python Software Foundation, <em>Python 3.15.2 release page</em>. python.org/downloads/release/python-3152/</li>
+      <li>Google AI Studio, <em>Gemini Neon (gemini-4-neon) model and API documentation</em>. aistudio.google.com/docs/models/gemini-4-neon</li>
+      <li>Fireworks AI, <em>Chat Completions API</em> with <code>accounts/fireworks/models/deepseek-v4p1-flash-1214</code>.</li>
+      <li>This repository: <code>README.md</code>, <code>TESTING.md</code>, <code>docs/framework.md</code>, <code>docs/perf/</code>.</li>
+    </ol>
+
+    <footer>
+      <p><strong>Keeper — White paper 02.</strong> Generated {{generated}} from measured data on {{machine}} ({{machine_id}}, {{cores}} cores, {{mem}} GB, macOS {{os}}). Rust {{rustc}}; {{pyver_short}}; deepagents {{dgver}}.</p>
+      <p>Measurements are from this repository's harness, not vendor benchmarks. External claims were checked with Gemini 4 Neon; internal numbers are bound to the raw results file. Re-measure before you rely on a ratio.</p>
+    </footer>
+  </section>
+</main>
+
+<script id="wp-data" type="application/json">{{embedded_json}}</script>
+<script>
+(function(){
+  "use strict";
+  const DATA = JSON.parse(document.getElementById("wp-data").textContent);
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---- progress + scrollspy
+  const prog = document.getElementById("progress");
+  const secs = $$("main section[id]");
+  const navLinks = $$(".masthead nav a");
+  function onScroll() {
+    const h = document.documentElement;
+    const max = h.scrollHeight - h.clientHeight;
+    prog.style.width = (max > 0 ? (h.scrollTop / max) * 100 : 0) + "%";
+    let cur = null;
+    for (const s of secs) { if (s.getBoundingClientRect().top <= 120) cur = s.id; }
+    navLinks.forEach(a => { a.style.background = (cur && a.getAttribute("href") === "#" + cur) ? "var(--paper-3)" : ""; });
+  }
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+
+  // ---- helpers
+  const fmt = n => (n >= 1000 ? Math.round(n).toLocaleString("en-US") : (Math.round(n * 10) / 10).toString());
+  function rows(container, items, opts) {
+    // items: [{cls, label, value, range?, display, sub?}]
+    const max = opts.max || Math.max(...items.map(i => i.value), 1);
+    container.innerHTML = "";
+    for (const it of items) {
+      const row = document.createElement("div");
+      row.className = "brow";
+      const lab = document.createElement("div");
+      lab.className = "bl " + (it.cls || "");
+      lab.textContent = it.label;
+      const track = document.createElement("div");
+      track.className = "track";
+      const fill = document.createElement("div");
+      fill.className = "fill " + (it.cls || "");
+      const pct = Math.max(1.5, Math.min(100, (it.value / max) * 100));
+      fill.dataset.w = pct.toFixed(1);
+      fill.style.width = reduce ? pct.toFixed(1) + "%" : "0%";
+      track.appendChild(fill);
+      if (it.range && it.range[1] > it.range[0]) {
+        const w = document.createElement("div");
+        w.className = "whisker";
+        w.style.left = ((it.range[0] / max) * 100).toFixed(1) + "%";
+        w.style.width = Math.max(1, ((it.range[1] - it.range[0]) / max) * 100).toFixed(1) + "%";
+        track.appendChild(w);
+      }
+      const val = document.createElement("div");
+      val.className = "bval";
+      val.innerHTML = it.display + (it.sub ? " <small>" + it.sub + "</small>" : "");
+      row.append(lab, track, val);
+      container.appendChild(row);
+    }
+    if (!reduce) {
+      requestAnimationFrame(() => $$(".fill", container).forEach(f => { f.style.width = f.dataset.w + "%"; }));
+    }
+  }
+
+  // ---- §03 scenario chart
+  const scenarioMeta = {
+    "e2e": { label: "runs/s", unit: "runs/s", p50: true },
+    "http-post": { label: "req/s", unit: "req/s", p50: true },
+    "http-read": { label: "req/s", unit: "req/s", p50: true },
+    "sse": { label: "POST req/s", unit: "req/s", p50: true },
+  };
+  function throughput(r) {
+    if (r.scenario === "e2e") return r.throughput;
+    return r.throughput;
+  }
+  function renderScenario() {
+    const scen = ($("#scenario-tabs .tab.active") || {}).dataset ? $("#scenario-tabs .tab.active").dataset.scenario : "e2e";
+    const workers = Number(($("#worker-tabs .tab.active") || {dataset:{workers:4}}).dataset.workers || 4);
+    const pick = impl => DATA.load.find(r => r.impl === impl && r.scenario === scen && r.workers === workers);
+    const r = pick("rust"), p = pick("python");
+    if (!r || !p) return;
+    const meta = scenarioMeta[scen];
+    const items = [
+      { cls: "rust", label: "Rust Keeper", value: r.throughput, range: r.throughput_range, display: fmt(r.throughput), sub: meta.label },
+      { cls: "py", label: "Python + Deep Agents", value: p.throughput, range: p.throughput_range, display: fmt(p.throughput), sub: meta.label },
+    ];
+    rows($("#scenario-bars"), items, { max: Math.max(r.throughput, p.throughput, ...(r.throughput_range || [0]), ...(p.throughput_range || [0])) });
+    const ratio = (r.throughput / p.throughput).toFixed(2);
+    const quality = scen === "e2e"
+      ? "p50 message→run: " + fmt(r.p50) + " ms vs " + fmt(p.p50) + " ms · p95: " + fmt(r.p95) + " ms vs " + fmt(p.p95) + " ms"
+      : "request p50: " + fmt(r.p50) + " ms vs " + fmt(p.p50) + " ms · p95: " + fmt(r.p95) + " ms vs " + fmt(p.p95) + " ms";
+    $("#scenario-foot").innerHTML = "<strong>" + ratio + "×</strong> Rust/Python at " + workers + " workers · " + quality +
+      " · peak RSS " + fmt(r.rss_peak) + " vs " + fmt(p.rss_peak) + " MB · median of " + (r.repeats || 3) + " repeats";
+  }
+  $$("#scenario-tabs .tab").forEach(b => b.addEventListener("click", () => {
+    $$("#scenario-tabs .tab").forEach(x => x.classList.remove("active")); b.classList.add("active"); renderScenario();
+  }));
+  $$("#worker-tabs .tab").forEach(b => b.addEventListener("click", () => {
+    $$("#worker-tabs .tab").forEach(x => x.classList.remove("active")); b.classList.add("active"); renderScenario();
+  }));
+  renderScenario();
+
+  // ---- §04 sequential latency chart
+  function renderSeq() {
+    const mode = ($("#seq-tabs .tab.active") || {dataset:{seq:"mock"}}).dataset.seq;
+    let items, foot;
+    if (mode === "mock") {
+      const r = DATA.sequential.find(x => x.impl === "rust" && x.provider === "mock");
+      const p = DATA.sequential.find(x => x.impl === "python" && x.provider === "mock");
+      items = [
+        { cls: "rust", label: "Rust Keeper", value: r.p50, range: [r.p50, r.p95], display: fmt(r.p50), sub: "ms p50" },
+        { cls: "py", label: "Python + Deep Agents", value: p.p50, range: [p.p50, p.p95], display: fmt(p.p50), sub: "ms p50" },
+      ];
+      foot = "<strong>" + (p.p50 / r.p50).toFixed(2) + "×</strong> Rust/Python · p95 " + fmt(r.p95) + " vs " + fmt(p.p95) +
+        " ms · " + r.n + " sequential messages on one session, mock model, wait on SSE <code>run_finished</code> (whisker = p50→p95)";
+    } else {
+      const reps = DATA.sequential_real_repeats || [];
+      const rr = reps.map(x => x.rust_p50_ms), pp = reps.map(x => x.python_p50_ms);
+      const mean = a => a.reduce((x, y) => x + y, 0) / Math.max(a.length, 1);
+      items = [
+        { cls: "rust", label: "Rust Keeper", value: mean(rr), range: [Math.min(...rr), Math.max(...rr)], display: fmt(mean(rr)), sub: "ms mean p50" },
+        { cls: "py", label: "Python + Deep Agents", value: mean(pp), range: [Math.min(...pp), Math.max(...pp)], display: fmt(mean(pp)), sub: "ms mean p50" },
+      ];
+      foot = reps.length + " runs × " + (DATA.sequential.find(x => x.provider === "fireworks").n) +
+        " calls with Fireworks <code>deepseek-v4p1-flash-1214</code>; whisker = run-to-run min–max of p50. The provider dominates; the faster side changes between runs.";
+    }
+    rows($("#seq-bars"), items, { max: Math.max(...items.map(i => i.range ? i.range[1] : i.value)) * 1.08 });
+    $("#seq-foot").innerHTML = foot;
+  }
+  $$("#seq-tabs .tab").forEach(b => b.addEventListener("click", () => {
+    $$("#seq-tabs .tab").forEach(x => x.classList.remove("active")); b.classList.add("active"); renderSeq();
+  }));
+  renderSeq();
+
+  // ---- §05 update checker chart
+  function renderUpd() {
+    const mode = ($("#upd-tabs .tab.active") || {dataset:{upd:"poll"}}).dataset.upd;
+    const get = (impl, prov) => DATA.updater.find(x => x.impl === impl && x.provider === prov);
+    if (mode === "poll") {
+      const r = get("rust", "mock"), p = get("python", "mock");
+      const rf = get("rust", "fireworks"), pf = get("python", "fireworks");
+      const items = [
+        { cls: "rust", label: "Rust Keeper", value: r.poll_wall_ms, display: fmt(r.poll_wall_ms), sub: "ms" },
+        { cls: "py", label: "Python + Deep Agents", value: p.poll_wall_ms, display: fmt(p.poll_wall_ms), sub: "ms" },
+      ];
+      rows($("#upd-bars"), items, {});
+      $("#upd-foot").innerHTML = "<strong>" + (p.poll_wall_ms / r.poll_wall_ms).toFixed(2) + "×</strong> Rust/Python · CPU " +
+        r.poll_cpu.toFixed(2) + " s vs " + p.poll_cpu.toFixed(2) + " s · both stored " + r.items + " items from the same fixtures" +
+        " · polling never calls the model; with the Fireworks provider configured the same poll measured " + fmt(rf.poll_wall_ms) + " vs " + fmt(pf.poll_wall_ms) + " ms";
+    } else {
+      const rm = get("rust", "mock"), pm = get("python", "mock"), rf = get("rust", "fireworks"), pf = get("python", "fireworks");
+      const items = [
+        { cls: "rust", label: "Rust · mock", value: rm.digest_wall_ms, display: fmt(rm.digest_wall_ms), sub: "ms" },
+        { cls: "py", label: "Python · mock", value: pm.digest_wall_ms, display: fmt(pm.digest_wall_ms), sub: "ms" },
+        { cls: "rust", label: "Rust · Fireworks", value: rf.digest_wall_ms, display: fmt(rf.digest_wall_ms), sub: "ms" },
+        { cls: "py", label: "Python · Fireworks", value: pf.digest_wall_ms, display: fmt(pf.digest_wall_ms), sub: "ms" },
+      ];
+      rows($("#upd-bars"), items, {});
+      $("#upd-foot").innerHTML = "One model call per digest. Mock = deterministic fallback (no network) on both; Fireworks = generated_by <code>model</code> on both (" +
+        fmt(rf.digest_wall_ms) + " ms vs " + fmt(pf.digest_wall_ms) + " ms): provider variance, not runtime.";
+    }
+  }
+  $$("#upd-tabs .tab").forEach(b => b.addEventListener("click", () => {
+    $$("#upd-tabs .tab").forEach(x => x.classList.remove("active")); b.classList.add("active"); renderUpd();
+  }));
+  renderUpd();
+
+  // ---- §06 footprint chart
+  const fpMeta = {
+    cold: { label: "ms", note: "median of 3 fresh starts to first HTTP 200" },
+    idle: { label: "MB", note: "settled RSS with no requests" },
+    artifact: { label: "MB", note: "release binary vs virtual environment on disk" },
+    deps: { label: "packages", note: "runtime packages resolved at start (Rust: none beyond the binary)" },
+  };
+  function renderFp() {
+    const key = ($("#fp-tabs .tab.active") || {dataset:{fp:"cold"}}).dataset.fp;
+    const f = DATA.footprint;
+    let rv, pv;
+    const med = a => { const x = [...a].sort((m, n) => m - n); return x[Math.floor(x.length / 2)]; };
+    if (key === "cold") { rv = med(f.cold_start_ms.rust); pv = med(f.cold_start_ms.python); }
+    else if (key === "idle") { rv = f.idle_rss_mb.rust; pv = f.idle_rss_mb.python; }
+    else if (key === "artifact") { rv = f.artifact_mb.rust; pv = f.artifact_mb.python; }
+    else { rv = f.deps.rust; pv = f.deps.python; }
+    const items = [
+      { cls: "rust", label: "Rust Keeper", value: rv, display: fmt(rv), sub: fpMeta[key].label },
+      { cls: "py", label: "Python + Deep Agents", value: pv, display: fmt(pv), sub: fpMeta[key].label },
+    ];
+    rows($("#fp-bars"), items, {});
+    $("#fp-foot").innerHTML = (key === "cold" ? "Rust runs: " + f.cold_start_ms.rust.map(x => Math.round(x)).join(" / ") + " ms; Python: " + f.cold_start_ms.python.map(x => Math.round(x)).join(" / ") + " ms. " :
+      (key === "idle" ? "Rust idle " + fmt(rv) + " MB vs Python " + fmt(pv) + " MB (" + (pv / rv).toFixed(1) + "× less). " :
+      (key === "artifact" ? (pv / rv).toFixed(1) + "× smaller; the Rust artifact is a single self-contained binary. " :
+      "Rust links everything statically into one binary; Python resolves " + fmt(pv) + " packages at import time. "))) + fpMeta[key].note;
+  }
+  $$("#fp-tabs .tab").forEach(b => b.addEventListener("click", () => {
+    $$("#fp-tabs .tab").forEach(x => x.classList.remove("active")); b.classList.add("active"); renderFp();
+  }));
+  renderFp();
+})();
+</script>
+</body>
+</html>

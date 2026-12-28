@@ -51,6 +51,26 @@ See **[docs/framework.md](docs/framework.md)** for a minimal custom-app example,
 (`tests/framework_extension.rs` boots a custom app alone and asserts no news/web/assistant
 tables, routes or tools leak into core).
 
+## White paper & head-to-head benchmark (Rust vs Python Deep Agents)
+
+The latest white paper is **[docs/whitepaper/index.html](docs/whitepaper/index.html)** — a
+measured comparison of this Rust framework + update checker against a compatible **Python 3.15 +
+LangChain Deep Agents** implementation of the same platform (`bench/deepagents_ref/`), run with
+the same load harness, SQLite schema, fixtures and Fireworks model.
+
+Headlines (Apple M4 Max, 16 cores, mock model, 1,000 concurrent sessions, medians of 3 repeats):
+
+- **End-to-end runs:** 841 (Rust) vs 235 (Python) runs/s — 3.58×; p50 694 vs 2,176 ms
+- **Single-session reply:** 1.4 vs 6.2 ms p50 (mock); 534–619 vs 463–612 ms (real model — parity)
+- **Update checker poll** (4 identical fixtures, 100 items): 98 vs 288 ms, 0.10 vs 0.28 s CPU
+- **HTTP ingest / reads:** 1.26× / 1.11× — close on both
+- **Footprint:** 20 vs 127 MB idle, 20 vs 530 ms cold start, 21.6 MB binary vs 165 MB venv (75 packages)
+
+Reports and raw data: `docs/perf/2026-12-28-deepagents-comparison.md` / `.json`,
+`docs/perf/2026-12-28-micro.json`, fact check `docs/whitepaper/factcheck.json` (Gemini 4 Neon:
+9/9 external claims supported). Reproduce everything with `scripts/compare.sh` (add
+`FACTCHECK=1` to re-run the Gemini fact check; see `bench/deepagents_ref/README.md`).
+
 ## How to run
 
 ### Prerequisites
@@ -616,6 +636,7 @@ scripts/ci.sh                                # fmt + clippy + tests + UI build +
 
 ## Source articles
 
+- White paper: `docs/whitepaper/index.html` (Rust vs Python Deep Agents, measured)
 - https://www.langchain.com/blog/building-persistent-agents
 - https://www.langchain.com/blog/what-weve-learned-building-proactive-agents
 - https://claude.com/resources/articles/building-always-on-agents

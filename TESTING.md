@@ -289,7 +289,37 @@ INFO http request method=POST path=/api/news/digest/run query= status=200 latenc
 - HTTP access log includes method, path, redacted query (`token=[redacted]`),
   status, latency, request id (echoed as `x-request-id`, recorded in audit log).
 
-## 6. Troubleshooting
+## 6. Comparison harness (Rust vs Python 3.15 + Deep Agents)
+
+`scripts/compare.sh` runs the same `examples/loadtest.rs` harness against both Keeper and the
+Python reference (`bench/deepagents_ref/`), plus the update-checker fixtures, the sequential
+latency loop, resource sampling and the in-process micro-benchmarks, then regenerates
+`docs/perf/2026-12-28-deepagents-comparison.{json,md}` and the white paper.
+
+```bash
+# full run (mock + real Fireworks cells + footprint)
+scripts/compare.sh
+# quick smoke (small counts)
+COUNT=200 WORKERS=4 REPEATS=1 scripts/compare.sh
+# also re-run the Gemini 4 Neon fact check (needs GEMINI_API_KEY)
+FACTCHECK=1 scripts/compare.sh
+```
+
+What "passing" means for this harness:
+
+- Every load-test and sequential scenario reports `errors=0`; all e2e runs end `done / messaged`
+  with `avg_calls_per_run=1.00`.
+- Both implementations store the same item count from the identical fixtures and report `0` new
+  items on the second poll round (dedupe).
+- The digest is `fallback` under the mock provider and `model` under Fireworks on both sides.
+- `python3 bench/whitepaper/verify.py` passes: no unreplaced placeholders, every number bound to
+  the results JSON, embedded chart data matches the results, fact-check claims valid.
+
+Notes: the machine must be reasonably quiet (the harness waits for TIME_WAIT sockets to drain
+between 1,000-connection repeats), `lsof`/`netstat` are used to recycle ports, and only the
+real-model cells plus the fact check need network access.
+
+## 7. Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|
