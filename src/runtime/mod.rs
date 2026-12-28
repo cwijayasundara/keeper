@@ -49,14 +49,14 @@ impl Runtime {
         let policy = Arc::new(Policy::load(&config.data_dir)?);
         let provider: Arc<dyn Provider> = match config.provider {
             ProviderKind::Mock => Arc::new(MockProvider::heuristic()),
-            ProviderKind::Fireworks | ProviderKind::OpenAi => Arc::new(
-                RigProvider::openai_compatible(
+            ProviderKind::Fireworks | ProviderKind::OpenAi => {
+                Arc::new(RigProvider::openai_compatible(
                     &config.base_url,
                     &config.api_key,
                     &config.model,
                     config.provider.name(),
-                ),
-            ),
+                ))
+            }
         };
         let config = Arc::new(config);
         let state = Arc::new(AppState {
@@ -81,8 +81,16 @@ impl Runtime {
             handles.push(tokio::spawn(async move {
                 loop {
                     tokio::time::sleep(tick).await;
-                    if let Err(e) = worker::worker_tick(&state).await {
-                        tracing::warn!("worker tick failed: {e}");
+                    // Drain available work back-to-back; only sleep once the inbox is idle.
+                    loop {
+                        match worker::worker_tick(&state).await {
+                            Ok(true) => continue,
+                            Ok(false) => break,
+                            Err(e) => {
+                                tracing::warn!("worker tick failed: {e}");
+                                break;
+                            }
+                        }
                     }
                 }
             }));

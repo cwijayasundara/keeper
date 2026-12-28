@@ -21,11 +21,10 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 pub async fn list(db: &Db) -> anyhow::Result<Vec<NoteMeta>> {
-    let rows = sqlx::query_as::<_, NoteMeta>(
-        "SELECT name, updated_at FROM workspace_notes ORDER BY name",
-    )
-    .fetch_all(db)
-    .await?;
+    let rows =
+        sqlx::query_as::<_, NoteMeta>("SELECT name, updated_at FROM workspace_notes ORDER BY name")
+            .fetch_all(db)
+            .await?;
     Ok(rows)
 }
 

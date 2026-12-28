@@ -20,9 +20,19 @@ fn resolve_provider_rules() {
 
     let none = resolve_provider(None, "", "", None, None).unwrap();
     assert_eq!(none.kind, ProviderKind::Mock);
-    assert_eq!(resolve_provider(Some("auto"), "", "", None, None).unwrap().kind, ProviderKind::Mock);
+    assert_eq!(
+        resolve_provider(Some("auto"), "", "", None, None)
+            .unwrap()
+            .kind,
+        ProviderKind::Mock
+    );
 
-    assert_eq!(resolve_provider(Some("mock"), "fw-key", "", None, None).unwrap().kind, ProviderKind::Mock);
+    assert_eq!(
+        resolve_provider(Some("mock"), "fw-key", "", None, None)
+            .unwrap()
+            .kind,
+        ProviderKind::Mock
+    );
 
     let err = resolve_provider(Some("fireworks"), "", "", None, None).unwrap_err();
     assert!(err.contains("FIREWORKS_API_KEY"), "{err}");
@@ -48,9 +58,19 @@ fn serve_help_lists_flags() {
         .args(["serve", "--help"])
         .output()
         .unwrap();
-    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
-    for flag in ["--clock-scale", "--data-dir", "--provider", "--model", "--base-url"] {
+    for flag in [
+        "--clock-scale",
+        "--data-dir",
+        "--provider",
+        "--model",
+        "--base-url",
+    ] {
         assert!(stdout.contains(flag), "missing {flag} in: {stdout}");
     }
 }

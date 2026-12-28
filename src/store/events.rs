@@ -117,7 +117,9 @@ pub async fn enqueue(db: &Db, ev: NewEvent, now: i64) -> anyhow::Result<Option<i
 pub async fn claim_batch(db: &Db, now: i64) -> anyhow::Result<Option<ClaimedBatch>> {
     let mut tx = db.begin().await?;
 
-    let rows: Vec<EventRow> = sqlx::query_as(concat!("SELECT ", "id, source, kind, session_id, priority, payload, status, attempts, run_id, created_at, claimed_at", " FROM events WHERE status='pending' AND attempts < ?"))
+    let rows: Vec<EventRow> = sqlx::query_as(
+        "SELECT id, source, kind, session_id, priority, payload, status, attempts, run_id, created_at, claimed_at FROM events WHERE status='pending' AND attempts < ?",
+    )
     .bind(MAX_ATTEMPTS)
     .fetch_all(&mut *tx)
     .await?;
@@ -138,15 +140,15 @@ pub async fn claim_batch(db: &Db, now: i64) -> anyhow::Result<Option<ClaimedBatc
         {
             continue;
         }
-        let entry = groups.entry(r.session_id.clone()).or_insert((r.priority, r.id));
+        let entry = groups
+            .entry(r.session_id.clone())
+            .or_insert((r.priority, r.id));
         if r.priority < entry.0 || (r.priority == entry.0 && r.id < entry.1) {
             *entry = (r.priority, r.id);
         }
     }
 
-    let best = groups
-        .into_iter()
-        .min_by_key(|(_, (p, id))| (*p, *id));
+    let best = groups.into_iter().min_by_key(|(_, (p, id))| (*p, *id));
     let Some((key, _)) = best else {
         return Ok(None);
     };
@@ -160,7 +162,10 @@ pub async fn claim_batch(db: &Db, now: i64) -> anyhow::Result<Option<ClaimedBatc
                 .min_by_key(|r| (r.priority, r.id))
                 .unwrap();
             let payload: Value = serde_json::from_str(&first.payload).unwrap_or(Value::Null);
-            let title_text = payload.get("text").and_then(|v| v.as_str()).unwrap_or("New thread");
+            let title_text = payload
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("New thread");
             let title: String = title_text.chars().take(60).collect();
             let title = if title.trim().is_empty() {
                 "New thread".to_string()
@@ -168,17 +173,21 @@ pub async fn claim_batch(db: &Db, now: i64) -> anyhow::Result<Option<ClaimedBatc
                 title
             };
             let new_id = uuid::Uuid::new_v4().to_string();
-            sqlx::query("INSERT INTO sessions(id, title, created_at, last_active_at) VALUES(?,?,?,?)")
-                .bind(&new_id)
-                .bind(&title)
-                .bind(now)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("UPDATE events SET session_id=? WHERE session_id IS NULL AND status='pending'")
-                .bind(&new_id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(
+                "INSERT INTO sessions(id, title, created_at, last_active_at) VALUES(?,?,?,?)",
+            )
+            .bind(&new_id)
+            .bind(&title)
+            .bind(now)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "UPDATE events SET session_id=? WHERE session_id IS NULL AND status='pending'",
+            )
+            .bind(&new_id)
+            .execute(&mut *tx)
+            .await?;
             new_id
         }
     };
@@ -227,10 +236,11 @@ pub async fn mark_done(db: &Db, ids: &[i64]) -> anyhow::Result<()> {
 
 /// Mark all currently claimed events of a session done (used by crash recovery).
 pub async fn mark_done_for_session(db: &Db, session_id: &str) -> anyhow::Result<u64> {
-    let res = sqlx::query("UPDATE events SET status='done' WHERE status='claimed' AND session_id=?")
-        .bind(session_id)
-        .execute(db)
-        .await?;
+    let res =
+        sqlx::query("UPDATE events SET status='done' WHERE status='claimed' AND session_id=?")
+            .bind(session_id)
+            .execute(db)
+            .await?;
     Ok(res.rows_affected())
 }
 

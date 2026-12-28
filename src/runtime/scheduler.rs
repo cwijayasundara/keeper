@@ -9,8 +9,16 @@ pub async fn fire_due(db: &Db, bus: &EventBus, now: i64) -> anyhow::Result<usize
     let due = timers::due(db, now).await?;
     let mut fired = 0;
     for t in due {
-        let kind = if t.action == "dream" { "dream" } else { "timer" };
-        let priority = if t.seeded { PRIORITY_HEARTBEAT } else { PRIORITY_TIMER };
+        let kind = if t.action == "dream" {
+            "dream"
+        } else {
+            "timer"
+        };
+        let priority = if t.seeded {
+            PRIORITY_HEARTBEAT
+        } else {
+            PRIORITY_TIMER
+        };
         let session_id = t.session_id.clone().or_else(|| Some("main".to_string()));
         let dedupe = Some(format!("timer:{}:{}", t.id, t.fire_at));
         let mut tx = db.begin().await?;
@@ -54,9 +62,15 @@ pub async fn fire_due(db: &Db, bus: &EventBus, now: i64) -> anyhow::Result<usize
         }
         tx.commit().await?;
         if let Some(event_id) = new_event_id {
-            bus.publish("event_enqueued", json!({"event_id": event_id, "kind": kind}));
+            bus.publish(
+                "event_enqueued",
+                json!({"event_id": event_id, "kind": kind}),
+            );
         }
-        bus.publish("timer_changed", json!({"timer_id": t.id, "status": "fired"}));
+        bus.publish(
+            "timer_changed",
+            json!({"timer_id": t.id, "status": "fired"}),
+        );
         fired += 1;
     }
     Ok(fired)

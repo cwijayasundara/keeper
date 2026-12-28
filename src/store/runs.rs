@@ -42,13 +42,15 @@ pub struct NewStep {
 
 pub async fn create(db: &Db, session_id: &str, trigger: &str, now: i64) -> anyhow::Result<Run> {
     let id = uuid::Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO runs(id, session_id, trigger, status, started_at) VALUES(?,?,?,'running',?)")
-        .bind(&id)
-        .bind(session_id)
-        .bind(trigger)
-        .bind(now)
-        .execute(db)
-        .await?;
+    sqlx::query(
+        "INSERT INTO runs(id, session_id, trigger, status, started_at) VALUES(?,?,?,'running',?)",
+    )
+    .bind(&id)
+    .bind(session_id)
+    .bind(trigger)
+    .bind(now)
+    .execute(db)
+    .await?;
     Ok(Run {
         id,
         session_id: session_id.to_string(),

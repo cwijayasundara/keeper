@@ -4,20 +4,20 @@ use crate::runtime::{AppState, kill_switch_enabled};
 use crate::store::events::{self, NewEvent};
 use crate::store::runs;
 use crate::store::{approvals, memory, notes, outbox, reminders, sessions, timers};
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderName, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use chrono::Duration;
+use futures_util::stream;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::convert::Infallible;
 use std::sync::Arc;
+use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
-use futures_util::stream;
-use tokio_stream::StreamExt;
 
 pub struct ApiError {
     status: StatusCode,
@@ -26,19 +26,31 @@ pub struct ApiError {
 
 impl ApiError {
     fn bad(msg: impl Into<String>) -> ApiError {
-        ApiError { status: StatusCode::BAD_REQUEST, message: msg.into() }
+        ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: msg.into(),
+        }
     }
     fn not_found(msg: impl Into<String>) -> ApiError {
-        ApiError { status: StatusCode::NOT_FOUND, message: msg.into() }
+        ApiError {
+            status: StatusCode::NOT_FOUND,
+            message: msg.into(),
+        }
     }
     fn conflict(msg: impl Into<String>) -> ApiError {
-        ApiError { status: StatusCode::CONFLICT, message: msg.into() }
+        ApiError {
+            status: StatusCode::CONFLICT,
+            message: msg.into(),
+        }
     }
 }
 
 impl From<anyhow::Error> for ApiError {
     fn from(e: anyhow::Error) -> Self {
-        ApiError { status: StatusCode::INTERNAL_SERVER_ERROR, message: e.to_string() }
+        ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: e.to_string(),
+        }
     }
 }
 
@@ -75,7 +87,9 @@ pub async fn sessions_create(
     let now = state.clock.now_ms();
     let title = body.title.unwrap_or_else(|| "New thread".to_string());
     let s = sessions::create(&state.db, &title, now).await?;
-    state.bus.publish("session_created", json!({"session_id": s.id}));
+    state
+        .bus
+        .publish("session_created", json!({"session_id": s.id}));
     Ok(Json(json!(s)))
 }
 
@@ -198,7 +212,10 @@ pub async fn outbox_list(
     State(state): State<Arc<AppState>>,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    let limit = q.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(50);
+    let limit = q
+        .get("limit")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(50);
     let status = q.get("status").map(|s| s.as_str()).unwrap_or("delivered");
     let list = match status {
         "all" => outbox::list(&state.db, limit).await?,
@@ -211,7 +228,10 @@ pub async fn runs_list(
     State(state): State<Arc<AppState>>,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    let limit = q.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(50);
+    let limit = q
+        .get("limit")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(50);
     let list = runs::list(&state.db, limit).await?;
     Ok(Json(json!(list)))
 }
@@ -275,10 +295,17 @@ pub async fn timer_create(
             seeded: false,
             created_by_run: None,
         },
-        _ => return Err(ApiError::bad("provide exactly one of cron (recurring) or in_minutes >= 1")),
+        _ => {
+            return Err(ApiError::bad(
+                "provide exactly one of cron (recurring) or in_minutes >= 1",
+            ));
+        }
     };
     let t = timers::create(&state.db, new_timer, now).await?;
-    state.bus.publish("timer_changed", json!({"timer_id": t.id, "status": "created"}));
+    state.bus.publish(
+        "timer_changed",
+        json!({"timer_id": t.id, "status": "created"}),
+    );
     Ok(Json(json!(t)))
 }
 
@@ -288,7 +315,10 @@ pub async fn timer_cancel(
 ) -> Result<Json<Value>, ApiError> {
     let cancelled = timers::cancel(&state.db, &id).await?;
     if cancelled {
-        state.bus.publish("timer_changed", json!({"timer_id": id, "status": "cancelled"}));
+        state.bus.publish(
+            "timer_changed",
+            json!({"timer_id": id, "status": "cancelled"}),
+        );
     }
     Ok(Json(json!({"cancelled": cancelled})))
 }
@@ -301,13 +331,17 @@ pub async fn memory_file_get(
     State(state): State<Arc<AppState>>,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    let path = q.get("path").ok_or_else(|| ApiError::bad("path is required"))?;
+    let path = q
+        .get("path")
+        .ok_or_else(|| ApiError::bad("path is required"))?;
     if !memory::valid_path(path) {
         return Err(ApiError::bad(format!("invalid memory path: {path}")));
     }
     match memory::get(&state.db, path).await? {
         Some(f) => Ok(Json(json!(f))),
-        None => Err(ApiError::not_found(format!("memory file not found: {path}"))),
+        None => Err(ApiError::not_found(format!(
+            "memory file not found: {path}"
+        ))),
     }
 }
 
@@ -324,7 +358,14 @@ pub async fn memory_file_put(
     if !memory::valid_path(&body.path) {
         return Err(ApiError::bad(format!("invalid memory path: {}", body.path)));
     }
-    let f = memory::put(&state.db, &body.path, &body.content, None, state.clock.now_ms()).await?;
+    let f = memory::put(
+        &state.db,
+        &body.path,
+        &body.content,
+        None,
+        state.clock.now_ms(),
+    )
+    .await?;
     state.bus.publish("memory_changed", json!({"path": f.path}));
     Ok(Json(json!(f)))
 }
@@ -333,7 +374,9 @@ pub async fn memory_versions(
     State(state): State<Arc<AppState>>,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    let path = q.get("path").ok_or_else(|| ApiError::bad("path is required"))?;
+    let path = q
+        .get("path")
+        .ok_or_else(|| ApiError::bad("path is required"))?;
     if !memory::valid_path(path) {
         return Err(ApiError::bad(format!("invalid memory path: {path}")));
     }
@@ -345,14 +388,18 @@ pub async fn memory_version_get(
     Path(version): Path<i64>,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    let path = q.get("path").ok_or_else(|| ApiError::bad("path is required"))?;
+    let path = q
+        .get("path")
+        .ok_or_else(|| ApiError::bad("path is required"))?;
     if !memory::valid_path(path) {
         return Err(ApiError::bad(format!("invalid memory path: {path}")));
     }
     let versions = memory::versions(&state.db, path).await?;
     match versions.into_iter().find(|v| v.version == version) {
         Some(v) => Ok(Json(json!(v))),
-        None => Err(ApiError::not_found(format!("version {version} not found for {path}"))),
+        None => Err(ApiError::not_found(format!(
+            "version {version} not found for {path}"
+        ))),
     }
 }
 
@@ -420,8 +467,14 @@ pub async fn events_list(
     State(state): State<Arc<AppState>>,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    let limit = q.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(100);
-    let status = q.get("status").map(|s| s.as_str()).filter(|s| !s.is_empty());
+    let limit = q
+        .get("limit")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(100);
+    let status = q
+        .get("status")
+        .map(|s| s.as_str())
+        .filter(|s| !s.is_empty());
     Ok(Json(json!(events::list(&state.db, status, limit).await?)))
 }
 
@@ -439,7 +492,9 @@ pub async fn events_post(
     State(state): State<Arc<AppState>>,
     Json(body): Json<EventBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let payload = body.payload.ok_or_else(|| ApiError::bad("payload is required"))?;
+    let payload = body
+        .payload
+        .ok_or_else(|| ApiError::bad("payload is required"))?;
     let kind = body.kind;
     let priority = body.priority.unwrap_or_else(|| events::priority_for(&kind));
     let event_id = events::enqueue(
@@ -456,16 +511,23 @@ pub async fn events_post(
     )
     .await?;
     if let Some(id) = event_id {
-        state.bus.publish("event_enqueued", json!({"event_id": id, "kind": kind}));
+        state
+            .bus
+            .publish("event_enqueued", json!({"event_id": id, "kind": kind}));
     }
-    Ok(Json(json!({"event_id": event_id, "deduped": event_id.is_none()})))
+    Ok(Json(
+        json!({"event_id": event_id, "deduped": event_id.is_none()}),
+    ))
 }
 
 pub async fn reminders_list(
     State(state): State<Arc<AppState>>,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    let limit = q.get("limit").and_then(|v| v.parse::<u32>().ok()).unwrap_or(50);
+    let limit = q
+        .get("limit")
+        .and_then(|v| v.parse::<u32>().ok())
+        .unwrap_or(50);
     Ok(Json(json!(reminders::list(&state.db, limit).await?)))
 }
 
@@ -496,7 +558,9 @@ pub async fn control_kill(
         std::fs::remove_file(&path).map_err(|e| ApiError::from(anyhow::Error::new(e)))?;
     }
     let enabled = kill_switch_enabled(&state.config);
-    state.bus.publish("control_changed", json!({"kill_switch": enabled}));
+    state
+        .bus
+        .publish("control_changed", json!({"kill_switch": enabled}));
     Ok(Json(json!({"kill_switch": enabled})))
 }
 
@@ -517,7 +581,9 @@ pub async fn control_clock(
         state.clock.advance(Duration::milliseconds(ms));
     }
     state.bus.publish("control_changed", json!({"clock": true}));
-    Ok(Json(json!({"now_ms": state.clock.now_ms(), "scale": state.clock.scale()})))
+    Ok(Json(
+        json!({"now_ms": state.clock.now_ms(), "scale": state.clock.scale()}),
+    ))
 }
 
 pub async fn metrics(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {

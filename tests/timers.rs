@@ -1,6 +1,6 @@
 use chrono::{TimeZone, Utc};
 use keeper::bus::EventBus;
-use keeper::db::{connect, migrate, Db};
+use keeper::db::{Db, connect, migrate};
 use keeper::runtime::scheduler::fire_due;
 use keeper::store::events;
 use keeper::store::timers::{self, NewTimer};
@@ -58,9 +58,13 @@ async fn followup_fires_once_after_due() {
     let (_d, db) = db().await;
     let bus = EventBus::new(64);
     let mut rx = bus.subscribe();
-    timers::create(&db, timer("followup", "agent", ms(t0()) + 600_000, None, false), ms(t0()))
-        .await
-        .unwrap();
+    timers::create(
+        &db,
+        timer("followup", "agent", ms(t0()) + 600_000, None, false),
+        ms(t0()),
+    )
+    .await
+    .unwrap();
     assert_eq!(fire_due(&db, &bus, ms(t0()) + 300_000).await.unwrap(), 0);
     assert_eq!(fire_due(&db, &bus, ms(t0()) + 600_000).await.unwrap(), 1);
     let evs = events::list(&db, None, 10).await.unwrap();
@@ -97,7 +101,10 @@ async fn schedule_refires_and_reschedules() {
     assert_eq!(evs[0].priority, 40);
     let t = timers::list(&db).await.unwrap().remove(0);
     assert_eq!(t.status, "active");
-    assert_eq!(t.fire_at, ms(Utc.with_ymd_and_hms(2026, 1, 1, 9, 30, 0).unwrap()));
+    assert_eq!(
+        t.fire_at,
+        ms(Utc.with_ymd_and_hms(2026, 1, 1, 9, 30, 0).unwrap())
+    );
     assert_eq!(t.last_fired_at, Some(ms(t0())));
 }
 
@@ -133,9 +140,13 @@ async fn dedupe_prevents_double_event() {
 async fn cancel_stops_firing() {
     let (_d, db) = db().await;
     let bus = EventBus::new(64);
-    let t = timers::create(&db, timer("followup", "agent", ms(t0()), None, false), ms(t0()))
-        .await
-        .unwrap();
+    let t = timers::create(
+        &db,
+        timer("followup", "agent", ms(t0()), None, false),
+        ms(t0()),
+    )
+    .await
+    .unwrap();
     assert!(timers::cancel(&db, &t.id).await.unwrap());
     assert_eq!(fire_due(&db, &bus, ms(t0()) + 1000).await.unwrap(), 0);
     assert_eq!(timers::list(&db).await.unwrap()[0].status, "cancelled");

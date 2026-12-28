@@ -1,9 +1,9 @@
 use crate::db::Db;
 use crate::model::{ChatMessage, CompletionRequest, Provider, ToolSpec};
 use crate::store::events::Event;
+use crate::store::memory;
 use crate::store::runs::{self, NewStep};
 use crate::store::sessions::{self, Session};
-use crate::store::memory;
 use std::time::Instant;
 
 pub const HISTORY_LIMIT: i64 = 40;
@@ -55,11 +55,17 @@ pub fn render_event(ev: &Event) -> Option<String> {
         ),
         "timer" | "heartbeat" => Some(format!(
             "[timer] {}",
-            ev.payload.get("prompt").and_then(|v| v.as_str()).unwrap_or("")
+            ev.payload
+                .get("prompt")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
         )),
         "note_changed" => Some(format!(
             "[note_changed] {} (use list_notes/read_note)",
-            ev.payload.get("name").and_then(|v| v.as_str()).unwrap_or("*")
+            ev.payload
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("*")
         )),
         "dream" | "approval_decision" | "resume" => None,
         _ => Some(format!("[{}/{}] {}", ev.source, ev.kind, ev.payload)),
@@ -138,6 +144,14 @@ pub async fn maybe_compact(
     Ok(())
 }
 
-pub fn request(system: String, messages: Vec<ChatMessage>, tools: Vec<ToolSpec>) -> CompletionRequest {
-    CompletionRequest { system, messages, tools }
+pub fn request(
+    system: String,
+    messages: Vec<ChatMessage>,
+    tools: Vec<ToolSpec>,
+) -> CompletionRequest {
+    CompletionRequest {
+        system,
+        messages,
+        tools,
+    }
 }

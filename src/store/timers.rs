@@ -66,12 +66,10 @@ pub async fn create(db: &Db, t: NewTimer, now: i64) -> anyhow::Result<Timer> {
     })
 }
 
-const TIMER_COLS: &str = "id, kind, action, prompt, session_id, fire_at, cron, status, seeded, created_by_run, created_at, last_fired_at";
-
 pub async fn list(db: &Db) -> anyhow::Result<Vec<Timer>> {
-    let rows = sqlx::query_as::<_, Timer>(concat!(
-        "SELECT id, kind, action, prompt, session_id, fire_at, cron, status, seeded, created_by_run, created_at, last_fired_at FROM timers ORDER BY created_at ASC, id ASC"
-    ))
+    let rows = sqlx::query_as::<_, Timer>(
+        "SELECT id, kind, action, prompt, session_id, fire_at, cron, status, seeded, created_by_run, created_at, last_fired_at FROM timers ORDER BY created_at ASC, id ASC",
+    )
     .fetch_all(db)
     .await?;
     Ok(rows)
@@ -110,7 +108,10 @@ pub async fn mark_fired(db: &Db, t: &Timer, now: i64) -> anyhow::Result<()> {
                 .cron
                 .as_deref()
                 .context("schedule timer is missing its cron expression")?;
-            let next = next_cron_after(cron, DateTime::from_timestamp_millis(now).context("bad now")?)?;
+            let next = next_cron_after(
+                cron,
+                DateTime::from_timestamp_millis(now).context("bad now")?,
+            )?;
             sqlx::query("UPDATE timers SET fire_at=?, last_fired_at=? WHERE id=?")
                 .bind(next.timestamp_millis())
                 .bind(now)
@@ -130,9 +131,4 @@ pub fn next_cron_after(expr: &str, after: DateTime<Utc>) -> anyhow::Result<DateT
         .find_next_occurrence(&after, false)
         .with_context(|| format!("no next occurrence for cron: {expr}"))?;
     Ok(next)
-}
-
-#[allow(dead_code)]
-fn _unused_cols() -> &'static str {
-    TIMER_COLS
 }

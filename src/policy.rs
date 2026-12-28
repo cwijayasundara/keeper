@@ -120,11 +120,10 @@ allow_hosts = []
 }
 
 pub async fn model_calls_last_hour(db: &Db, now_ms: i64) -> anyhow::Result<i64> {
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM steps WHERE kind='model' AND created_at >= ?",
-    )
-    .bind(now_ms - 3_600_000)
-    .fetch_one(db)
-    .await?;
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM steps WHERE kind='model' AND created_at >= ?")
+            .bind(now_ms - 3_600_000)
+            .fetch_one(db)
+            .await?;
     Ok(count)
 }

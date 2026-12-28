@@ -1,4 +1,4 @@
-use keeper::db::{connect, migrate, Db};
+use keeper::db::{Db, connect, migrate};
 use keeper::store::{memory, meta, notes, reminders};
 
 async fn db() -> (tempfile::TempDir, Db) {
@@ -11,7 +11,9 @@ async fn db() -> (tempfile::TempDir, Db) {
 #[tokio::test]
 async fn put_versions_each_write() {
     let (_d, db) = db().await;
-    let f1 = memory::put(&db, "notes.md", "a", Some("r1"), 1).await.unwrap();
+    let f1 = memory::put(&db, "notes.md", "a", Some("r1"), 1)
+        .await
+        .unwrap();
     assert_eq!(f1.version, 1);
     assert_eq!(memory::versions(&db, "notes.md").await.unwrap().len(), 1);
     let f2 = memory::put(&db, "tasks/x.md", "b", None, 2).await.unwrap();
@@ -22,7 +24,10 @@ async fn put_versions_each_write() {
     assert_eq!(vs.len(), 2);
     assert_eq!(vs[0].content, "a");
     assert_eq!(vs[1].content, "b");
-    assert_eq!(memory::get(&db, "notes.md").await.unwrap().unwrap().content, "b");
+    assert_eq!(
+        memory::get(&db, "notes.md").await.unwrap().unwrap().content,
+        "b"
+    );
     assert_eq!(memory::list(&db).await.unwrap().len(), 2);
 }
 
@@ -30,7 +35,11 @@ async fn put_versions_each_write() {
 async fn delete_records_empty_version() {
     let (_d, db) = db().await;
     memory::put(&db, "notes.md", "a", None, 1).await.unwrap();
-    assert!(memory::delete(&db, "notes.md", Some("r2"), 2).await.unwrap());
+    assert!(
+        memory::delete(&db, "notes.md", Some("r2"), 2)
+            .await
+            .unwrap()
+    );
     assert!(memory::get(&db, "notes.md").await.unwrap().is_none());
     let vs = memory::versions(&db, "notes.md").await.unwrap();
     assert_eq!(vs.last().unwrap().content, "");
@@ -44,7 +53,16 @@ fn valid_path_rules() {
         assert!(memory::valid_path(good), "{good} should be valid");
     }
     let long = format!("{}.md", "a".repeat(220));
-    for bad in ["", "../x.md", "/abs.md", "a/../b.md", "a.txt", "notes", "a\\b.md", long.as_str()] {
+    for bad in [
+        "",
+        "../x.md",
+        "/abs.md",
+        "a/../b.md",
+        "a.txt",
+        "notes",
+        "a\\b.md",
+        long.as_str(),
+    ] {
         assert!(!memory::valid_path(bad), "{bad} should be invalid");
     }
 }

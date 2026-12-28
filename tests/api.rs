@@ -3,7 +3,7 @@ use futures_util::StreamExt;
 use keeper::api;
 use keeper::bus::EventBus;
 use keeper::clock::Clock;
-use keeper::config::{Config, ProviderKind};
+use keeper::config::Config;
 use keeper::db::{connect, migrate};
 use keeper::model::mock::MockProvider;
 use keeper::policy::Policy;
@@ -22,8 +22,13 @@ async fn setup() -> (tempfile::TempDir, Arc<AppState>, String, reqwest::Client) 
     let dir = tempfile::tempdir().unwrap();
     let db = connect(&dir.path().join("t.db")).await.unwrap();
     migrate(&db).await.unwrap();
-    sessions::create_with_id(&db, "main", "Keeper", t0().timestamp_millis()).await.unwrap();
-    let cfg = Config { data_dir: dir.path().to_path_buf(), ..Config::for_data_dir(dir.path()) };
+    sessions::create_with_id(&db, "main", "Keeper", t0().timestamp_millis())
+        .await
+        .unwrap();
+    let cfg = Config {
+        data_dir: dir.path().to_path_buf(),
+        ..Config::for_data_dir(dir.path())
+    };
     let state = Arc::new(AppState {
         db,
         clock: Clock::manual(t0()),
@@ -54,11 +59,23 @@ async fn get(base: &str, c: &reqwest::Client, path: &str) -> Value {
 }
 
 async fn post(base: &str, c: &reqwest::Client, path: &str, body: Value) -> Value {
-    json_of(c.post(format!("{base}{path}")).json(&body).send().await.unwrap()).await
+    json_of(
+        c.post(format!("{base}{path}"))
+            .json(&body)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await
 }
 
 async fn put(base: &str, c: &reqwest::Client, path: &str, body: Value) -> (u16, Value) {
-    let resp = c.put(format!("{base}{path}")).json(&body).send().await.unwrap();
+    let resp = c
+        .put(format!("{base}{path}"))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
     let status = resp.status().as_u16();
     (status, json_of(resp).await)
 }
@@ -73,7 +90,13 @@ async fn health_and_control() {
     assert_eq!(ctl["kill_switch"], false);
     assert_eq!(ctl["clock"]["scale"], 0.0);
     assert_eq!(ctl["provider"], "mock-heuristic");
-    let after = post(&base, &c, "/api/control/clock", json!({"advance_ms": 60000})).await;
+    let after = post(
+        &base,
+        &c,
+        "/api/control/clock",
+        json!({"advance_ms": 60000}),
+    )
+    .await;
     assert_eq!(after["now_ms"], t0().timestamp_millis() + 60_000);
     let on = post(&base, &c, "/api/control/kill", json!({"enabled": true})).await;
     assert_eq!(on["kill_switch"], true);
@@ -86,7 +109,13 @@ async fn health_and_control() {
 #[tokio::test]
 async fn message_runs_through_worker_to_outbox_and_approvals() {
     let (_d, state, base, c) = setup().await;
-    let r = post(&base, &c, "/api/sessions/main/messages", json!({"text": "hello"})).await;
+    let r = post(
+        &base,
+        &c,
+        "/api/sessions/main/messages",
+        json!({"text": "hello"}),
+    )
+    .await;
     assert!(r["event_id"].as_i64().is_some());
     let evs = get(&base, &c, "/api/events?status=pending").await;
     assert_eq!(evs.as_array().unwrap().len(), 1);
@@ -95,7 +124,13 @@ async fn message_runs_through_worker_to_outbox_and_approvals() {
     let msgs = s["messages"].as_array().unwrap();
     assert!(msgs.iter().any(|m| m["role"] == "assistant"));
 
-    post(&base, &c, "/api/sessions/main/messages", json!({"text": "please remind me"})).await;
+    post(
+        &base,
+        &c,
+        "/api/sessions/main/messages",
+        json!({"text": "please remind me"}),
+    )
+    .await;
     worker_tick(&state).await.unwrap();
     let s = get(&base, &c, "/api/sessions/main").await;
     assert_eq!(s["pending_approval"]["tool"], "send_reminder");
@@ -130,9 +165,19 @@ async fn sessions_and_runs_endpoints() {
     let sid = created["id"].as_str().unwrap().to_string();
     let list = get(&base, &c, "/api/sessions").await;
     assert_eq!(list.as_array().unwrap().len(), 2);
-    let miss = c.get(format!("{base}/api/sessions/nope")).send().await.unwrap();
+    let miss = c
+        .get(format!("{base}/api/sessions/nope"))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(miss.status().as_u16(), 404);
-    post(&base, &c, &format!("/api/sessions/{sid}/messages"), json!({"text": "hello"})).await;
+    post(
+        &base,
+        &c,
+        &format!("/api/sessions/{sid}/messages"),
+        json!({"text": "hello"}),
+    )
+    .await;
     worker_tick(&state).await.unwrap();
     let runs_list = get(&base, &c, "/api/runs").await;
     let runs_arr = runs_list.as_array().unwrap();
@@ -147,10 +192,22 @@ async fn sessions_and_runs_endpoints() {
 #[tokio::test]
 async fn memory_endpoints_versioned() {
     let (_d, _state, base, c) = setup().await;
-    let (st, v1) = put(&base, &c, "/api/memory/file", json!({"path": "notes.md", "content": "one"})).await;
+    let (st, v1) = put(
+        &base,
+        &c,
+        "/api/memory/file",
+        json!({"path": "notes.md", "content": "one"}),
+    )
+    .await;
     assert_eq!(st, 200);
     assert_eq!(v1["version"], 1);
-    let (_, v2) = put(&base, &c, "/api/memory/file", json!({"path": "notes.md", "content": "two"})).await;
+    let (_, v2) = put(
+        &base,
+        &c,
+        "/api/memory/file",
+        json!({"path": "notes.md", "content": "two"}),
+    )
+    .await;
     assert_eq!(v2["version"], 2);
     let f = get(&base, &c, "/api/memory/file?path=notes.md").await;
     assert_eq!(f["content"], "two");
@@ -158,9 +215,19 @@ async fn memory_endpoints_versioned() {
     assert_eq!(vs.as_array().unwrap().len(), 2);
     let old = get(&base, &c, "/api/memory/versions/1?path=notes.md").await;
     assert_eq!(old["content"], "one");
-    let (st, _) = put(&base, &c, "/api/memory/file", json!({"path": "../x.md", "content": "x"})).await;
+    let (st, _) = put(
+        &base,
+        &c,
+        "/api/memory/file",
+        json!({"path": "../x.md", "content": "x"}),
+    )
+    .await;
     assert_eq!(st, 400);
-    let resp = c.get(format!("{base}/api/memory/file?path=missing.md")).send().await.unwrap();
+    let resp = c
+        .get(format!("{base}/api/memory/file?path=missing.md"))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(resp.status().as_u16(), 404);
     let list = get(&base, &c, "/api/memory").await;
     assert_eq!(list.as_array().unwrap().len(), 1);
@@ -169,20 +236,44 @@ async fn memory_endpoints_versioned() {
 #[tokio::test]
 async fn notes_put_emits_event_only_when_changed() {
     let (_d, state, base, c) = setup().await;
-    let (st, r) = put(&base, &c, "/api/notes/call-with-sam.md", json!({"content": "new"})).await;
+    let (st, r) = put(
+        &base,
+        &c,
+        "/api/notes/call-with-sam.md",
+        json!({"content": "new"}),
+    )
+    .await;
     assert_eq!(st, 200);
     assert_eq!(r["changed"], true);
     let evs = get(&base, &c, "/api/events?status=pending").await;
     assert_eq!(evs.as_array().unwrap().len(), 1);
     assert_eq!(evs[0]["kind"], "note_changed");
-    let (_, r) = put(&base, &c, "/api/notes/call-with-sam.md", json!({"content": "new"})).await;
+    let (_, r) = put(
+        &base,
+        &c,
+        "/api/notes/call-with-sam.md",
+        json!({"content": "new"}),
+    )
+    .await;
     assert_eq!(r["changed"], false);
-    assert_eq!(get(&base, &c, "/api/events?status=pending").await.as_array().unwrap().len(), 1);
+    assert_eq!(
+        get(&base, &c, "/api/events?status=pending")
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     let n = get(&base, &c, "/api/notes/call-with-sam.md").await;
     assert_eq!(n["content"], "new");
     let list = get(&base, &c, "/api/notes").await;
     assert_eq!(list.as_array().unwrap().len(), 1);
-    let bad = c.put(format!("{base}/api/notes/%2E%2E%2Fx.md")).json(&json!({"content": "x"})).send().await.unwrap();
+    let bad = c
+        .put(format!("{base}/api/notes/%2E%2E%2Fx.md"))
+        .json(&json!({"content": "x"}))
+        .send()
+        .await
+        .unwrap();
     assert_ne!(bad.status().as_u16(), 200);
     let _ = notes::list(&state.db).await.unwrap();
     let _ = memory::list(&state.db).await.unwrap();
@@ -192,35 +283,91 @@ async fn notes_put_emits_event_only_when_changed() {
 #[tokio::test]
 async fn events_endpoint_and_dedupe() {
     let (_d, _state, base, c) = setup().await;
-    let r1 = post(&base, &c, "/api/events", json!({"kind": "webhook", "payload": {"a": 1}, "dedupe_key": "k"})).await;
+    let r1 = post(
+        &base,
+        &c,
+        "/api/events",
+        json!({"kind": "webhook", "payload": {"a": 1}, "dedupe_key": "k"}),
+    )
+    .await;
     assert_eq!(r1["deduped"], false);
     assert!(r1["event_id"].as_i64().is_some());
-    let r2 = post(&base, &c, "/api/events", json!({"kind": "webhook", "payload": {"a": 1}, "dedupe_key": "k"})).await;
+    let r2 = post(
+        &base,
+        &c,
+        "/api/events",
+        json!({"kind": "webhook", "payload": {"a": 1}, "dedupe_key": "k"}),
+    )
+    .await;
     assert_eq!(r2["deduped"], true);
     let evs = get(&base, &c, "/api/events?status=pending").await;
-    assert!(evs.as_array().unwrap().iter().any(|e| e["payload"]["a"] == 1));
-    let bad = c.post(format!("{base}/api/events")).json(&json!({"kind": "webhook"})).send().await.unwrap();
+    assert!(
+        evs.as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["payload"]["a"] == 1)
+    );
+    let bad = c
+        .post(format!("{base}/api/events"))
+        .json(&json!({"kind": "webhook"}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(bad.status().as_u16(), 400);
 }
 
 #[tokio::test]
 async fn timers_endpoints() {
     let (_d, _state, base, c) = setup().await;
-    let t = post(&base, &c, "/api/timers", json!({"prompt": "check", "cron": "*/30 * * * *"})).await;
+    let t = post(
+        &base,
+        &c,
+        "/api/timers",
+        json!({"prompt": "check", "cron": "*/30 * * * *"}),
+    )
+    .await;
     assert!(t["fire_at"].as_i64().unwrap() > t0().timestamp_millis());
     assert_eq!(t["kind"], "schedule");
-    let f = post(&base, &c, "/api/timers", json!({"prompt": "later", "in_minutes": 60})).await;
+    let f = post(
+        &base,
+        &c,
+        "/api/timers",
+        json!({"prompt": "later", "in_minutes": 60}),
+    )
+    .await;
     assert_eq!(f["kind"], "followup");
-    let both = c.post(format!("{base}/api/timers")).json(&json!({"prompt": "x", "cron": "*/30 * * * *", "in_minutes": 5})).send().await.unwrap();
+    let both = c
+        .post(format!("{base}/api/timers"))
+        .json(&json!({"prompt": "x", "cron": "*/30 * * * *", "in_minutes": 5}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(both.status().as_u16(), 400);
-    let bad = c.post(format!("{base}/api/timers")).json(&json!({"prompt": "x", "cron": "not a cron"})).send().await.unwrap();
+    let bad = c
+        .post(format!("{base}/api/timers"))
+        .json(&json!({"prompt": "x", "cron": "not a cron"}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(bad.status().as_u16(), 400);
     let list = get(&base, &c, "/api/timers").await;
     assert_eq!(list.as_array().unwrap().len(), 2);
     let id = t["id"].as_str().unwrap();
-    let c1 = json_of(c.delete(format!("{base}/api/timers/{id}")).send().await.unwrap()).await;
+    let c1 = json_of(
+        c.delete(format!("{base}/api/timers/{id}"))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
     assert_eq!(c1["cancelled"], true);
-    let c2 = json_of(c.delete(format!("{base}/api/timers/{id}")).send().await.unwrap()).await;
+    let c2 = json_of(
+        c.delete(format!("{base}/api/timers/{id}"))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
     assert_eq!(c2["cancelled"], false);
     let _ = runs::list(&_state.db, 1).await.unwrap();
 }
@@ -228,10 +375,18 @@ async fn timers_endpoints() {
 #[tokio::test]
 async fn metrics_reflect_counts() {
     let (_d, state, base, c) = setup().await;
-    post(&base, &c, "/api/sessions/main/messages", json!({"text": "hello"})).await;
+    post(
+        &base,
+        &c,
+        "/api/sessions/main/messages",
+        json!({"text": "hello"}),
+    )
+    .await;
     worker_tick(&state).await.unwrap();
     let now = state.clock.now_ms();
-    dispatcher::dispatch_pending(&state.db, &state.bus, now).await.unwrap();
+    dispatcher::dispatch_pending(&state.db, &state.bus, now)
+        .await
+        .unwrap();
     let m = get(&base, &c, "/api/metrics").await;
     assert!(m["runs_total"].as_i64().unwrap() >= 1);
     assert!(m["runs_messaged"].as_i64().unwrap() >= 1);
@@ -248,7 +403,13 @@ async fn cors_preflight() {
         .send()
         .await
         .unwrap();
-    let h = resp.headers().get("access-control-allow-origin").unwrap().to_str().unwrap().to_string();
+    let h = resp
+        .headers()
+        .get("access-control-allow-origin")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
     assert_eq!(h, "http://localhost:3000");
 }
 
@@ -259,7 +420,7 @@ async fn sse_streams_resync_then_events() {
     assert_eq!(resp.status().as_u16(), 200);
     let mut stream = resp.bytes_stream();
     let mut buf = String::new();
-    let mut s1 = &mut stream;
+    let s1 = &mut stream;
     let got_resync = tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             if buf.contains("event: resync") {
@@ -274,7 +435,13 @@ async fn sse_streams_resync_then_events() {
     .await
     .unwrap();
     assert!(got_resync, "no resync: {buf}");
-    post(&base, &c, "/api/sessions/main/messages", json!({"text": "hello"})).await;
+    post(
+        &base,
+        &c,
+        "/api/sessions/main/messages",
+        json!({"text": "hello"}),
+    )
+    .await;
     let got_msg = tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             if buf.contains("event: event_enqueued") && buf.contains("\"kind\":\"message\"") {

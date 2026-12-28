@@ -22,8 +22,14 @@ async fn seed_populates_everything_once() {
     assert_eq!(notes::list(&db).await.unwrap().len(), 3);
     let ts = timers::list(&db).await.unwrap();
     assert_eq!(ts.len(), 2);
-    assert!(ts.iter().any(|t| t.action == "agent" && t.seeded && t.cron.as_deref() == Some("*/30 * * * *") && t.session_id.as_deref() == Some("main")));
-    assert!(ts.iter().any(|t| t.action == "dream" && t.seeded && t.cron.as_deref() == Some("0 3 * * *")));
+    assert!(ts.iter().any(|t| t.action == "agent"
+        && t.seeded
+        && t.cron.as_deref() == Some("*/30 * * * *")
+        && t.session_id.as_deref() == Some("main")));
+    assert!(
+        ts.iter()
+            .any(|t| t.action == "dream" && t.seeded && t.cron.as_deref() == Some("0 3 * * *"))
+    );
     let evs = events::list(&db, Some("pending"), 10).await.unwrap();
     assert_eq!(evs.len(), 1);
     assert_eq!(evs[0].kind, "note_changed");
@@ -45,7 +51,10 @@ async fn seed_does_not_overwrite_policy_file() {
     std::fs::write(dir.path().join("policy.toml"), custom).unwrap();
     let clock = Clock::manual(t0());
     seed(&db, &clock, dir.path()).await.unwrap();
-    assert_eq!(std::fs::read_to_string(dir.path().join("policy.toml")).unwrap(), custom);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("policy.toml")).unwrap(),
+        custom
+    );
 }
 
 #[tokio::test]
@@ -56,15 +65,27 @@ async fn seed_fires_heartbeat_and_dream_events() {
     let clock = Clock::manual(t0());
     seed(&db, &clock, dir.path()).await.unwrap();
     let bus = EventBus::new(64);
-    let at_0930 = Utc.with_ymd_and_hms(2026, 1, 1, 9, 30, 0).unwrap().timestamp_millis();
+    let at_0930 = Utc
+        .with_ymd_and_hms(2026, 1, 1, 9, 30, 0)
+        .unwrap()
+        .timestamp_millis();
     assert_eq!(fire_due(&db, &bus, at_0930).await.unwrap(), 1);
     let evs = events::list(&db, None, 10).await.unwrap();
-    let heartbeat = evs.iter().find(|e| e.kind == "timer").expect("heartbeat event");
+    let heartbeat = evs
+        .iter()
+        .find(|e| e.kind == "timer")
+        .expect("heartbeat event");
     assert_eq!(heartbeat.priority, 40);
     assert_eq!(heartbeat.session_id.as_deref(), Some("main"));
-    let next_day = Utc.with_ymd_and_hms(2026, 1, 2, 3, 0, 0).unwrap().timestamp_millis();
+    let next_day = Utc
+        .with_ymd_and_hms(2026, 1, 2, 3, 0, 0)
+        .unwrap()
+        .timestamp_millis();
     let fired = fire_due(&db, &bus, next_day).await.unwrap();
     assert!((1..=2).contains(&fired));
     let evs = events::list(&db, None, 10).await.unwrap();
-    assert!(evs.iter().any(|e| e.kind == "dream" && e.priority == 40), "{evs:?}");
+    assert!(
+        evs.iter().any(|e| e.kind == "dream" && e.priority == 40),
+        "{evs:?}"
+    );
 }

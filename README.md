@@ -1,0 +1,180 @@
+# Keeper — an always-on, persistent, proactive agent in Rust
+
+Keeper is a runnable sample implementation of the architecture described in three articles:
+
+- Anthropic — [Building always-on agents](https://claude.com/resources/articles/building-always-on-agents)
+- LangChain — [Building Persistent Agents](https://www.langchain.com/blog/building-persistent-agents)
+- LangChain — [What we've learned building proactive agents](https://www.langchain.com/blog/what-weve-learned-building-proactive-agents)
+
+It implements the primitives those pieces describe — **event inbox, timers (follow-ups + cron schedules + heartbeat), versioned file memory + dreaming, policy with deferred tool-call approvals, outbox, trace, crash recovery, kill switch** — around one agent loop, in a single Rust binary (`keeper`) with a Next.js test console in `ui/`.
+
+The scenario is a commitment watcher: the agent's goal is *"nothing I've committed to slips"*. It wakes on events, timers and heartbeats, keeps markdown memory about the user and open commitments, schedules its own follow-ups, asks for approval before external nudges, and stays silent unless something matters.
+
+Design: `docs/superpowers/specs/2026-12-28-keeper-persistent-agent-design.md`
+Plan: `docs/superpowers/plans/2026-12-28-keeper-implementation-plan.md`
+
+## Architecture
+
+```
+                     ┌──────────────┐
+ POST /api/events ──▶│  events      │  inbox (SQLite): pending/claimed/done/failed
+ PUT notes, UI msg ─▶│  (inbox)     │◀── scheduler: timers due → event
+                     └──────┬───────┘
+                            │ claim_batch (one active run per session, priority, attempts ≤ 3)
+                            ▼
+   ┌────────────────────────────────────────────────────────────────────┐
+   │ worker → run_batch() → agent loop                                  │
+   │   system prompt + memory index + history (+ compaction summary)    │
+   │   loop: provider (rig) → policy pre-scan → tools / defer →        │
+   │         one transaction {assistant msg, tool results, steps}       │
+   │   end: outbox row (non-empty final text) or silent; events done    │
+   └──────┬──────────────────────┬─────────────────────┬────────────────┘
+          │ runs/steps (audit)   │ approvals (ask)     │ outbox
+          ▼                      ▼                     ▼
+     Runs trace UI         defer run + pending_tool   dispatcher → delivered (Feed)
+                           approve → inbox event → resume run
+   memory_files/versions ◀── write_memory/delete_memory ◀── dream run (memory-only tools)
+   workspace_notes ◀── UI/API edits (emit note_changed) ; sent_reminders ◀── send_reminder (ask)
+```
+
+- **Providers:** [`rig`](https://crates.io/crates/rig) 0.48 is the LLM layer (OpenAI-compatible Chat wire, mapped to/from Keeper's own harness types in `src/model/rig.rs`). The runner loop, tools, policy, deferrals and durability are ours.
+- **LLM target:** Fireworks AI — base URL `https://api.fireworks.ai/inference/v1`, model `accounts/fireworks/models/deepseek-v4p1-flash-1214`.
+- **Live UI updates:** SSE (`GET /api/stream`) from an in-process broadcast bus; REST for snapshots and commands. No UI polling timers.
+- **Persistence:** one SQLite file (`<data-dir>/keeper.db`) with WAL, `synchronous=NORMAL`, and indexes on the hot paths.
+
+## Quickstart
+
+```bash
+# Terminal 1 — agent runtime + API on http://127.0.0.1:8787 (SSE at /api/stream)
+cargo run --release -- serve --provider mock --clock-scale 60
+
+# Terminal 2 — test console on http://localhost:3000
+cd ui && npm install && npm run dev
+```
+
+`--clock-scale 60` makes simulated time run 60× faster, so seeded schedules (heartbeat every 30 min, dream at 03:00) fire quickly. Use `--clock-scale 1` for real time, or `--clock-scale 0` plus the Control page's "+1 min / +1 h" buttons to step time by hand.
+
+Data lives in `./data` by default: `keeper.db`, `policy.toml`, and `KILL` (kill switch) when engaged.
+
+## Using a real model (Fireworks / OpenAI / OpenAI-compatible)
+
+Provider selection (`--provider auto` is the default):
+
+| `--provider` | Needs | Default base URL | Default model |
+|---|---|---|---|
+| `auto` | `FIREWORKS_API_KEY`, else `OPENAI_API_KEY`, else mock | — | — |
+| `fireworks` | `FIREWORKS_API_KEY` | `https://api.fireworks.ai/inference/v1` | `accounts/fireworks/models/deepseek-v4p1-flash-1214` |
+| `openai` | `OPENAI_API_KEY` | `https://api.openai.com/v1` | `gpt-4o-mini` |
+| `mock` | nothing | — | scripted stand-in (demo/tests only) |
+
+An explicit remote provider without a key is a startup error. Overrides: `--model`/`KEEPER_MODEL`, `--base-url`/`KEEPER_BASE_URL`.
+
+```bash
+# .env holds FIREWORKS_API_KEY=...
+set -a; source .env; set +a
+cargo run --release -- serve --data-dir ./data          # auto → fireworks + the DeepSeek model
+```
+
+Any OpenAI-compatible server works too, e.g. Ollama:
+
+```bash
+cargo run --release -- serve --provider openai --base-url http://localhost:11434/v1 --api-key ollama --model llama3.1
+```
+
+(`base_url` must include `/v1`.)
+
+## The test console (`ui/`)
+
+| Tab | What it shows / does |
+|---|---|
+| **Threads** | Sessions, chat history (user / assistant / tool), inline approval cards with Approve/Deny, composer, "New thread", running indicator |
+| **Feed** | Delivered outbox messages — what Keeper chose to say (quiet runs appear nowhere) |
+| **Runs** | Every run (trigger, status, outcome, model calls, steps, duration) → `/runs/[id]` step-by-step trace with collapsible input/output JSON |
+| **Timers** | Follow-ups + schedules with next fire time (simulated clock), create (cron or in-minutes, action agent/dream), cancel |
+| **Memory** | Versioned markdown files, viewer/editor, version history, "new file" |
+| **World** | Workspace notes editor (saving emits a `note_changed` event), sent reminders, inbox events table, "inject event" form |
+| **Control** | Simulated clock (now, scale, +1 min / +1 h), kill switch, provider + budgets, policy (read-only), metrics |
+
+The header shows the SSE connection state (`live` / `reconnecting`), simulated time, and clock scale. Pages fetch once and refetch on matching SSE invalidation events (debounced 50 ms) — including a `resync` on connect, on reconnect, and after a lagged stream.
+
+## How a run works
+
+1. Worker claims the highest-priority free session's pending events as one batch (human 10, resume 15, approval 20, timer 30, heartbeat 40, note/webhook 50). A session with a `running` run is skipped; events arriving mid-run wait for the next run.
+2. Load session, memory block (`instructions.md`, `HEARTBEAT.md`, `notes.md`, `MEMORY.md`; `tasks/*.md` on demand via `read_memory`), last 40 messages, compaction summary if any. Trigger events become user messages (`[timer] …`, `[note_changed] …`).
+3. Loop (bounded by `max_steps_per_run`): check kill switch, hourly model-call budget, max steps → call provider → record model step → if tool calls: policy pre-scan (`allow` / `ask` / `deny`).
+   - No `ask`: execute all calls and persist assistant message + tool results + steps in one transaction.
+   - An `ask` call: persist assistant message, create a pending approval, save `session.pending_tool`, finish the run as `deferred`. Nothing in the batch executes.
+4. Final reply without tool calls: non-empty text → outbox (`messaged`); empty → silent (`quiet`). Dream runs never write outbox.
+5. Approving/denying emits an inbox event → resume run applies the decision, executes the approved call (or returns `error: denied by user`), persists atomically, continues the loop. A second `ask` in the same batch defers again.
+6. Kill switch: worker claims nothing while `<data>/KILL` exists; mid-run it aborts and enqueues a `resume` event, so removing the file resumes from persisted history. Crash recovery does the same for runs left `running`.
+7. Dream (seeded `0 3 * * *`): memory-only tool set (`write_memory`, `delete_memory`) + memory files + activity digest since the previous dream; never messages the user.
+
+## Tools
+
+`list_notes`, `read_note`, `list_memory`, `read_memory`, `write_memory`, `delete_memory`, `schedule_followup`, `schedule_recurring`, `send_reminder` (**ask** by default), `fetch_url` (egress allowlist, 8 KB cap, 10 s timeout). Malformed args / unknown tools come back as tool-error results; the run continues.
+
+## Policy (`<data-dir>/policy.toml`, seeded on first run)
+
+```toml
+[tools]
+ask = ["send_reminder"]
+deny = []
+
+[budgets]
+max_model_calls_per_hour = 60
+max_steps_per_run = 12
+
+[egress]
+allow_hosts = []        # "host" (any port) or "host:port"
+```
+
+Governance is enforced in code (runner, tool executor, worker), never only in the prompt. Edit the file and restart to change it; the Control page displays it.
+
+## HTTP API
+
+All JSON, `snake_case`, timestamps = simulated-clock unix ms, CORS origin = `--ui-origin`.
+
+- `GET /api/health`
+- `GET /api/sessions`, `POST /api/sessions`, `GET /api/sessions/{id}`, `POST /api/sessions/{id}/messages`
+- `GET /api/approvals?status=pending`, `POST /api/approvals/{id}` (`{"decision":"approved"|"denied"}`)
+- `GET /api/outbox`, `GET /api/runs`, `GET /api/runs/{id}`
+- `GET /api/timers`, `POST /api/timers`, `DELETE /api/timers/{id}`
+- `GET /api/memory`, `GET|PUT /api/memory/file`, `GET /api/memory/versions`, `GET /api/memory/versions/{version}`
+- `GET /api/notes`, `GET|PUT /api/notes/{name}`
+- `GET /api/events`, `POST /api/events` (webhook entry point, dedupe by `dedupe_key`)
+- `GET /api/reminders`, `GET /api/control`, `POST /api/control/kill`, `POST /api/control/clock`, `GET /api/metrics`
+- `GET /api/stream` — SSE: `resync` on connect/reconnect/lag, then `id: <seq>`, `event: <kind>`, `data: <json>` for `session_created`, `message`, `event_enqueued`, `run_started`, `step`, `run_finished`, `approval_created`, `approval_decided`, `outbox_pushed`, `outbox_delivered`, `timer_changed`, `memory_changed`, `note_changed`, `control_changed`
+
+## Data layout
+
+SQLite tables: `events`, `timers`, `sessions`, `messages`, `runs`, `steps`, `approvals`, `outbox`, `memory_files`, `memory_versions`, `workspace_notes`, `sent_reminders`, `meta`. Memory is DB-backed (source of truth) with append-only versions; files are markdown.
+
+## Testing and verification
+
+```bash
+cargo test                                   # unit + integration (manual clock, scripted provider, fake HTTP servers)
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+cd ui && npm run build                       # type-check + production build
+scripts/smoke.sh                             # boots the real binary (mock provider) and drives the whole flow
+N=200 scripts/bench.sh                       # release build: enqueue req/s, end-to-end runs/s, p50/p95 latency
+```
+
+`scripts/bench.sh` is informational: it creates `N` sessions, posts one message each, and reports throughput/latency for the mock-provider path. (No hard numbers are claimed here — run it on your machine.)
+
+## Known limits
+
+- Single local user, single worker process, no auth; identity is implicitly `local`.
+- SSE bus is in-process only (one server process). Reconnect refetches snapshots; no event replay from the stream.
+- Events arriving for a busy session wait for the next run (no mid-run folding/interrupt).
+- Durability is at-least-once: a crash between a provider call and its commit repeats the provider call; side-effecting tools executed before a crash may run again after resume.
+- Memory is stored in SQLite, not as on-disk markdown files (export is not implemented).
+- The `mock` provider is a deterministic stand-in for demos/tests, not a smart agent.
+- `rig` 0.48 is a release candidate; the adapter is isolated in `src/model/rig.rs`.
+- Streaming model tokens to clients is out of scope (SSE carries invalidation events only).
+
+## Source articles
+
+- https://www.langchain.com/blog/building-persistent-agents
+- https://www.langchain.com/blog/what-weve-learned-building-proactive-agents
+- https://claude.com/resources/articles/building-always-on-agents

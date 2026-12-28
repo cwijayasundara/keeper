@@ -4,8 +4,10 @@ use axum::routing::post;
 use axum::{Json, Router};
 use keeper::model::mock::{MockProvider, ScriptedItem};
 use keeper::model::rig::RigProvider;
-use keeper::model::{ChatMessage, CompletionRequest, CompletionResponse, Provider, Role, ToolCall, ToolSpec};
-use serde_json::{json, Value};
+use keeper::model::{
+    ChatMessage, CompletionRequest, CompletionResponse, Provider, Role, ToolCall, ToolSpec,
+};
+use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone)]
@@ -30,11 +32,21 @@ async fn fake_handler(
     (code, Json(st.reply.clone()))
 }
 
-async fn spawn_fake(status: u16, reply: Value) -> (String, Arc<Mutex<Vec<Value>>>, Arc<Mutex<Option<String>>>) {
+async fn spawn_fake(
+    status: u16,
+    reply: Value,
+) -> (String, Arc<Mutex<Vec<Value>>>, Arc<Mutex<Option<String>>>) {
     let bodies = Arc::new(Mutex::new(Vec::new()));
     let auth = Arc::new(Mutex::new(None));
-    let st = FakeState { status, reply, bodies: bodies.clone(), auth: auth.clone() };
-    let app = Router::new().route("/v1/chat/completions", post(fake_handler)).with_state(st);
+    let st = FakeState {
+        status,
+        reply,
+        bodies: bodies.clone(),
+        auth: auth.clone(),
+    };
+    let app = Router::new()
+        .route("/v1/chat/completions", post(fake_handler))
+        .with_state(st);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -47,13 +59,21 @@ fn req() -> CompletionRequest {
     CompletionRequest {
         system: "you are keeper".into(),
         messages: vec![ChatMessage::user("hello")],
-        tools: vec![ToolSpec { name: "list_notes".into(), description: "List notes".into(), parameters: json!({"type":"object","properties":{}}) }],
+        tools: vec![ToolSpec {
+            name: "list_notes".into(),
+            description: "List notes".into(),
+            parameters: json!({"type":"object","properties":{}}),
+        }],
     }
 }
 
 #[tokio::test]
 async fn scripted_returns_in_order_and_records_requests() {
-    let tc = ToolCall { id: "c1".into(), name: "list_notes".into(), args: json!({}) };
+    let tc = ToolCall {
+        id: "c1".into(),
+        name: "list_notes".into(),
+        args: json!({}),
+    };
     let p = MockProvider::scripted(vec![
         CompletionResponse::text("a").into(),
         CompletionResponse::tool_calls(vec![tc.clone()]).into(),
@@ -72,12 +92,20 @@ async fn scripted_returns_in_order_and_records_requests() {
 
 #[tokio::test]
 async fn script_exhaustion_and_error_items() {
-    let p = MockProvider::scripted(vec![ScriptedItem::Response(CompletionResponse::text("once"))]);
+    let p = MockProvider::scripted(vec![ScriptedItem::Response(CompletionResponse::text(
+        "once",
+    ))]);
     assert!(p.complete(&req()).await.is_ok());
     let err = p.complete(&req()).await.unwrap_err();
     assert!(err.to_string().contains("exhausted"), "{err}");
     let p = MockProvider::scripted(vec![ScriptedItem::Error("boom".into())]);
-    assert!(p.complete(&req()).await.unwrap_err().to_string().contains("boom"));
+    assert!(
+        p.complete(&req())
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("boom")
+    );
 }
 
 #[tokio::test]
@@ -93,8 +121,14 @@ async fn heuristic_rules() {
     assert!(r.tool_calls.is_empty());
 
     let mut remind = req();
-    remind.messages = vec![ChatMessage::user("Please remind me about the pricing draft")];
-    remind.tools.push(ToolSpec { name: "send_reminder".into(), description: "Send a nudge".into(), parameters: json!({"type":"object"}) });
+    remind.messages = vec![ChatMessage::user(
+        "Please remind me about the pricing draft",
+    )];
+    remind.tools.push(ToolSpec {
+        name: "send_reminder".into(),
+        description: "Send a nudge".into(),
+        parameters: json!({"type":"object"}),
+    });
     let r = p.complete(&remind).await.unwrap();
     assert_eq!(r.tool_calls.len(), 1);
     assert_eq!(r.tool_calls[0].name, "send_reminder");
@@ -106,7 +140,11 @@ async fn heuristic_rules() {
     assert!(r.text.starts_with("Noted:"));
 
     let mut after_tool = req();
-    after_tool.messages = vec![ChatMessage::tool("c1", "send_reminder", "error: denied by user")];
+    after_tool.messages = vec![ChatMessage::tool(
+        "c1",
+        "send_reminder",
+        "error: denied by user",
+    )];
     let r = p.complete(&after_tool).await.unwrap();
     assert!(r.text.contains("won't"), "{}", r.text);
 }
@@ -125,11 +163,22 @@ async fn rig_maps_request_and_parses_tool_calls() {
         system: "you are keeper".into(),
         messages: vec![
             ChatMessage::user("check my notes"),
-            ChatMessage::assistant("", vec![ToolCall { id: "call_1".into(), name: "list_notes".into(), args: json!({"a":1}) }]),
+            ChatMessage::assistant(
+                "",
+                vec![ToolCall {
+                    id: "call_1".into(),
+                    name: "list_notes".into(),
+                    args: json!({"a":1}),
+                }],
+            ),
             ChatMessage::tool("call_1", "list_notes", "result text"),
             ChatMessage::user("what did you find?"),
         ],
-        tools: vec![ToolSpec { name: "list_notes".into(), description: "List notes".into(), parameters: json!({"type":"object","properties":{}}) }],
+        tools: vec![ToolSpec {
+            name: "list_notes".into(),
+            description: "List notes".into(),
+            parameters: json!({"type":"object","properties":{}}),
+        }],
     };
     let resp = p.complete(&request).await.unwrap();
     assert_eq!(p.name(), "fireworks");
@@ -146,7 +195,10 @@ async fn rig_maps_request_and_parses_tool_calls() {
     assert_eq!(body["model"], "test-model");
     let msgs = body["messages"].as_array().unwrap();
     assert!(msgs.iter().any(|m| m["role"] == "system"));
-    let assistant = msgs.iter().find(|m| m["role"] == "assistant").expect("assistant msg");
+    let assistant = msgs
+        .iter()
+        .find(|m| m["role"] == "assistant")
+        .expect("assistant msg");
     assert_eq!(assistant["tool_calls"][0]["id"], "call_1");
     assert_eq!(assistant["tool_calls"][0]["function"]["name"], "list_notes");
     let tool = msgs.iter().find(|m| m["role"] == "tool").expect("tool msg");

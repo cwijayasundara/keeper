@@ -24,9 +24,11 @@ impl PendingTool {
     pub fn load(session: &Session) -> anyhow::Result<Option<PendingTool>> {
         match &session.pending_tool {
             None => Ok(None),
-            Some(json) => Ok(Some(
-                serde_json::from_str(json).map_err(|e| anyhow::anyhow!("invalid pending_tool: {e}"))?,
-            )),
+            Some(json) => {
+                Ok(Some(serde_json::from_str(json).map_err(|e| {
+                    anyhow::anyhow!("invalid pending_tool: {e}")
+                })?))
+            }
         }
     }
 }
@@ -91,7 +93,11 @@ pub async fn set_summary(db: &Db, id: &str, summary: Option<&str>) -> anyhow::Re
     Ok(())
 }
 
-pub async fn set_pending_tool(db: &Db, id: &str, pending: Option<&PendingTool>) -> anyhow::Result<()> {
+pub async fn set_pending_tool(
+    db: &Db,
+    id: &str,
+    pending: Option<&PendingTool>,
+) -> anyhow::Result<()> {
     let json = match pending {
         Some(p) => Some(serde_json::to_string(p)?),
         None => None,
@@ -114,14 +120,16 @@ pub async fn append_message(
     let role = serde_json::to_value(msg.role)?;
     let role = role.as_str().unwrap_or("user").to_string();
     let content = serde_json::to_string(msg)?;
-    sqlx::query("INSERT INTO messages(session_id, run_id, role, content, created_at) VALUES(?,?,?,?,?)")
-        .bind(session_id)
-        .bind(run_id)
-        .bind(role)
-        .bind(content)
-        .bind(now)
-        .execute(db)
-        .await?;
+    sqlx::query(
+        "INSERT INTO messages(session_id, run_id, role, content, created_at) VALUES(?,?,?,?,?)",
+    )
+    .bind(session_id)
+    .bind(run_id)
+    .bind(role)
+    .bind(content)
+    .bind(now)
+    .execute(db)
+    .await?;
     Ok(())
 }
 

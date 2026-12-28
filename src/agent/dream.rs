@@ -54,7 +54,8 @@ pub async fn dream_prompt(db: &Db, now_ms: i64) -> anyhow::Result<String> {
                 "{} {}/{} {}",
                 r.get::<String, _>("trigger"),
                 r.get::<String, _>("status"),
-                r.get::<Option<String>, _>("outcome").unwrap_or_else(|| "-".into()),
+                r.get::<Option<String>, _>("outcome")
+                    .unwrap_or_else(|| "-".into()),
                 r.get::<Option<String>, _>("error").unwrap_or_default()
             )
             .trim()
@@ -62,11 +63,12 @@ pub async fn dream_prompt(db: &Db, now_ms: i64) -> anyhow::Result<String> {
         })
         .collect();
 
-    let outbox_bodies: Vec<String> =
-        sqlx::query_scalar("SELECT body FROM outbox WHERE created_at > ? ORDER BY id DESC LIMIT 50")
-            .bind(since)
-            .fetch_all(db)
-            .await?;
+    let outbox_bodies: Vec<String> = sqlx::query_scalar(
+        "SELECT body FROM outbox WHERE created_at > ? ORDER BY id DESC LIMIT 50",
+    )
+    .bind(since)
+    .fetch_all(db)
+    .await?;
 
     let appr_rows = sqlx::query(
         "SELECT tool, status FROM approvals WHERE created_at > ? ORDER BY created_at DESC LIMIT 50",
@@ -76,7 +78,13 @@ pub async fn dream_prompt(db: &Db, now_ms: i64) -> anyhow::Result<String> {
     .await?;
     let appr_lines: Vec<String> = appr_rows
         .iter()
-        .map(|r| format!("{} {}", r.get::<String, _>("tool"), r.get::<String, _>("status")))
+        .map(|r| {
+            format!(
+                "{} {}",
+                r.get::<String, _>("tool"),
+                r.get::<String, _>("status")
+            )
+        })
         .collect();
 
     let msg_rows: Vec<String> = sqlx::query_scalar(

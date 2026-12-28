@@ -3,9 +3,7 @@ use crate::model::{
     ToolSpec, Usage,
 };
 use async_trait::async_trait;
-use rig::completion::message::{
-    AssistantContent, AssistantMessage, CallId, Message, ToolName,
-};
+use rig::completion::message::{AssistantContent, AssistantMessage, CallId, Message, ToolName};
 use rig::completion::{CompletionRequest as RigRequest, ToolDefinition};
 use rig::providers::openai::OpenAIConfig;
 use rig::providers::openai::wire::Chat;
@@ -22,9 +20,7 @@ impl RigProvider {
         model: &str,
         display_name: &str,
     ) -> RigProvider {
-        let client = OpenAIConfig::new(api_key)
-            .with_base_url(base_url)
-            .client();
+        let client = OpenAIConfig::new(api_key).with_base_url(base_url).client();
         RigProvider {
             model: client.chat(model),
             name: display_name.to_string(),
@@ -33,7 +29,8 @@ impl RigProvider {
 }
 
 fn tool_name(name: &str) -> Result<ToolName, ProviderError> {
-    ToolName::new(name).map_err(|e| ProviderError::Other(format!("rig: invalid tool name {name}: {e}")))
+    ToolName::new(name)
+        .map_err(|e| ProviderError::Other(format!("rig: invalid tool name {name}: {e}")))
 }
 
 fn to_rig_message(msg: &ChatMessage) -> Result<Message, ProviderError> {
@@ -66,7 +63,9 @@ fn to_rig_message(msg: &ChatMessage) -> Result<Message, ProviderError> {
                 .tool_name
                 .clone()
                 .filter(|s| !s.is_empty())
-                .ok_or_else(|| ProviderError::Other("rig: tool message missing tool name".into()))?;
+                .ok_or_else(|| {
+                    ProviderError::Other("rig: tool message missing tool name".into())
+                })?;
             Ok(Message::tool_result(
                 CallId::from_wire(call_id),
                 tool_name(&name)?,

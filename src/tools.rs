@@ -23,7 +23,10 @@ pub struct ToolResult {
 
 impl ToolResult {
     pub fn ok(content: impl Into<String>) -> ToolResult {
-        ToolResult { content: content.into(), is_error: false }
+        ToolResult {
+            content: content.into(),
+            is_error: false,
+        }
     }
 
     pub fn err(content: impl Into<String>) -> ToolResult {
@@ -33,7 +36,10 @@ impl ToolResult {
         } else {
             format!("error: {c}")
         };
-        ToolResult { content, is_error: true }
+        ToolResult {
+            content,
+            is_error: true,
+        }
     }
 }
 
@@ -51,48 +57,88 @@ fn spec(name: &str, description: &str, parameters: Value) -> ToolSpec {
 
 pub fn all_specs() -> Vec<ToolSpec> {
     vec![
-        spec("list_notes", "List workspace note files that may contain commitments. Returns name and updated_at.", empty_object()),
-        spec("read_note", "Read a workspace note by name.", json!({
-            "type": "object",
-            "properties": {"name": {"type": "string"}},
-            "required": ["name"]
-        })),
-        spec("list_memory", "List your memory files (path, version, updated_at, bytes).", empty_object()),
-        spec("read_memory", "Read a memory file by path, e.g. tasks/pricing.md.", json!({
-            "type": "object",
-            "properties": {"path": {"type": "string"}},
-            "required": ["path"]
-        })),
-        spec("write_memory", "Create or overwrite a memory file (markdown). Use for notes.md, MEMORY.md, and tasks/<commitment>.md progress.", json!({
-            "type": "object",
-            "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
-            "required": ["path", "content"]
-        })),
-        spec("delete_memory", "Delete a memory file that is stale or duplicated.", json!({
-            "type": "object",
-            "properties": {"path": {"type": "string"}},
-            "required": ["path"]
-        })),
-        spec("schedule_followup", "Schedule a one-time follow-up run for yourself on this conversation. The prompt is what you will be woken with.", json!({
-            "type": "object",
-            "properties": {"prompt": {"type": "string"}, "in_minutes": {"type": "integer", "minimum": 1}},
-            "required": ["prompt", "in_minutes"]
-        })),
-        spec("schedule_recurring", "Create a recurring schedule (cron expression, UTC) that wakes you with a prompt.", json!({
-            "type": "object",
-            "properties": {"prompt": {"type": "string"}, "cron": {"type": "string"}},
-            "required": ["prompt", "cron"]
-        })),
-        spec("send_reminder", "Send an external nudge about a commitment. This action may require the user's approval before it runs.", json!({
-            "type": "object",
-            "properties": {"commitment": {"type": "string"}, "note": {"type": "string"}},
-            "required": ["commitment", "note"]
-        })),
-        spec("fetch_url", "Fetch the text of an allowlisted http(s) URL (max 8 KB).", json!({
-            "type": "object",
-            "properties": {"url": {"type": "string"}},
-            "required": ["url"]
-        })),
+        spec(
+            "list_notes",
+            "List workspace note files that may contain commitments. Returns name and updated_at.",
+            empty_object(),
+        ),
+        spec(
+            "read_note",
+            "Read a workspace note by name.",
+            json!({
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"]
+            }),
+        ),
+        spec(
+            "list_memory",
+            "List your memory files (path, version, updated_at, bytes).",
+            empty_object(),
+        ),
+        spec(
+            "read_memory",
+            "Read a memory file by path, e.g. tasks/pricing.md.",
+            json!({
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": ["path"]
+            }),
+        ),
+        spec(
+            "write_memory",
+            "Create or overwrite a memory file (markdown). Use for notes.md, MEMORY.md, and tasks/<commitment>.md progress.",
+            json!({
+                "type": "object",
+                "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+                "required": ["path", "content"]
+            }),
+        ),
+        spec(
+            "delete_memory",
+            "Delete a memory file that is stale or duplicated.",
+            json!({
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": ["path"]
+            }),
+        ),
+        spec(
+            "schedule_followup",
+            "Schedule a one-time follow-up run for yourself on this conversation. The prompt is what you will be woken with.",
+            json!({
+                "type": "object",
+                "properties": {"prompt": {"type": "string"}, "in_minutes": {"type": "integer", "minimum": 1}},
+                "required": ["prompt", "in_minutes"]
+            }),
+        ),
+        spec(
+            "schedule_recurring",
+            "Create a recurring schedule (cron expression, UTC) that wakes you with a prompt.",
+            json!({
+                "type": "object",
+                "properties": {"prompt": {"type": "string"}, "cron": {"type": "string"}},
+                "required": ["prompt", "cron"]
+            }),
+        ),
+        spec(
+            "send_reminder",
+            "Send an external nudge about a commitment. This action may require the user's approval before it runs.",
+            json!({
+                "type": "object",
+                "properties": {"commitment": {"type": "string"}, "note": {"type": "string"}},
+                "required": ["commitment", "note"]
+            }),
+        ),
+        spec(
+            "fetch_url",
+            "Fetch the text of an allowlisted http(s) URL (max 8 KB).",
+            json!({
+                "type": "object",
+                "properties": {"url": {"type": "string"}},
+                "required": ["url"]
+            }),
+        ),
     ]
 }
 
@@ -188,7 +234,15 @@ pub async fn execute(ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            match memory::put(ctx.db, &args.path, &args.content, Some(ctx.run_id), ctx.clock.now_ms()).await {
+            match memory::put(
+                ctx.db,
+                &args.path,
+                &args.content,
+                Some(ctx.run_id),
+                ctx.clock.now_ms(),
+            )
+            .await
+            {
                 Ok(f) => ToolResult::ok(format!("wrote {} v{}", f.path, f.version)),
                 Err(e) => ToolResult::err(e.to_string()),
             }
@@ -213,7 +267,9 @@ pub async fn execute(ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
                 Err(e) => return e,
             };
             if args.in_minutes < 1 {
-                return ToolResult::err("invalid arguments for schedule_followup: in_minutes must be >= 1");
+                return ToolResult::err(
+                    "invalid arguments for schedule_followup: in_minutes must be >= 1",
+                );
             }
             let now = ctx.clock.now_ms();
             let fire_at = now + args.in_minutes * 60_000;
@@ -263,8 +319,11 @@ pub async fn execute(ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            match reminders::record(ctx.db, &args.commitment, &args.note, ctx.clock.now_ms()).await {
-                Ok(_) => ToolResult::ok(format!("reminder sent for commitment: {}", args.commitment)),
+            match reminders::record(ctx.db, &args.commitment, &args.note, ctx.clock.now_ms()).await
+            {
+                Ok(_) => {
+                    ToolResult::ok(format!("reminder sent for commitment: {}", args.commitment))
+                }
                 Err(e) => ToolResult::err(e.to_string()),
             }
         }
@@ -285,7 +344,10 @@ pub async fn execute(ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
             if !ctx.policy.host_allowed(host, port) {
                 return ToolResult::err(format!("egress denied for host: {host}"));
             }
-            let client = match reqwest::Client::builder().timeout(Duration::from_secs(10)).build() {
+            let client = match reqwest::Client::builder()
+                .timeout(Duration::from_secs(10))
+                .build()
+            {
                 Ok(c) => c,
                 Err(e) => return ToolResult::err(e.to_string()),
             };
@@ -293,7 +355,10 @@ pub async fn execute(ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
                 Ok(resp) => {
                     let status = resp.status();
                     if !status.is_success() {
-                        return ToolResult::err(format!("fetch failed with status {}", status.as_u16()));
+                        return ToolResult::err(format!(
+                            "fetch failed with status {}",
+                            status.as_u16()
+                        ));
                     }
                     match resp.text().await {
                         Ok(body) => ToolResult::ok(body.chars().take(8000).collect::<String>()),

@@ -69,12 +69,14 @@ async fn model_calls_last_hour_counts_recent_model_steps() {
         ("model", now - 4_000_000),
         ("tool", now - 1000),
     ] {
-        sqlx::query("INSERT INTO steps(run_id, seq, kind, name, created_at) VALUES('r1', 0, ?, 'x', ?)")
-            .bind(kind)
-            .bind(created)
-            .execute(&db)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO steps(run_id, seq, kind, name, created_at) VALUES('r1', 0, ?, 'x', ?)",
+        )
+        .bind(kind)
+        .bind(created)
+        .execute(&db)
+        .await
+        .unwrap();
     }
     assert_eq!(model_calls_last_hour(&db, now).await.unwrap(), 2);
 }

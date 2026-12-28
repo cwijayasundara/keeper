@@ -41,7 +41,9 @@ pub fn valid_path(path: &str) -> bool {
         !seg.is_empty()
             && *seg != ".."
             && *seg != "."
-            && seg.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
+            && seg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
     })
 }
 
@@ -75,11 +77,10 @@ pub async fn put(
         anyhow::bail!("invalid memory path: {path}");
     }
     let mut tx = db.begin().await?;
-    let current: Option<i64> =
-        sqlx::query_scalar("SELECT version FROM memory_files WHERE path=?")
-            .bind(path)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let current: Option<i64> = sqlx::query_scalar("SELECT version FROM memory_files WHERE path=?")
+        .bind(path)
+        .fetch_optional(&mut *tx)
+        .await?;
     let version = current.unwrap_or(0) + 1;
     sqlx::query(
         "INSERT INTO memory_files(path, content, version, updated_at, updated_by_run)
@@ -114,18 +115,12 @@ pub async fn put(
     })
 }
 
-pub async fn delete(
-    db: &Db,
-    path: &str,
-    run_id: Option<&str>,
-    now: i64,
-) -> anyhow::Result<bool> {
+pub async fn delete(db: &Db, path: &str, run_id: Option<&str>, now: i64) -> anyhow::Result<bool> {
     let mut tx = db.begin().await?;
-    let current: Option<i64> =
-        sqlx::query_scalar("SELECT version FROM memory_files WHERE path=?")
-            .bind(path)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let current: Option<i64> = sqlx::query_scalar("SELECT version FROM memory_files WHERE path=?")
+        .bind(path)
+        .fetch_optional(&mut *tx)
+        .await?;
     let Some(version) = current else {
         return Ok(false);
     };

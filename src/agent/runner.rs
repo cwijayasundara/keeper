@@ -54,8 +54,16 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
     sessions::touch(deps.db, &session_id, now).await?;
 
     let Some(mut session) = sessions::get(deps.db, &session_id).await? else {
-        return terminal_failure(deps, &run, &session_id, &event_ids, "failed", "session_not_found", now)
-            .await;
+        return terminal_failure(
+            deps,
+            &run,
+            &session_id,
+            &event_ids,
+            "failed",
+            "session_not_found",
+            now,
+        )
+        .await;
     };
 
     let tools = if is_dream {
@@ -65,7 +73,15 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
     };
     let mut history = sessions::history(deps.db, &session_id, context::HISTORY_LIMIT).await?;
     let memory_text = context::memory_block(deps.db).await?;
-    context::maybe_compact(deps.db, deps.provider, &run.id, &mut session, &mut history, now).await?;
+    context::maybe_compact(
+        deps.db,
+        deps.provider,
+        &run.id,
+        &mut session,
+        &mut history,
+        now,
+    )
+    .await?;
 
     let has_pending = PendingTool::load(&session)?.is_some();
     if trigger == "event" && !has_pending {
@@ -79,7 +95,10 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
             }
         }
         if appended {
-            deps.bus.publish("message", json!({"session_id": session_id, "run_id": run.id}));
+            deps.bus.publish(
+                "message",
+                json!({"session_id": session_id, "run_id": run.id}),
+            );
         }
     }
 
@@ -99,18 +118,33 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
 
     loop {
         if deps.kill_path.exists() {
-            return abort_with_resume(deps, &run, &session_id, &event_ids, "kill_switch", now).await;
+            return abort_with_resume(deps, &run, &session_id, &event_ids, "kill_switch", now)
+                .await;
         }
         let calls_last_hour = crate::policy::model_calls_last_hour(deps.db, now).await?;
         if calls_last_hour >= deps.policy.budgets.max_model_calls_per_hour {
             return terminal_failure(
-                deps, &run, &session_id, &event_ids, "aborted", "budget_exceeded", now,
+                deps,
+                &run,
+                &session_id,
+                &event_ids,
+                "aborted",
+                "budget_exceeded",
+                now,
             )
             .await;
         }
         if steps_taken >= deps.policy.budgets.max_steps_per_run as i64 {
-            return terminal_failure(deps, &run, &session_id, &event_ids, "failed", "max_steps", now)
-                .await;
+            return terminal_failure(
+                deps,
+                &run,
+                &session_id,
+                &event_ids,
+                "failed",
+                "max_steps",
+                now,
+            )
+            .await;
         }
 
         let req = context::request(system.clone(), history.clone(), tools.clone());
@@ -151,7 +185,10 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
             let msg = ChatMessage::assistant(final_text.clone(), Vec::new());
             if is_dream || final_text.trim().is_empty() {
                 sessions::append_message(deps.db, &session_id, Some(&run.id), &msg, now).await?;
-                deps.bus.publish("message", json!({"session_id": session_id, "run_id": run.id}));
+                deps.bus.publish(
+                    "message",
+                    json!({"session_id": session_id, "run_id": run.id}),
+                );
                 return finish_ok(deps, &run, &session_id, &event_ids, "quiet", now).await;
             }
             let mut tx = deps.db.begin().await?;
@@ -159,7 +196,10 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
             let outbox_id =
                 tx_push_outbox(&mut tx, Some(&run.id), &session_id, &final_text, now).await?;
             tx.commit().await?;
-            deps.bus.publish("message", json!({"session_id": session_id, "run_id": run.id}));
+            deps.bus.publish(
+                "message",
+                json!({"session_id": session_id, "run_id": run.id}),
+            );
             deps.bus.publish(
                 "outbox_pushed",
                 json!({"id": outbox_id, "session_id": session_id, "run_id": run.id}),
@@ -327,7 +367,10 @@ async fn handle_calls(
         tx.commit().await?;
         if persist_assistant {
             history.push(assistant_msg);
-            deps.bus.publish("message", json!({"session_id": session_id, "run_id": run.id}));
+            deps.bus.publish(
+                "message",
+                json!({"session_id": session_id, "run_id": run.id}),
+            );
         }
         deps.bus.publish("step", json!({"run_id": run.id}));
         deps.bus.publish(
@@ -363,14 +406,18 @@ async fn handle_calls(
     tx.commit().await?;
     if persist_assistant {
         history.push(assistant_msg);
-        deps.bus.publish("message", json!({"session_id": session_id, "run_id": run.id}));
+        deps.bus.publish(
+            "message",
+            json!({"session_id": session_id, "run_id": run.id}),
+        );
     }
     for out in &outs {
         history.push(out.msg.clone());
     }
     deps.bus.publish("step", json!({"run_id": run.id}));
     if any_memory {
-        deps.bus.publish("memory_changed", json!({"run_id": run.id}));
+        deps.bus
+            .publish("memory_changed", json!({"run_id": run.id}));
     }
     Ok(Flow::Continue)
 }
@@ -389,14 +436,26 @@ async fn resolve_pending(
     let approval = approvals::get(deps.db, &pt.approval_id).await?;
     let Some(approval) = approval else {
         return terminal_failure(
-            deps, run, &session_id, event_ids, "failed", "approval_not_decided", now,
+            deps,
+            run,
+            &session_id,
+            event_ids,
+            "failed",
+            "approval_not_decided",
+            now,
         )
         .await
         .map(Flow::Finished);
     };
     if approval.status == "pending" {
         return terminal_failure(
-            deps, run, &session_id, event_ids, "failed", "approval_not_decided", now,
+            deps,
+            run,
+            &session_id,
+            event_ids,
+            "failed",
+            "approval_not_decided",
+            now,
         )
         .await
         .map(Flow::Finished);
@@ -414,7 +473,9 @@ async fn resolve_pending(
             }
         } else {
             match deps.policy.evaluate(&c.name) {
-                Decision::Allow => execute_call(deps, &run.id, &session_id, c, false, offers(&c.name)).await,
+                Decision::Allow => {
+                    execute_call(deps, &run.id, &session_id, c, false, offers(&c.name)).await
+                }
                 Decision::Deny(reason) => denied_by_user(c, &reason),
                 Decision::Ask => denied_by_user(c, "tool now requires approval; skipped"),
             }
@@ -430,7 +491,8 @@ async fn resolve_pending(
     if let Some(j) = suffix_ask {
         let mut suffix_prefix = Vec::new();
         for c in &suffix[..j] {
-            suffix_prefix.push(execute_call(deps, &run.id, &session_id, c, false, offers(&c.name)).await);
+            suffix_prefix
+                .push(execute_call(deps, &run.id, &session_id, c, false, offers(&c.name)).await);
         }
         let gated = &suffix[j];
         let approval_id = uuid::Uuid::new_v4().to_string();
@@ -466,7 +528,10 @@ async fn resolve_pending(
         for out in prefix_out.iter().chain(suffix_prefix.iter()) {
             history.push(out.msg.clone());
         }
-        deps.bus.publish("message", json!({"session_id": session_id, "run_id": run.id}));
+        deps.bus.publish(
+            "message",
+            json!({"session_id": session_id, "run_id": run.id}),
+        );
         deps.bus.publish("step", json!({"run_id": run.id}));
         deps.bus.publish(
             "approval_created",
@@ -499,10 +564,14 @@ async fn resolve_pending(
     for out in prefix_out.iter().chain(suffix_out.iter()) {
         history.push(out.msg.clone());
     }
-    deps.bus.publish("message", json!({"session_id": session_id, "run_id": run.id}));
+    deps.bus.publish(
+        "message",
+        json!({"session_id": session_id, "run_id": run.id}),
+    );
     deps.bus.publish("step", json!({"run_id": run.id}));
     if any_memory {
-        deps.bus.publish("memory_changed", json!({"run_id": run.id}));
+        deps.bus
+            .publish("memory_changed", json!({"run_id": run.id}));
     }
     Ok(Flow::Continue)
 }
@@ -569,7 +638,15 @@ async fn abort_with_resume(
 ) -> anyhow::Result<Run> {
     let mut tx = deps.db.begin().await?;
     tx_mark_events_done(&mut tx, event_ids).await?;
-    tx_finish(&mut tx, &run.id, "aborted", Some("failed"), Some(reason), now).await?;
+    tx_finish(
+        &mut tx,
+        &run.id,
+        "aborted",
+        Some("failed"),
+        Some(reason),
+        now,
+    )
+    .await?;
     let event_id = tx_enqueue_event(
         &mut tx,
         NewEvent {
@@ -585,7 +662,8 @@ async fn abort_with_resume(
     .await?;
     tx.commit().await?;
     if let Some(id) = event_id {
-        deps.bus.publish("event_enqueued", json!({"event_id": id, "kind": "resume"}));
+        deps.bus
+            .publish("event_enqueued", json!({"event_id": id, "kind": "resume"}));
     }
     deps.bus.publish(
         "run_finished",
@@ -609,14 +687,16 @@ async fn tx_insert_message(
     let role = serde_json::to_value(msg.role)?;
     let role = role.as_str().unwrap_or("user").to_string();
     let content = serde_json::to_string(msg)?;
-    sqlx::query("INSERT INTO messages(session_id, run_id, role, content, created_at) VALUES(?,?,?,?,?)")
-        .bind(session_id)
-        .bind(run_id)
-        .bind(role)
-        .bind(content)
-        .bind(now)
-        .execute(db)
-        .await?;
+    sqlx::query(
+        "INSERT INTO messages(session_id, run_id, role, content, created_at) VALUES(?,?,?,?,?)",
+    )
+    .bind(session_id)
+    .bind(run_id)
+    .bind(role)
+    .bind(content)
+    .bind(now)
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -687,7 +767,11 @@ async fn tx_set_pending_tool(
     Ok(())
 }
 
-async fn tx_touch_session(db: &mut SqliteConnection, session_id: &str, now: i64) -> anyhow::Result<()> {
+async fn tx_touch_session(
+    db: &mut SqliteConnection,
+    session_id: &str,
+    now: i64,
+) -> anyhow::Result<()> {
     sqlx::query("UPDATE sessions SET last_active_at=? WHERE id=?")
         .bind(now)
         .bind(session_id)

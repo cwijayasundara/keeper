@@ -127,12 +127,13 @@ pub async fn decide(db: &Db, id: &str, decision: &str, now: i64) -> anyhow::Resu
     if decision != "approved" && decision != "denied" {
         anyhow::bail!("invalid decision: {decision}");
     }
-    let res = sqlx::query("UPDATE approvals SET status=?, decided_at=? WHERE id=? AND status='pending'")
-        .bind(decision)
-        .bind(now)
-        .bind(id)
-        .execute(db)
-        .await?;
+    let res =
+        sqlx::query("UPDATE approvals SET status=?, decided_at=? WHERE id=? AND status='pending'")
+            .bind(decision)
+            .bind(now)
+            .bind(id)
+            .execute(db)
+            .await?;
     if res.rows_affected() == 0 {
         anyhow::bail!("approval {id} is not pending");
     }

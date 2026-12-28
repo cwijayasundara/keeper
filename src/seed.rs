@@ -16,9 +16,18 @@ const NOTES_MD: &str = "# Notes about the user\n\n(preferences and corrections t
 const MEMORY_MD: &str = "# Memory index\n\n- notes.md — what I've learned about the user\n- tasks/ — one file per open commitment (progress and next check)\n";
 
 const SEED_NOTES: [(&str, &str); 3] = [
-    ("call-with-sam.md", "I told Sam I'd send the pricing draft by Friday."),
-    ("vendor-renewal.md", "Vendor contract renews in three weeks; decide whether to renew and tell Priya."),
-    ("weekly-review.md", "Every Friday I review open loops and send the team a short summary."),
+    (
+        "call-with-sam.md",
+        "I told Sam I'd send the pricing draft by Friday.",
+    ),
+    (
+        "vendor-renewal.md",
+        "Vendor contract renews in three weeks; decide whether to renew and tell Priya.",
+    ),
+    (
+        "weekly-review.md",
+        "Every Friday I review open loops and send the team a short summary.",
+    ),
 ];
 
 /// Seed the data directory with default session, memory, notes, schedules, policy and an

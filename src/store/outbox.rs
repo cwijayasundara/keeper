@@ -43,11 +43,13 @@ pub async fn pending(db: &Db, limit: i64) -> anyhow::Result<Vec<OutboxItem>> {
 }
 
 pub async fn mark_delivered(db: &Db, id: i64, now: i64) -> anyhow::Result<()> {
-    sqlx::query("UPDATE outbox SET status='delivered', delivered_at=? WHERE id=? AND status='pending'")
-        .bind(now)
-        .bind(id)
-        .execute(db)
-        .await?;
+    sqlx::query(
+        "UPDATE outbox SET status='delivered', delivered_at=? WHERE id=? AND status='pending'",
+    )
+    .bind(now)
+    .bind(id)
+    .execute(db)
+    .await?;
     Ok(())
 }
 

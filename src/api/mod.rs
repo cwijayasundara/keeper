@@ -19,7 +19,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .allow_headers(Any);
     Router::new()
         .route("/api/health", get(handlers::health))
-        .route("/api/sessions", get(handlers::sessions_list).post(handlers::sessions_create))
+        .route(
+            "/api/sessions",
+            get(handlers::sessions_list).post(handlers::sessions_create),
+        )
         .route("/api/sessions/{id}", get(handlers::session_get))
         .route("/api/sessions/{id}/messages", post(handlers::post_message))
         .route("/api/approvals", get(handlers::approvals_list))
@@ -27,15 +30,30 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/outbox", get(handlers::outbox_list))
         .route("/api/runs", get(handlers::runs_list))
         .route("/api/runs/{id}", get(handlers::run_get))
-        .route("/api/timers", get(handlers::timers_list).post(handlers::timer_create))
+        .route(
+            "/api/timers",
+            get(handlers::timers_list).post(handlers::timer_create),
+        )
         .route("/api/timers/{id}", delete(handlers::timer_cancel))
         .route("/api/memory", get(handlers::memory_list))
-        .route("/api/memory/file", get(handlers::memory_file_get).put(handlers::memory_file_put))
+        .route(
+            "/api/memory/file",
+            get(handlers::memory_file_get).put(handlers::memory_file_put),
+        )
         .route("/api/memory/versions", get(handlers::memory_versions))
-        .route("/api/memory/versions/{version}", get(handlers::memory_version_get))
+        .route(
+            "/api/memory/versions/{version}",
+            get(handlers::memory_version_get),
+        )
         .route("/api/notes", get(handlers::notes_list))
-        .route("/api/notes/{name}", get(handlers::note_get).put(handlers::note_put))
-        .route("/api/events", get(handlers::events_list).post(handlers::events_post))
+        .route(
+            "/api/notes/{name}",
+            get(handlers::note_get).put(handlers::note_put),
+        )
+        .route(
+            "/api/events",
+            get(handlers::events_list).post(handlers::events_post),
+        )
         .route("/api/reminders", get(handlers::reminders_list))
         .route("/api/control", get(handlers::control_get))
         .route("/api/control/kill", post(handlers::control_kill))
