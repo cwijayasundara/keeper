@@ -98,6 +98,7 @@ Run these in order from a fresh `data/` directory (see §0). Everything is on th
 1. Open **Threads** and **Runs** side by side; send a message — both update without refreshing (no polling: check the Network tab, one `/api/stream` EventSource per tab).
 2. Stop the Rust server (`Ctrl+C`): the header chip flips to `reconnecting` (amber).
 3. Start the server again: the chip returns to `live` within ~1 s and pages resync (a `resync` event triggers refetch).
+4. Start-order race: load the UI **before** starting the API (or restart the API while a tab is open). A failed fetch shows briefly and retries with backoff; once the API is up, the SSE `resync` triggers a refetch and the page fills in **without a manual reload**.
 
 ### S11 · Threads (multi-session)
 1. **Threads → + New thread** → send a message.
@@ -185,7 +186,8 @@ What to look for when "nothing happens after Send":
 | Symptom | Cause / fix |
 |---|---|
 | Pressed **Send**, nothing happens | Check the red **Kill switch engaged** banner above the page and the server log. If `data/KILL` exists (left over from a Control-page test), release it from the banner/Control, or delete `data/KILL` while the server is stopped. Also check for an undecided approval card in that thread — new messages wait until it is decided. |
-| UI shows **Failed to fetch** or sits at **reconnecting** | API not running on the expected port, or the page's origin isn't allowed. UI on `http://localhost:3000` matches the default `--ui-origin`. Different UI port → restart API with `--ui-origin http://localhost:<port>`. Different API port → set `NEXT_PUBLIC_API_BASE` in `ui/.env.local` and restart the UI. |
+| UI shows **Failed to fetch** at startup | If the page loaded before the API finished booting, it recovers by itself within a second or two (the SSE connect triggers a refetch and failed fetches retry with backoff) — no manual reload needed. If it persists, the API isn't reachable on the expected port or the page's origin isn't allowed: UI on `http://localhost:3000` matches the default `--ui-origin`; a different UI port needs `--ui-origin http://localhost:<port>`; a different API port needs `NEXT_PUBLIC_API_BASE` in `ui/.env.local` + UI restart. |
+| Sits at **reconnecting** | API stopped or origin mismatch; when the API returns, the stream reconnects, sends `resync`, and every page refetches automatically. |
 | Timers never fire | Clock is frozen (`×0`) or scale 0 — click **+1 min / +1 h / +1 day** on Control, or start with `--clock-scale 60`. |
 | A run failed with `provider_error: rig: …` | Check the API key/model/base URL shown on **Control**, and that `.env` sits in the working directory you launched from. |
 | Heartbeat or dream doesn't run while an approval is pending | By design: a session with an undecided approval claims only its decision event. Approve/deny to unblock it. |
