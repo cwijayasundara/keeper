@@ -18,6 +18,7 @@ import {
   textareaCls,
 } from "@/components/ui";
 import { createSession, decideApproval, getSession, getSessions, postMessage } from "@/lib/api";
+import { useLive } from "@/lib/live";
 import { useResource } from "@/lib/useResource";
 
 const LIST_KINDS = [
@@ -51,7 +52,35 @@ export default function ThreadsPage() {
   const [sending, setSending] = useState(false);
   const [pending, setPending] = useState<{ text: string; base: number } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [streams, setStreams] = useState<Record<string, { session: string; text: string }>>({});
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  // Live token streaming: accumulate `message_delta` events per run and drop the bubble once the
+  // run finishes (the persisted assistant message takes over after the refetch).
+  useLive(["message_delta", "run_finished"], (ev) => {
+    if (ev.kind === "message_delta") {
+      const p = (ev.payload ?? {}) as { run_id?: string; session_id?: string; delta?: string };
+      if (!p.run_id || !p.delta) return;
+      setStreams((prev) => ({
+        ...prev,
+        [p.run_id!]: {
+          session: p.session_id ?? "",
+          text: (prev[p.run_id!]?.text ?? "") + p.delta,
+        },
+      }));
+    } else if (ev.kind === "run_finished") {
+      const p = (ev.payload ?? {}) as { run_id?: string };
+      if (!p.run_id) return;
+      setTimeout(() => {
+        setStreams((prev) => {
+          if (!(p.run_id! in prev)) return prev;
+          const next = { ...prev };
+          delete next[p.run_id!];
+          return next;
+        });
+      }, 700);
+    }
+  });
 
   useEffect(() => {
     if (!selected && sessions.data && sessions.data.length > 0) {
@@ -269,6 +298,22 @@ export default function ThreadsPage() {
                 );
               })
             )}
+            {Object.entries(streams)
+              .filter(([, s]) => !selected || s.session === selected)
+              .map(([runId, s]) => (
+                <div key={`stream-${runId}`} className="flex items-start gap-2.5">
+                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-accent to-rose text-[11px] font-black text-ink-950">
+                    K
+                  </span>
+                  <div className="min-w-0 flex-1 rounded-2xl rounded-tl-md border border-accent/30 bg-ink-850/60 px-3.5 py-2.5">
+                    <div className="whitespace-pre-wrap text-sm text-mist">
+                      {s.text}
+                      <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-accent align-text-bottom" />
+                    </div>
+                    <div className="mt-1 text-[10px] uppercase tracking-wider text-accent/80">streaming…</div>
+                  </div>
+                </div>
+              ))}
             {pending ? (
               <div className="flex justify-end">
                 <div className="max-w-[82%] rounded-2xl rounded-br-md border border-accent/25 bg-accent/10 px-3.5 py-2.5 text-sm text-mist whitespace-pre-wrap opacity-80">

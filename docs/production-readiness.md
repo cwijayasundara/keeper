@@ -222,3 +222,36 @@ and revisit Firecracker only for cloud-scale untrusted multi-tenant isolation.
   track. This is the measurable loop the proactive-agents paper calls “share of check-ins you act on”.
 - Remaining for evals: offline dataset extraction from traces + CI eval gate, LLM-judge scoring of
   message quality, automatic weekly digest message from the weekly review.
+
+### Token streaming over SSE (shipped)
+- `Provider::stream(req, on_delta)` added next to `complete` (default falls back to a single
+  non-streamed call). `RigProvider` uses rig's native stream (`model.stream(req)` → `Streamed<Completion>`
+  → `finish()`), verified against a fake OpenAI SSE wire test (`stream: true`, `data: …` deltas);
+  `MockProvider` emits word-boundary deltas (`KEEPER_MOCK_DELAY_MS` optional demo pacing).
+- Runner streams every non-dream model call and broadcasts `message_delta {run_id, session_id, delta}`
+  on the existing `/api/stream` SSE bus; final assistant message + outbox remain the durable truth.
+- Retry policy for streams: retry only before the first delta is emitted (`RetryingProvider::stream`);
+  mid-stream failures surface as `provider_error` instead of duplicating tokens.
+- Console Threads renders a live streaming bubble per active run (`streaming…` + cursor), cleared when
+  `run_finished` arrives and the persisted message is refetched.
+- Still open: streaming for tool-call argument deltas in the trace view, SSE `Last-Event-ID` replay,
+  and per-run token persistence for partial runs that fail mid-stream.
+
+### OpenShell gateway lifecycle (shipped seam + contract)
+- `Sandbox` trait now covers the lifecycle: `ensure(sandbox_id, &SandboxSpec)` (idempotent create +
+  policy sync), `exec`, `destroy` (404 tolerated). Default `ensure`/`destroy` are no-ops so simple
+  drivers only implement `exec`.
+- `SandboxSpec { egress_allow_hosts, credential_hosts }` is derived by `sandbox::spec_for(policy)`:
+  egress hosts come from `policy.toml [egress] allow_hosts`; credential hosts are **names only** from
+  `secrets.toml` (secret values never cross into the sandbox or its gateway).
+- `HttpSandbox` contract (adapter shim for the OpenShell gateway):
+  - `PUT {base}/v1/sandboxes/{id}` `{"name", "policy": {"egress_allow_hosts", "credential_hosts"}}`
+  - `POST {base}/v1/sandboxes/{id}/exec` `{"command", "timeout_secs"}` → `{stdout, stderr, exit_code}`
+  - `DELETE {base}/v1/sandboxes/{id}` (2xx or 404 = ok)
+- `sandbox_exec` calls `ensure` before every exec (idempotent; picks up policy changes); `POST
+  /api/sandboxes/{session_id}/reset` (admin) destroys the session sandbox — the next exec re-creates it.
+- Mapping to OpenShell: run a small adapter that translates that contract to the OpenShell gateway —
+  `PUT` → `openshell sandbox create/apply` with the egress/credential policy, `POST exec` →
+  execute inside that sandbox, `DELETE` → sandbox delete. Keeper keeps durable state, approvals,
+  budgets and audit; OpenShell enforces kernel-level fs/syscall/network policy and injects credentials
+  at approved endpoints. `Sandbox` remains the swap point for Firecracker/Kata/gVisor drivers.

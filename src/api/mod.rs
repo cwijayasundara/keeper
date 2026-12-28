@@ -207,6 +207,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/metrics", get(handlers::metrics))
         .route("/api/audit", get(handlers::audit_list))
         .route(
+            "/api/sandboxes/{session_id}/reset",
+            post(handlers::sandbox_reset),
+        )
+        .route(
             "/api/goals",
             get(handlers::goals_list).post(handlers::goals_create),
         )

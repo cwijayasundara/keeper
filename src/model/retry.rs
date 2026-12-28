@@ -135,6 +135,75 @@ impl Provider for RetryingProvider {
         ))
     }
 
+    /// Streaming variant: retries only while no delta has been emitted yet (tokens already sent
+    /// to the user cannot be unsent, so a mid-stream failure is surfaced instead of retried).
+    async fn stream(
+        &self,
+        req: &CompletionRequest,
+        on_delta: &(dyn Fn(&str) + Send + Sync),
+    ) -> Result<CompletionResponse, ProviderError> {
+        {
+            let b = self.breaker.lock().unwrap();
+            if let Some(until) = b.open_until
+                && Instant::now() < until
+            {
+                self.metrics.provider_error();
+                return Err(ProviderError::Other(
+                    "provider circuit is open after repeated failures; retry shortly".into(),
+                ));
+            }
+        }
+        let max_attempts = self.cfg.max_attempts.max(1);
+        for attempt in 1..=max_attempts {
+            let emitted = std::sync::atomic::AtomicBool::new(false);
+            let cb = |delta: &str| {
+                if !delta.is_empty() {
+                    emitted.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                on_delta(delta);
+            };
+            let call = tokio::time::timeout(self.cfg.timeout, self.inner.stream(req, &cb)).await;
+            let outcome: Result<CompletionResponse, ProviderError> = match call {
+                Ok(r) => r,
+                Err(_) => Err(ProviderError::Retryable(format!(
+                    "provider timeout after {}s",
+                    self.cfg.timeout.as_secs()
+                ))),
+            };
+            match outcome {
+                Ok(resp) => {
+                    self.metrics.model_call();
+                    self.record_success();
+                    return Ok(resp);
+                }
+                Err(e) => {
+                    let emitted_any = emitted.load(std::sync::atomic::Ordering::Relaxed);
+                    let retryable = matches!(e, ProviderError::Retryable(_));
+                    if retryable && !emitted_any && attempt < max_attempts {
+                        self.metrics.provider_retry();
+                        let backoff = self
+                            .cfg
+                            .base_delay
+                            .saturating_mul(1u32 << (attempt - 1).min(6));
+                        let jitter = Duration::from_millis(jitter_ms(
+                            self.cfg.base_delay.as_millis() as u64 / 2,
+                        ));
+                        tracing::warn!(attempt, max_attempts, error = %e, "provider stream failed before any delta; retrying");
+                        tokio::time::sleep(backoff + jitter).await;
+                        continue;
+                    }
+                    self.metrics.provider_error();
+                    self.record_failure();
+                    return Err(e);
+                }
+            }
+        }
+        self.metrics.provider_error();
+        Err(ProviderError::Retryable(
+            "provider attempts exhausted".into(),
+        ))
+    }
+
     fn name(&self) -> &str {
         self.inner.name()
     }

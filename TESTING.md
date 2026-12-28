@@ -173,6 +173,11 @@ curl -N localhost:8787/api/stream            # SSE: resync on connect, then live
 5. Trigger a dream run (Control **+1 day**, or World inject `dream`): its system prompt (run trace model step input/output) now includes a *Recent user feedback* section with the edit, the acted/dismissed signals and the decision.
 6. In **Goals**, the seeded goal "Check-ins earn attention" tracks `acted_on_ratio` and moves toward its 0.5 target as you rate messages.
 
+### S18 · Token streaming & sandbox lifecycle
+1. **Streaming**: restart the server with `KEEPER_MOCK_DELAY_MS=80` (mock mode) and send any message in Threads → an assistant bubble appears **live** with partial text, a cursor and "streaming…", updating chunk by chunk; when the run finishes the bubble is replaced by the persisted message (and appears in Feed). Open `/runs` → the model step still shows the full output. With Fireworks, tokens stream natively over SSE (`message_delta`) — no env var needed.
+2. Confirm the SSE stream carries `event: message_delta` frames: `curl -N localhost:8787/api/stream` while sending a message (each delta is one frame with `run_id`, `session_id`, `delta`).
+3. **Sandbox lifecycle**: without `KEEPER_SANDBOX_URL`, `sandbox_exec` is not offered and `POST /api/sandboxes/main/reset` returns 400. With a gateway URL, `sandbox_exec` first `PUT`s the sandbox with `policy.egress_allow_hosts` (from `policy.toml`) and `credential_hosts` (host names from `secrets.toml`, never values), then `POST`s exec; `POST /api/sandboxes/main/reset` (admin) sends `DELETE` and is audited as `sandbox.reset`; the next exec re-ensures the sandbox.
+
 ## 5. Reading the server logs
 
 `keeper serve` logs to stdout. Default level is `info`; override with `RUST_LOG` (e.g. `RUST_LOG=debug` for per-request health/preflight lines, or `RUST_LOG=keeper::agent=trace`).

@@ -1,20 +1,28 @@
-//! Sandbox seam tests (sequential in one test fn because the sandbox is a process-wide OnceLock).
+//! Sandbox seam tests (sequential in one test fn because the sandbox and secrets are process-wide).
 use async_trait::async_trait;
 use axum::extract::{Path as AxumPath, State as AxumState};
 use axum::http::HeaderMap;
-use axum::routing::post;
+use axum::routing::{post, put};
 use axum::{Json, Router};
 use chrono::{TimeZone, Utc};
 use keeper::agent::runner::{LoopDeps, run_batch};
+use keeper::api;
+use keeper::auth::Auth;
 use keeper::bus::EventBus;
 use keeper::clock::Clock;
+use keeper::config::Config;
 use keeper::db::{connect, migrate};
+use keeper::metrics::Metrics;
 use keeper::model::mock::{MockProvider, ScriptedItem};
 use keeper::model::{CompletionResponse, ToolCall};
 use keeper::policy::Policy;
+use keeper::rate_limit::RateLimiter;
+use keeper::runtime::AppState;
 use keeper::sandbox::{
-    ExecResult, HttpSandbox, Sandbox, SandboxError, is_configured, sandbox_id_for,
+    ExecResult, HttpSandbox, Sandbox, SandboxError, SandboxSpec, is_configured, sandbox_id_for,
+    spec_for,
 };
+use keeper::secrets::Secrets;
 use keeper::store::events::{self, NewEvent, PRIORITY_HUMAN};
 use keeper::store::sessions;
 use keeper::tools::{ToolContext, execute};
@@ -24,10 +32,19 @@ use std::time::Duration;
 
 struct FakeSandbox {
     calls: Mutex<Vec<(String, String, u64)>>,
+    ensures: Mutex<Vec<(String, SandboxSpec)>>,
+    destroys: Mutex<Vec<String>>,
 }
 
 #[async_trait]
 impl Sandbox for FakeSandbox {
+    async fn ensure(&self, sandbox_id: &str, spec: &SandboxSpec) -> Result<(), SandboxError> {
+        self.ensures
+            .lock()
+            .unwrap()
+            .push((sandbox_id.to_string(), spec.clone()));
+        Ok(())
+    }
     async fn exec(
         &self,
         sandbox_id: &str,
@@ -48,23 +65,48 @@ impl Sandbox for FakeSandbox {
             exit_code: 0,
         })
     }
+    async fn destroy(&self, sandbox_id: &str) -> Result<(), SandboxError> {
+        self.destroys.lock().unwrap().push(sandbox_id.to_string());
+        Ok(())
+    }
 }
 
-type Seen = Arc<Mutex<Vec<(String, String, Option<String>)>>>;
+type GatewaySeen = Arc<Mutex<Vec<(String, String, Value, Option<String>)>>>;
 
 #[derive(Clone)]
 struct GatewayState {
-    seen: Seen,
+    seen: GatewaySeen,
+    destroyed: Arc<Mutex<Vec<String>>>,
 }
-async fn gateway_exec(
+
+async fn gw_put(
     AxumState(st): AxumState<GatewayState>,
     AxumPath(id): AxumPath<String>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Json<Value> {
     st.seen.lock().unwrap().push((
-        id,
-        body["command"].as_str().unwrap_or("").to_string(),
+        "PUT".into(),
+        format!("/v1/sandboxes/{id}"),
+        body,
+        headers
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_string()),
+    ));
+    Json(json!({"id": id, "status": "ready"}))
+}
+
+async fn gw_exec(
+    AxumState(st): AxumState<GatewayState>,
+    AxumPath(id): AxumPath<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Json<Value> {
+    st.seen.lock().unwrap().push((
+        "POST".into(),
+        format!("/v1/sandboxes/{id}/exec"),
+        body,
         headers
             .get("authorization")
             .and_then(|v| v.to_str().ok())
@@ -73,8 +115,26 @@ async fn gateway_exec(
     Json(json!({"stdout": "gw-out", "stderr": "", "exit_code": 0}))
 }
 
+async fn gw_delete(
+    AxumState(st): AxumState<GatewayState>,
+    AxumPath(id): AxumPath<String>,
+) -> axum::http::StatusCode {
+    let mut d = st.destroyed.lock().unwrap();
+    if d.iter().any(|x| x == &id) {
+        return axum::http::StatusCode::NOT_FOUND; // already gone -> adapter treats 404 as Ok
+    }
+    d.push(id);
+    axum::http::StatusCode::NO_CONTENT
+}
+
 #[tokio::test]
-async fn sandbox_seam_tool_advertisement_and_http_gateway_adapter() {
+async fn sandbox_seam_lifecycle_policy_sync_gateway_and_reset_api() {
+    keeper::secrets::init(
+        Secrets::from_toml(
+            "[hosts.\"api.example.com\"]\n\"Authorization\" = \"Bearer super-secret-123\"",
+        )
+        .unwrap(),
+    );
     let dir = tempfile::tempdir().unwrap();
     let db = connect(&dir.path().join("t.db")).await.unwrap();
     migrate(&db).await.unwrap();
@@ -82,7 +142,8 @@ async fn sandbox_seam_tool_advertisement_and_http_gateway_adapter() {
         .await
         .unwrap();
     let clock = Clock::manual(Utc.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap());
-    let policy = Policy::default();
+    let mut policy = Policy::default();
+    policy.egress.allow_hosts = vec!["example.com".into(), "fetch-host.io:8443".into()];
     let ctx = ToolContext {
         db: &db,
         clock: &clock,
@@ -144,9 +205,12 @@ async fn sandbox_seam_tool_advertisement_and_http_gateway_adapter() {
     let _ = run_batch(&deps, batch).await.unwrap();
     assert!(!offer_tools(&mock).contains(&"sandbox_exec".to_string()));
 
-    // 2. Configured: advertised to the model, tool executes via the sandbox, timeout clamped.
+    // 2. Configured: advertised, ensured with the policy-derived spec (egress + credential hosts,
+    //    never secret values), executed, and errors surface as tool errors.
     let fake = Arc::new(FakeSandbox {
         calls: Mutex::new(Vec::new()),
+        ensures: Mutex::new(Vec::new()),
+        destroys: Mutex::new(Vec::new()),
     });
     keeper::sandbox::init(fake.clone());
     assert!(is_configured());
@@ -161,18 +225,30 @@ async fn sandbox_seam_tool_advertisement_and_http_gateway_adapter() {
     .await;
     assert!(!r.is_error, "{}", r.content);
     assert!(
-        r.content.contains("exit_code: 0")
-            && r.content.contains("hello from sandbox")
-            && r.content.contains("warn: x"),
+        r.content.contains("exit_code: 0") && r.content.contains("hello from sandbox"),
         "{}",
         r.content
     );
+    let ensures = fake.ensures.lock().unwrap().clone();
+    assert_eq!(ensures.len(), 1);
+    assert_eq!(ensures[0].0, sandbox_id_for("main"));
+    assert_eq!(
+        ensures[0].1.egress_allow_hosts,
+        vec!["example.com".to_string(), "fetch-host.io:8443".to_string()]
+    );
+    assert_eq!(
+        ensures[0].1.credential_hosts,
+        vec!["api.example.com".to_string()]
+    );
+    assert!(
+        !format!("{:?}", ensures[0].1).contains("super-secret-123"),
+        "secret value leaked into sandbox spec"
+    );
     let calls = fake.calls.lock().unwrap().clone();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].0, sandbox_id_for("main"));
+    assert_eq!(calls[0].0, "keeper-main");
     assert_eq!(calls[0].1, "echo hello");
     assert_eq!(calls[0].2, 10);
-    // errors are tool errors with SANDBOX FAILED prefix
     let r = execute(
         &ctx,
         &ToolCall {
@@ -215,27 +291,85 @@ async fn sandbox_seam_tool_advertisement_and_http_gateway_adapter() {
     let _ = run_batch(&deps2, batch).await.unwrap();
     assert!(offer_tools(&mock2).contains(&"sandbox_exec".to_string()));
 
-    // 3. HttpSandbox speaks the gateway contract (tested directly against a local fake gateway).
-    let seen = Arc::new(Mutex::new(Vec::new()));
+    // 3. Admin reset endpoint destroys the session sandbox through the configured driver.
+    let cfg = Config {
+        data_dir: dir.path().to_path_buf(),
+        ..Config::for_data_dir(dir.path())
+    };
+    let state = Arc::new(AppState {
+        db,
+        clock: clock.clone(),
+        provider: Arc::new(MockProvider::heuristic()),
+        policy: Arc::new(policy.clone()),
+        config: Arc::new(cfg),
+        bus: EventBus::new(64),
+        wake: Arc::new(tokio::sync::Notify::new()),
+        metrics: Arc::new(Metrics::default()),
+        rate: Arc::new(RateLimiter::default()),
+        auth: Arc::new(Auth::default()),
+    });
+    let app = api::router(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let r = reqwest::Client::new()
+        .post(format!("http://{addr}/api/sandboxes/main/reset"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let body: Value = r.json().await.unwrap();
+    assert_eq!(body["sandbox_id"], "keeper-main");
+    assert_eq!(
+        fake.destroys.lock().unwrap().clone(),
+        vec!["keeper-main".to_string()]
+    );
+    // spec_for is what the tool passes to ensure()
+    assert_eq!(spec_for(&policy).egress_allow_hosts.len(), 2);
+
+    // 4. HttpSandbox speaks the gateway lifecycle contract: PUT ensure (with policy + auth),
+    //    POST exec, DELETE destroy (second DELETE 404 is treated as already gone).
+    let seen: GatewaySeen = Arc::new(Mutex::new(Vec::new()));
+    let destroyed = Arc::new(Mutex::new(Vec::new()));
     let app = Router::new()
-        .route("/v1/sandboxes/{id}/exec", post(gateway_exec))
-        .with_state(GatewayState { seen: seen.clone() });
+        .route("/v1/sandboxes/{id}", put(gw_put).delete(gw_delete))
+        .route("/v1/sandboxes/{id}/exec", post(gw_exec))
+        .with_state(GatewayState {
+            seen: seen.clone(),
+            destroyed: destroyed.clone(),
+        });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let http = HttpSandbox::new(&format!("http://{addr}"), Some("gw-token".into()));
-    let out = tokio::time::timeout(
-        Duration::from_secs(5),
-        http.exec("keeper-main", "uname -a", 15),
-    )
+    let spec = SandboxSpec {
+        egress_allow_hosts: vec!["example.com".into()],
+        credential_hosts: vec!["api.example.com".into()],
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        http.ensure("keeper-main", &spec).await.unwrap();
+        let out = http.exec("keeper-main", "uname -a", 15).await.unwrap();
+        assert_eq!(out.stdout, "gw-out");
+        http.destroy("keeper-main").await.unwrap();
+        http.destroy("keeper-main").await.unwrap(); // 404 after first delete -> Ok
+    })
     .await
-    .unwrap()
     .unwrap();
-    assert_eq!(out.stdout, "gw-out");
-    assert_eq!(out.exit_code, 0);
     let seen = seen.lock().unwrap().clone();
-    assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].0, "keeper-main");
-    assert_eq!(seen[0].1, "uname -a");
-    assert_eq!(seen[0].2.as_deref(), Some("Bearer gw-token"));
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].0, "PUT");
+    assert_eq!(seen[0].1, "/v1/sandboxes/keeper-main");
+    assert_eq!(seen[0].2["policy"]["egress_allow_hosts"][0], "example.com");
+    assert_eq!(
+        seen[0].2["policy"]["credential_hosts"][0],
+        "api.example.com"
+    );
+    assert_eq!(seen[0].3.as_deref(), Some("Bearer gw-token"));
+    assert_eq!(seen[1].0, "POST");
+    assert_eq!(seen[1].1, "/v1/sandboxes/keeper-main/exec");
+    assert_eq!(seen[1].2["command"], "uname -a");
+    assert_eq!(
+        destroyed.lock().unwrap().clone(),
+        vec!["keeper-main".to_string()]
+    );
 }

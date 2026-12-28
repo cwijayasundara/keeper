@@ -135,9 +135,23 @@ Goals are first-class rows (`goals`, `goal_snapshots`) scored by **deterministic
 - **Goal metric** `acted_on_ratio` = acted / (acted + dismissed) — seeded as the goal “Check-ins earn attention”.
 - **Online evals summary**: `GET /api/evals/summary` → run outcomes (messaged vs quiet, avg model calls/steps), tool error rate, approval rate, engagement (acted/dismissed/unrated + ratio), token/cost totals and per-run cost, memory size, goals on/off track. Shown on the Control page under *Quality & outcomes*.
 
+### Token streaming
+
+- `Provider::stream(req, on_delta)` sits beside `complete`. **rig** uses its native streaming path (`model.stream(req)` → `Streamed<Completion>` → `finish()`), so the OpenAI-compatible wire sends `stream: true` and decodes SSE token deltas; `MockProvider` splits the reply on word boundaries (optional `KEEPER_MOCK_DELAY_MS` per chunk for demos; default 0 so benchmarks are unaffected).
+- The runner calls `provider.stream` for every model call; each delta is broadcast on the existing SSE stream as `message_delta {run_id, session_id, delta}`. Dream runs never stream (they never message the user). When the run finishes, the persisted assistant message + outbox row are still the source of truth.
+- `RetryingProvider::stream` retries only while **no delta has been emitted**; a failure after tokens were sent is surfaced instead of retried (tokens cannot be unsent).
+- Threads renders a live streaming bubble per active run (`streaming…` + cursor) and drops it once `run_finished` arrives and the persisted message appears.
+- `/api/runs/{id}` steps still record the single model step with full output; `message_delta` is transient UI state.
+
 ### Sandbox seam (Phase 1)
 
-`--sandbox-url` / `KEEPER_SANDBOX_URL` (plus optional `--sandbox-token`) points Keeper at a sandbox gateway (e.g. an OpenShell gateway adapter). Contract: `POST {base}/v1/sandboxes/{session_id}/exec {"command","timeout_secs"}` → `{"stdout","stderr","exit_code"}`. When configured, `sandbox_exec` is advertised to the model and streams output through `secrets.redact()`; when not configured the tool is neither advertised nor executable. The `sandbox::Sandbox` trait is the swap point for OpenShell / Firecracker / gVisor drivers (see `docs/production-readiness.md`).
+`--sandbox-url` / `KEEPER_SANDBOX_URL` (plus optional `--sandbox-token`) points Keeper at a sandbox gateway (an OpenShell gateway adapter / shim). Lifecycle contract:
+
+- `PUT {base}/v1/sandboxes/{id}` `{"name": id, "policy": {"egress_allow_hosts": [...], "credential_hosts": [...]}}` — idempotent ensure; policy is derived from `policy.toml` `[egress] allow_hosts` and the **host names only** (never secret values) from `secrets.toml`.
+- `POST {base}/v1/sandboxes/{id}/exec` `{"command", "timeout_secs"}` → `{"stdout", "stderr", "exit_code"}`.
+- `DELETE {base}/v1/sandboxes/{id}` — destroy (2xx or 404 = ok). Admin API: `POST /api/sandboxes/{session_id}/reset` destroys the session's sandbox; the next `sandbox_exec` recreates it.
+
+When configured, `sandbox_exec` is advertised to the model, calls `ensure` (policy sync) before every exec, truncates/redacts output; when not configured the tool is neither advertised nor executable. The `sandbox::Sandbox` trait is the swap point for OpenShell / Firecracker / gVisor drivers (see `docs/production-readiness.md`).
 
 ### Web access (`web_search`, `web_fetch`)
 

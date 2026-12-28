@@ -184,7 +184,17 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
 
         let req = context::request(system.clone(), history.clone(), tools.clone());
         let started = Instant::now();
-        let resp = match deps.provider.complete(&req).await {
+        // Live token streaming: text deltas are broadcast as `message_delta` events while the
+        // run is in flight (dream runs never stream — they never message the user).
+        let on_delta = |delta: &str| {
+            if !is_dream && !delta.is_empty() {
+                deps.bus.publish(
+                    "message_delta",
+                    json!({"run_id": run.id, "session_id": session_id, "delta": delta}),
+                );
+            }
+        };
+        let resp = match deps.provider.stream(&req, &on_delta).await {
             Ok(r) => r,
             Err(e) => {
                 let err = format!("provider_error: {e}");

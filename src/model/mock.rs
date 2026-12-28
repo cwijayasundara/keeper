@@ -89,9 +89,31 @@ fn heuristic_response(req: &CompletionRequest) -> CompletionResponse {
     }
 }
 
-#[async_trait]
-impl Provider for MockProvider {
-    async fn complete(&self, req: &CompletionRequest) -> Result<CompletionResponse, ProviderError> {
+fn chunks(text: &str) -> Vec<&str> {
+    // Split on word boundaries keeping trailing spaces so joining reproduces the text exactly.
+    let mut out = Vec::new();
+    let mut start = 0;
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b' ' || bytes[i] == b'\n' {
+            while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\n') {
+                i += 1;
+            }
+            out.push(&text[start..i]);
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    if start < text.len() {
+        out.push(&text[start..]);
+    }
+    out
+}
+
+impl MockProvider {
+    fn next(&self, req: &CompletionRequest) -> Result<CompletionResponse, ProviderError> {
         self.requests.lock().unwrap().push(req.clone());
         match &self.mode {
             Mode::Heuristic => Ok(heuristic_response(req)),
@@ -107,6 +129,36 @@ impl Provider for MockProvider {
                 }
             }
         }
+    }
+}
+
+#[async_trait]
+impl Provider for MockProvider {
+    async fn complete(&self, req: &CompletionRequest) -> Result<CompletionResponse, ProviderError> {
+        self.next(req)
+    }
+
+    async fn stream(
+        &self,
+        req: &CompletionRequest,
+        on_delta: &(dyn Fn(&str) + Send + Sync),
+    ) -> Result<CompletionResponse, ProviderError> {
+        static DELAY_MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        let delay = *DELAY_MS.get_or_init(|| {
+            std::env::var("KEEPER_MOCK_DELAY_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0)
+        });
+        let resp = self.next(req)?;
+        let parts = chunks(&resp.text);
+        for (i, chunk) in parts.iter().enumerate() {
+            if delay > 0 && i > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+            }
+            on_delta(chunk);
+        }
+        Ok(resp)
     }
 
     fn name(&self) -> &str {

@@ -674,6 +674,10 @@ pub async fn execute(ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
                 );
             };
             let id = crate::sandbox::sandbox_id_for(ctx.session_id);
+            let spec = crate::sandbox::spec_for(ctx.policy);
+            if let Err(e) = sb.ensure(&id, &spec).await {
+                return ToolResult::err(format!("SANDBOX FAILED: {e}"));
+            }
             let timeout = args.timeout_secs.unwrap_or(30).clamp(1, 120);
             match sb.exec(&id, &args.command, timeout).await {
                 Ok(res) => {

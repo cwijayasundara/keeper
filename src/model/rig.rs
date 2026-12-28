@@ -149,40 +149,68 @@ fn to_rig_request(req: &CompletionRequest) -> Result<RigRequest, ProviderError> 
     Ok(r)
 }
 
+fn map_response(
+    resp: &rig::completion::CompletionResponse,
+) -> Result<CompletionResponse, ProviderError> {
+    let text = AssistantContent::concat_text(&resp.choice);
+    let tool_calls: Vec<ToolCall> = resp
+        .choice
+        .iter()
+        .filter_map(AssistantContent::as_tool_call)
+        .map(|tc| ToolCall {
+            id: tc.id.to_string(),
+            name: tc.function.name.to_string(),
+            args: tc.function.arguments_value(),
+        })
+        .collect();
+    if let Some(error) = &resp.error
+        && tool_calls.is_empty()
+    {
+        return Err(map_rig_error(format!("turn failed: {error}")));
+    }
+    if resp.choice.is_empty() && tool_calls.is_empty() && text.is_empty() {
+        return Ok(CompletionResponse::silent());
+    }
+    Ok(CompletionResponse {
+        text,
+        tool_calls,
+        usage: Usage {
+            input_tokens: resp.usage.input_tokens.unwrap_or(0) as u32,
+            output_tokens: resp.usage.output_tokens.unwrap_or(0) as u32,
+        },
+    })
+}
+
 #[async_trait]
 impl Provider for RigProvider {
     async fn complete(&self, req: &CompletionRequest) -> Result<CompletionResponse, ProviderError> {
         let rig_req = to_rig_request(req)?;
         let resp = self.model.call(rig_req).await.map_err(map_rig_error)?;
+        map_response(&resp)
+    }
 
-        let text = AssistantContent::concat_text(&resp.choice);
-        let tool_calls: Vec<ToolCall> = resp
-            .choice
-            .iter()
-            .filter_map(AssistantContent::as_tool_call)
-            .map(|tc| ToolCall {
-                id: tc.id.to_string(),
-                name: tc.function.name.to_string(),
-                args: tc.function.arguments_value(),
-            })
-            .collect();
-
-        if let Some(error) = &resp.error
-            && tool_calls.is_empty()
-        {
-            return Err(map_rig_error(format!("turn failed: {error}")));
+    async fn stream(
+        &self,
+        req: &CompletionRequest,
+        on_delta: &(dyn Fn(&str) + Send + Sync),
+    ) -> Result<CompletionResponse, ProviderError> {
+        use futures_util::StreamExt;
+        use rig::streaming::{Item, StreamEvent};
+        let rig_req = to_rig_request(req)?;
+        let mut streamed = self.model.stream(rig_req).map_err(map_rig_error)?;
+        while let Some(item) = streamed.next().await {
+            match item {
+                Ok(Item::Event(StreamEvent::Text { text, .. })) => {
+                    if !text.is_empty() {
+                        on_delta(&text);
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => return Err(map_rig_error(e)),
+            }
         }
-        if resp.choice.is_empty() && tool_calls.is_empty() && text.is_empty() {
-            return Ok(CompletionResponse::silent());
-        }
-        Ok(CompletionResponse {
-            text,
-            tool_calls,
-            usage: Usage {
-                input_tokens: resp.usage.input_tokens.unwrap_or(0) as u32,
-                output_tokens: resp.usage.output_tokens.unwrap_or(0) as u32,
-            },
-        })
+        let resp = streamed.finish().await.map_err(map_rig_error)?;
+        map_response(&resp)
     }
 
     fn name(&self) -> &str {

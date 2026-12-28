@@ -1203,6 +1203,34 @@ pub async fn evals_summary(State(state): State<Arc<AppState>>) -> Result<Json<Va
     })))
 }
 
+/// Destroy a session's sandbox (next sandbox_exec recreates it from policy).
+pub async fn sandbox_reset(
+    State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
+    Path(session_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let Some(sb) = crate::sandbox::global() else {
+        return Err(ApiError::bad(
+            "sandbox is not configured (set KEEPER_SANDBOX_URL)",
+        ));
+    };
+    let sandbox_id = crate::sandbox::sandbox_id_for(&session_id);
+    if let Err(e) = sb.destroy(&sandbox_id).await {
+        return Err(ApiError::bad(format!("sandbox destroy failed: {e}")));
+    }
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "sandbox.reset",
+        &session_id,
+        json!({"sandbox_id": sandbox_id}),
+    )
+    .await;
+    Ok(Json(json!({"ok": true, "sandbox_id": sandbox_id})))
+}
+
 pub async fn audit_list(
     State(state): State<Arc<AppState>>,
     Query(q): Query<std::collections::HashMap<String, String>>,

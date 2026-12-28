@@ -150,5 +150,17 @@ impl ProviderError {
 #[async_trait]
 pub trait Provider: Send + Sync {
     async fn complete(&self, req: &CompletionRequest) -> Result<CompletionResponse, ProviderError>;
+
+    /// Like `complete`, but reports text deltas through `on_delta` as they arrive.
+    /// Providers without native streaming fall back to a single non-streamed call.
+    async fn stream(
+        &self,
+        req: &CompletionRequest,
+        on_delta: &(dyn Fn(&str) + Send + Sync),
+    ) -> Result<CompletionResponse, ProviderError> {
+        let _ = on_delta;
+        self.complete(req).await
+    }
+
     fn name(&self) -> &str;
 }

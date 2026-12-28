@@ -8,6 +8,21 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+/// Policy handed to the sandbox gateway on create: which hosts may be reached and which may
+/// receive proxy-injected credentials (names only, never secret values).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct SandboxSpec {
+    pub egress_allow_hosts: Vec<String>,
+    pub credential_hosts: Vec<String>,
+}
+
+pub fn spec_for(policy: &crate::policy::Policy) -> SandboxSpec {
+    SandboxSpec {
+        egress_allow_hosts: policy.egress.allow_hosts.clone(),
+        credential_hosts: crate::secrets::hosts(),
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ExecResult {
     pub stdout: String,
@@ -23,12 +38,22 @@ pub enum SandboxError {
 
 #[async_trait]
 pub trait Sandbox: Send + Sync {
+    /// Idempotently create / update the sandbox (and its policy) before use.
+    async fn ensure(&self, _sandbox_id: &str, _spec: &SandboxSpec) -> Result<(), SandboxError> {
+        Ok(())
+    }
+
     async fn exec(
         &self,
         sandbox_id: &str,
         command: &str,
         timeout_secs: u64,
     ) -> Result<ExecResult, SandboxError>;
+
+    /// Tear the sandbox down. Treating "already gone" as success is expected.
+    async fn destroy(&self, _sandbox_id: &str) -> Result<(), SandboxError> {
+        Ok(())
+    }
 }
 
 pub struct HttpSandbox {
@@ -52,6 +77,55 @@ impl HttpSandbox {
 
 #[async_trait]
 impl Sandbox for HttpSandbox {
+    /// Gateway contract: PUT {base}/v1/sandboxes/{id}
+    ///   {"name": id, "policy": {"egress_allow_hosts": [...], "credential_hosts": [...]}}
+    /// Idempotent: 2xx means created/updated.
+    async fn ensure(&self, sandbox_id: &str, spec: &SandboxSpec) -> Result<(), SandboxError> {
+        let url = format!("{}/v1/sandboxes/{}", self.base, sandbox_id);
+        let mut req = self.client.put(&url).json(&serde_json::json!({
+            "name": sandbox_id,
+            "policy": {
+                "egress_allow_hosts": spec.egress_allow_hosts,
+                "credential_hosts": spec.credential_hosts,
+            }
+        }));
+        if let Some(tok) = &self.api_token {
+            req = req.bearer_auth(tok);
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| SandboxError::Failed(format!("sandbox gateway unreachable: {e}")))?;
+        if !resp.status().is_success() {
+            return Err(SandboxError::Failed(format!(
+                "sandbox gateway returned HTTP {} on ensure",
+                resp.status().as_u16()
+            )));
+        }
+        Ok(())
+    }
+
+    /// Gateway contract: DELETE {base}/v1/sandboxes/{id}; 2xx or 404 (already gone) is success.
+    async fn destroy(&self, sandbox_id: &str) -> Result<(), SandboxError> {
+        let url = format!("{}/v1/sandboxes/{}", self.base, sandbox_id);
+        let mut req = self.client.delete(&url);
+        if let Some(tok) = &self.api_token {
+            req = req.bearer_auth(tok);
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| SandboxError::Failed(format!("sandbox gateway unreachable: {e}")))?;
+        let status = resp.status().as_u16();
+        if resp.status().is_success() || status == 404 {
+            Ok(())
+        } else {
+            Err(SandboxError::Failed(format!(
+                "sandbox gateway returned HTTP {status} on destroy"
+            )))
+        }
+    }
+
     async fn exec(
         &self,
         sandbox_id: &str,

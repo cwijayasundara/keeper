@@ -52,6 +52,14 @@ impl Secrets {
         self.by_host.get(&host).cloned().unwrap_or_default()
     }
 
+    /// Configured host names (no values) — used to tell a sandbox gateway which hosts it may
+    /// inject credentials for.
+    pub fn hosts(&self) -> Vec<String> {
+        let mut hosts: Vec<String> = self.by_host.keys().cloned().collect();
+        hosts.sort();
+        hosts
+    }
+
     /// Remove any secret value from text before it can be logged or shown to the model.
     pub fn redact(&self, text: &str) -> String {
         let mut out = text.to_string();
@@ -103,4 +111,8 @@ pub fn global() -> &'static Secrets {
 
 pub fn headers_for_url(url: &str) -> Vec<(String, String)> {
     global().headers_for_url(url)
+}
+
+pub fn hosts() -> Vec<String> {
+    global().hosts()
 }

@@ -18,6 +18,7 @@ export const EVENT_KINDS = [
   "resync",
   "session_created",
   "message",
+  "message_delta",
   "event_enqueued",
   "run_started",
   "step",
