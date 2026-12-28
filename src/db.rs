@@ -1,0 +1,54 @@
+use anyhow::Context;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+use sqlx::SqlitePool;
+use std::path::Path;
+use std::time::Duration;
+
+pub type Db = SqlitePool;
+
+const DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, kind TEXT NOT NULL, session_id TEXT, priority INTEGER NOT NULL, payload TEXT NOT NULL, dedupe_key TEXT UNIQUE, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, run_id TEXT, created_at INTEGER NOT NULL, claimed_at INTEGER);
+CREATE TABLE IF NOT EXISTS timers(id TEXT PRIMARY KEY, kind TEXT NOT NULL, action TEXT NOT NULL, prompt TEXT NOT NULL, session_id TEXT, fire_at INTEGER NOT NULL, cron TEXT, status TEXT NOT NULL DEFAULT 'active', seeded INTEGER NOT NULL DEFAULT 0, created_by_run TEXT, created_at INTEGER NOT NULL, last_fired_at INTEGER);
+CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL, last_active_at INTEGER NOT NULL, summary TEXT, pending_tool TEXT);
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, run_id TEXT, role TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, trigger TEXT NOT NULL, status TEXT NOT NULL, outcome TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, model_calls INTEGER NOT NULL DEFAULT 0, steps_count INTEGER NOT NULL DEFAULT 0, error TEXT);
+CREATE TABLE IF NOT EXISTS steps(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, input TEXT, output TEXT, outcome TEXT, duration_ms INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, run_id TEXT NOT NULL, tool TEXT NOT NULL, args TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', decided_at INTEGER, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, session_id TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, delivered_at INTEGER);
+CREATE TABLE IF NOT EXISTS memory_files(path TEXT PRIMARY KEY, content TEXT NOT NULL, version INTEGER NOT NULL, updated_at INTEGER NOT NULL, updated_by_run TEXT);
+CREATE TABLE IF NOT EXISTS memory_versions(path TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, run_id TEXT, created_at INTEGER NOT NULL, PRIMARY KEY(path, version));
+CREATE TABLE IF NOT EXISTS workspace_notes(name TEXT PRIMARY KEY, content TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sent_reminders(id INTEGER PRIMARY KEY AUTOINCREMENT, commitment TEXT NOT NULL, note TEXT NOT NULL, sent_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_events_status_session ON events(status, session_id, priority);
+CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
+CREATE INDEX IF NOT EXISTS idx_runs_session_status ON runs(session_id, status);
+CREATE INDEX IF NOT EXISTS idx_steps_run_seq ON steps(run_id, seq);
+CREATE INDEX IF NOT EXISTS idx_steps_kind_created ON steps(kind, created_at);
+CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status, id);
+CREATE INDEX IF NOT EXISTS idx_timers_status_fire ON timers(status, fire_at);
+CREATE INDEX IF NOT EXISTS idx_approvals_session_status ON approvals(session_id, status);
+"#;
+
+pub async fn connect(path: &Path) -> anyhow::Result<Db> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    let opts = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
+        .busy_timeout(Duration::from_millis(5000))
+        .foreign_keys(true);
+    SqlitePoolOptions::new()
+        .max_connections(4)
+        .connect_with(opts)
+        .await
+        .with_context(|| format!("connect sqlite at {}", path.display()))
+}
+
+pub async fn migrate(db: &Db) -> anyhow::Result<()> {
+    sqlx::raw_sql(DDL).execute(db).await?;
+    Ok(())
+}
