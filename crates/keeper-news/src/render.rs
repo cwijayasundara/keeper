@@ -1,5 +1,5 @@
 //! Digest plan parsing + self-contained HTML/Markdown rendering.
-use crate::news::settings::NewsSettings;
+use crate::settings::NewsSettings;
 use crate::store::news_items::NewsItem;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -73,7 +73,7 @@ pub fn escape_html(s: &str) -> String {
 }
 
 fn safe_url(u: &str) -> Option<String> {
-    crate::news::url::canonical(u, None)
+    crate::url::canonical(u, None)
 }
 
 /// Parse and validate a model reply into a plan. Strips code fences/prose around the first JSON

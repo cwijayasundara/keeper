@@ -1,12 +1,12 @@
 //! Deterministic source polling: fetch → parse/discover → canonicalize → dedupe → store.
-use crate::bus::EventBus;
-use crate::db::Db;
-use crate::news::parse::{RawItem, discover_feed_links, extract_html_items, parse_feed};
-use crate::news::url::canonical;
+use crate::parse::{RawItem, discover_feed_links, extract_html_items, parse_feed};
 use crate::store::news_items::{self, NewNewsItem};
 use crate::store::sources::{self, Source};
-use crate::web::net::{FetchOptions, Page, fetch_with_options};
+use crate::url::canonical;
 use futures_util::stream::{self, StreamExt};
+use keeper_core::bus::EventBus;
+use keeper_core::db::Db;
+use keeper_web::net::{FetchOptions, Page, fetch_with_options};
 use serde::Serialize;
 use serde_json::json;
 

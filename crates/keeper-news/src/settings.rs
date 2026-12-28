@@ -1,6 +1,6 @@
 //! News watcher settings persisted in `meta` under `news.settings`.
-use crate::db::Db;
-use crate::store::meta;
+use keeper_core::db::Db;
+use keeper_core::store::meta;
 use serde::{Deserialize, Serialize};
 
 pub const SETTINGS_KEY: &str = "news.settings";

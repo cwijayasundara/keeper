@@ -1,5 +1,5 @@
 //! Daily briefs (HTML + Markdown) keyed by local date.
-use crate::db::Db;
+use keeper_core::db::Db;
 use serde::Serialize;
 use sqlx::FromRow;
 
@@ -78,7 +78,7 @@ pub async fn exists_date(db: &Db, date: &str) -> anyhow::Result<bool> {
 /// Insert or update the single digest row for `digest_date`. Updates preserve `id`,
 /// `created_at` and `outbox_id`. Returns the stored row and whether it was inserted.
 pub async fn upsert(db: &Db, d: NewDigest, now: i64) -> anyhow::Result<(Digest, bool)> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let existing: Option<(String, Option<i64>)> =
         sqlx::query_as("SELECT id, outbox_id FROM digests WHERE digest_date=?")
@@ -145,7 +145,7 @@ pub async fn upsert(db: &Db, d: NewDigest, now: i64) -> anyhow::Result<(Digest, 
 }
 
 pub async fn set_outbox(db: &Db, date: &str, outbox_id: i64) -> anyhow::Result<()> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     sqlx::query("UPDATE digests SET outbox_id=? WHERE digest_date=?")
         .bind(outbox_id)
         .bind(date)
@@ -160,7 +160,7 @@ pub async fn set_items(
     digest_id: &str,
     items: &[(i64, Option<i64>)],
 ) -> anyhow::Result<()> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("DELETE FROM digest_items WHERE digest_id=?")
         .bind(digest_id)

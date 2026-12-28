@@ -1,14 +1,15 @@
 //! Daily brief generation: collect the last 24h of items, ask the model for a strict JSON plan,
 //! render HTML/Markdown (deterministic fallback), persist, write the standalone HTML file, and
 //! push the Markdown brief to the outbox (once per content change).
-use crate::news::render::{RenderInput, parse_model_plan, render_digest};
-use crate::news::settings::{NewsSettings, load_settings, parse_digest_time};
-use crate::runtime::AppState;
+use crate::render::{RenderInput, parse_model_plan, render_digest};
+use crate::settings::{NewsSettings, load_settings, parse_digest_time};
 use crate::store::digests::{self, Digest, NewDigest};
 use crate::store::news_items::{self, NewsItem};
-use crate::store::runs::{self, NewStep};
-use crate::store::{outbox, sources};
+use crate::store::sources;
 use chrono::{DateTime, Timelike, Utc};
+use keeper_core::runtime::AppState;
+use keeper_core::store::outbox;
+use keeper_core::store::runs::{self, NewStep};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use std::collections::HashMap;
@@ -56,7 +57,7 @@ pub fn local_date_time(now_ms: i64, tz_offset_minutes: i64) -> (String, u32) {
 /// `Some(local_date)` when today's digest time has passed in the configured offset and no digest
 /// exists for that local date yet (catch-up after downtime works because only the date matters).
 pub async fn due_digest_date(
-    db: &crate::db::Db,
+    db: &keeper_core::db::Db,
     now_ms: i64,
     settings: &NewsSettings,
 ) -> anyhow::Result<Option<String>> {
@@ -132,9 +133,9 @@ async fn generate_locked(state: &AppState, date: &str, now: i64) -> anyhow::Resu
         fallback_reason = Some("no new items in the window".into());
     } else {
         let prompt = build_user_prompt(date, &items, &names, &settings);
-        let req = crate::model::CompletionRequest {
+        let req = keeper_core::model::CompletionRequest {
             system: NEWS_EDITOR_SYSTEM.to_string(),
-            messages: vec![crate::model::ChatMessage::user(prompt)],
+            messages: vec![keeper_core::model::ChatMessage::user(prompt)],
             tools: Vec::new(),
         };
         let step_input =
@@ -256,7 +257,7 @@ async fn generate_locked(state: &AppState, date: &str, now: i64) -> anyhow::Resu
     } else {
         "messaged"
     };
-    let cost = crate::policy::call_cost(&state.policy.pricing, input_tokens, output_tokens);
+    let cost = keeper_core::policy::call_cost(&state.policy.pricing, input_tokens, output_tokens);
     runs::finish_usage(
         db,
         &run.id,

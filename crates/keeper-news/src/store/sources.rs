@@ -1,5 +1,5 @@
 //! Monitored website sources (news watcher).
-use crate::db::Db;
+use keeper_core::db::Db;
 use serde::Serialize;
 use sqlx::FromRow;
 
@@ -50,7 +50,7 @@ fn clean_opt(v: &Option<String>) -> Option<String> {
 }
 
 pub async fn create(db: &Db, s: NewSource, now: i64) -> anyhow::Result<Source> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
     let kind = s.kind.as_deref().unwrap_or("auto").to_string();
     sqlx::query(
@@ -104,7 +104,7 @@ pub async fn list(db: &Db) -> anyhow::Result<Vec<Source>> {
 }
 
 pub async fn update(db: &Db, id: &str, s: &NewSource, now: i64) -> anyhow::Result<Option<Source>> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     let kind = s.kind.as_deref().unwrap_or("auto").to_string();
     let res = sqlx::query(
         "UPDATE sources SET name=?, url=?, kind=?, category=?, enabled=?, fetch_interval_minutes=?, max_items=?, item_selector=?, include_pattern=?, updated_at=? WHERE id=?",
@@ -130,7 +130,7 @@ pub async fn update(db: &Db, id: &str, s: &NewSource, now: i64) -> anyhow::Resul
 
 /// Delete a source and (cascade) its items and any digest_items rows pointing at those items.
 pub async fn delete(db: &Db, id: &str) -> anyhow::Result<bool> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
         "DELETE FROM digest_items WHERE item_id IN (SELECT id FROM news_items WHERE source_id=?)",
@@ -174,7 +174,7 @@ pub async fn mark_polled(
     kind: Option<&str>,
     now: i64,
 ) -> anyhow::Result<()> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     sqlx::query(
         "UPDATE sources SET last_polled_at=?, last_status=?, last_error=?, last_new_count=?,
             feed_url=COALESCE(?, feed_url), kind=COALESCE(?, kind), updated_at=? WHERE id=?",

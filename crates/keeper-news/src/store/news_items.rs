@@ -1,5 +1,5 @@
 //! Extracted news items (deduped by canonical URL).
-use crate::db::Db;
+use keeper_core::db::Db;
 use serde::Serialize;
 use sqlx::FromRow;
 
@@ -71,7 +71,7 @@ pub async fn insert_ignore(
     if items.is_empty() {
         return Ok(Vec::new());
     }
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let mut inserted = Vec::new();
     for it in items {
@@ -147,7 +147,7 @@ pub async fn list(db: &Db, f: &ItemFilter) -> anyhow::Result<Vec<NewsItem>> {
 
 /// Mark one item read (`read_at=now`) or unread (`read_at=NULL`).
 pub async fn set_read(db: &Db, id: i64, read: bool, now: i64) -> anyhow::Result<Option<NewsItem>> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     let res = sqlx::query("UPDATE news_items SET read_at=? WHERE id=?")
         .bind(if read { Some(now) } else { None })
         .bind(id)
@@ -160,7 +160,7 @@ pub async fn set_read(db: &Db, id: i64, read: bool, now: i64) -> anyhow::Result<
 }
 
 pub async fn mark_all_read(db: &Db, source_id: Option<&str>, now: i64) -> anyhow::Result<u64> {
-    let _w = crate::db::write_guard().await;
+    let _w = keeper_core::db::write_guard().await;
     let res = match source_id {
         Some(sid) => {
             sqlx::query("UPDATE news_items SET read_at=? WHERE read_at IS NULL AND source_id=?")

@@ -295,7 +295,7 @@ pub fn extract_html_items(
         {
             continue;
         }
-        let Some(canon) = crate::news::url::canonical(href, Some(base_url)) else {
+        let Some(canon) = crate::url::canonical(href, Some(base_url)) else {
             continue;
         };
         let Ok(parsed) = Url::parse(&canon) else {
