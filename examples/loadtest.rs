@@ -17,6 +17,8 @@ struct Args {
     concurrency: usize,
     count: usize,
     sse_clients: usize,
+    message: String,
+    deadline_secs: u64,
 }
 
 fn parse_args() -> Args {
@@ -26,6 +28,8 @@ fn parse_args() -> Args {
         concurrency: 1000,
         count: 1000,
         sse_clients: 200,
+        message: "load message {i}".into(),
+        deadline_secs: 300,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -36,6 +40,8 @@ fn parse_args() -> Args {
             "--concurrency" => a.concurrency = val.parse().unwrap_or(a.concurrency),
             "--count" => a.count = val.parse().unwrap_or(a.count),
             "--sse-clients" => a.sse_clients = val.parse().unwrap_or(a.sse_clients),
+            "--message" => a.message = val,
+            "--deadline-secs" => a.deadline_secs = val.parse().unwrap_or(a.deadline_secs),
             _ => {}
         }
     }
@@ -62,6 +68,10 @@ fn report(label: &str, latencies_ms: &mut [f64], errors: u64) {
         pct(latencies_ms, 0.99),
         latencies_ms.last().copied().unwrap_or(0.0),
     );
+}
+
+fn msg_text(template: &str, i: usize) -> String {
+    template.replace("{i}", &i.to_string())
 }
 
 fn client() -> reqwest::Client {
@@ -120,6 +130,7 @@ async fn run_posts(
     ids: &[String],
     concurrency: usize,
     repeat: usize,
+    template: &str,
 ) -> (Vec<f64>, u64, Duration) {
     let sem = Arc::new(Semaphore::new(concurrency));
     let errors = Arc::new(AtomicU64::new(0));
@@ -132,10 +143,11 @@ async fn run_posts(
             let sid = sid.clone();
             let sem = sem.clone();
             let errors = errors.clone();
+            let text = msg_text(template, i * repeat + r);
             set.spawn(async move {
                 let _permit = sem.acquire().await.unwrap();
                 let t = Instant::now();
-                let res = post(&c, &base, &sid, &format!("load message {i}-{r}")).await;
+                let res = post(&c, &base, &sid, &text).await;
                 if res.is_err() {
                     errors.fetch_add(1, Ordering::Relaxed);
                 }
@@ -153,7 +165,8 @@ async fn run_posts(
 async fn scenario_http_post(args: &Args) {
     let c = client();
     let ids = create_sessions(&c, &args.base, args.count).await;
-    let (mut lat, errors, elapsed) = run_posts(&c, &args.base, &ids, args.concurrency, 1).await;
+    let (mut lat, errors, elapsed) =
+        run_posts(&c, &args.base, &ids, args.concurrency, 1, &args.message).await;
     let n = lat.len();
     report("http-post", &mut lat, errors);
     println!(
@@ -167,7 +180,7 @@ async fn scenario_http_read(args: &Args) {
     let c = client();
     let ids = create_sessions(&c, &args.base, args.count).await;
     // one message per session so the session has content to read
-    run_posts(&c, &args.base, &ids, args.concurrency, 1).await;
+    run_posts(&c, &args.base, &ids, args.concurrency, 1, &args.message).await;
     let sem = Arc::new(Semaphore::new(args.concurrency));
     let errors = Arc::new(AtomicU64::new(0));
     let mut set = tokio::task::JoinSet::new();
@@ -222,6 +235,7 @@ async fn scenario_e2e(args: &Args) {
         String,
         Instant,
     >::new()));
+    let template = args.message.clone();
     for (i, sid) in ids.iter().enumerate() {
         let c = c.clone();
         let base = args.base.clone();
@@ -229,13 +243,11 @@ async fn scenario_e2e(args: &Args) {
         let sem = sem.clone();
         let errors = errors.clone();
         let posted_at = posted_at.clone();
+        let text = msg_text(&template, i);
         set.spawn(async move {
             let _permit = sem.acquire().await.unwrap();
             let t = Instant::now();
-            if post(&c, &base, &sid, &format!("e2e message {i}"))
-                .await
-                .is_err()
-            {
+            if post(&c, &base, &sid, &text).await.is_err() {
                 errors.fetch_add(1, Ordering::Relaxed);
             }
             posted_at.lock().await.insert(sid, t);
@@ -251,7 +263,7 @@ async fn scenario_e2e(args: &Args) {
     // Poll runs until every session has a terminal run.
     let mut done_at: std::collections::HashMap<String, Instant> = std::collections::HashMap::new();
     let terminal = ["done", "failed", "aborted", "deferred", "interrupted"];
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + Duration::from_secs(args.deadline_secs);
     while Instant::now() < deadline {
         let runs: Vec<Value> = c
             .get(format!("{}/api/runs?limit={}", args.base, args.count + 16))
@@ -294,8 +306,45 @@ async fn scenario_e2e(args: &Args) {
         total.as_secs_f64(),
         done_at.len() as f64 / total.as_secs_f64()
     );
+    // Final pass over the newest runs for this round: status breakdown, model calls, sample error.
+    let final_runs: Vec<Value> = match c
+        .get(format!("{}/api/runs?limit={}", args.base, args.count + 16))
+        .send()
+        .await
+    {
+        Ok(resp) => resp.json().await.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    let mut by_status: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut model_calls: i64 = 0;
+    let mut sample_error: Option<String> = None;
+    for r in &final_runs {
+        let sid = r["session_id"].as_str().unwrap_or("");
+        if !idset.contains(sid) {
+            continue;
+        }
+        let st = format!(
+            "{} / {}",
+            r["status"].as_str().unwrap_or("?"),
+            r["outcome"].as_str().unwrap_or("-")
+        );
+        *by_status.entry(st).or_default() += 1;
+        model_calls += r["model_calls"].as_i64().unwrap_or(0);
+        if sample_error.is_none() && r["error"].is_string() {
+            sample_error = Some(format!("{}: {}", sid, r["error"].as_str().unwrap_or("")));
+        }
+    }
     println!(
-        "  message -> run-complete latency (20ms poll granularity): p50={:.0}ms p95={:.0}ms p99={:.0}ms max={:.0}ms",
+        "  status breakdown: {:?}  total_model_calls={model_calls}  avg_calls_per_run={:.2}",
+        by_status,
+        model_calls as f64 / done_at.len().max(1) as f64
+    );
+    if let Some(e) = sample_error {
+        println!("  sample error: {e}");
+    }
+    println!(
+        "  message -> run-complete latency (25ms poll granularity): p50={:.0}ms p95={:.0}ms p99={:.0}ms max={:.0}ms",
         pct(&e2e, 0.50),
         pct(&e2e, 0.95),
         pct(&e2e, 0.99),
@@ -332,7 +381,8 @@ async fn scenario_sse(args: &Args) {
     }
     // let the SSE connections establish
     tokio::time::sleep(Duration::from_millis(800)).await;
-    let (mut lat, errors, elapsed) = run_posts(&c, &args.base, &ids, args.concurrency, 1).await;
+    let (mut lat, errors, elapsed) =
+        run_posts(&c, &args.base, &ids, args.concurrency, 1, &args.message).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     report("sse-driver http-post", &mut lat, errors);
     println!(

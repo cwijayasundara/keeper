@@ -181,6 +181,7 @@ Tuned for 1000 concurrent requests; reproducible with `scripts/loadtest.sh` + `e
 - Claiming is SQL-side (indexed, `LIMIT 1`) and creates the `run` row atomically; multiple run workers (`--run-workers`, default 4) process different sessions in parallel while one session still runs one batch at a time; enqueue wakes workers immediately via `Notify`.
 - Budget guard uses hourly usage buckets; list endpoints use indexed/rowid ordering; the dispatcher drains continuously; logs go through a non-blocking writer.
 - Measured here (mock provider, 1000 concurrent): enqueue **~11.6k req/s** (p50 48 ms, max 78 ms), session reads **~10.6k req/s**, end-to-end **~860–990 runs/s** (p50 ~0.6 s), 0 errors, RSS plateau ~100–190 MB.
+- **Real-model 1000-concurrent run with web search disabled**: `PROVIDER=fireworks RUN_WORKERS=32 CONCURRENCY=1000 COUNT=1000 SCENARIOS=e2e scripts/loadtest.sh` — the script denies `web_search`/`web_fetch`/`fetch_url` (hidden from the model *and* refused by the executor), sends a one-call prompt, and prints enqueue latency, throughput, status breakdown, model-call count and sample errors. Details + rate-limit/cost notes in the report.
 
 ## Logging
 

@@ -65,11 +65,20 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
         .await;
     };
 
-    let tools = if is_dream {
+    let tools: Vec<crate::model::ToolSpec> = if is_dream {
         tools::memory_only_specs()
     } else {
         tools::all_specs()
-    };
+    }
+    .into_iter()
+    // Denied tools are not advertised at all: the model cannot even try them.
+    .filter(|t| {
+        !matches!(
+            deps.policy.evaluate(&t.name),
+            crate::policy::Decision::Deny(_)
+        )
+    })
+    .collect();
     let mut history = sessions::history(deps.db, &session_id, context::HISTORY_LIMIT).await?;
     let memory_text = context::memory_block(deps.db).await?;
     context::maybe_compact(
@@ -262,14 +271,19 @@ async fn execute_call(
 ) -> StepOut {
     let started = Instant::now();
     if !allowed {
+        // Not offered to the model. If policy denies it, say so (clearer than "unknown tool").
+        let (content, outcome) = match deps.policy.evaluate(&call.name) {
+            Decision::Deny(reason) => (format!("error: {reason}"), "denied"),
+            _ => (format!("error: unknown tool: {}", call.name), "error"),
+        };
         return StepOut {
-            msg: ChatMessage::tool(call.id.clone(), call.name.clone(), format!("error: unknown tool: {}", call.name)),
+            msg: ChatMessage::tool(call.id.clone(), call.name.clone(), content.clone()),
             step: NewStep {
                 kind: "tool".into(),
                 name: call.name.clone(),
                 input: Some(call.args.to_string()),
-                output: Some(json!({"content": format!("error: unknown tool: {}", call.name), "is_error": true}).to_string()),
-                outcome: Some("error".into()),
+                output: Some(json!({"content": content, "is_error": true}).to_string()),
+                outcome: Some(outcome.into()),
                 duration_ms: 0,
             },
             memory_changed: false,

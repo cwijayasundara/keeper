@@ -155,6 +155,14 @@ async fn tool_flow_and_denied_tool() {
         CompletionResponse::text("done").into(),
     ]);
     let run2 = run_next(&h2, &p2).await;
+    // Denied tools are hidden from the model's tool list entirely.
+    assert!(
+        p2.requests()[0]
+            .tools
+            .iter()
+            .all(|t| t.name != "list_notes"),
+        "denied tool should not be advertised"
+    );
     let steps2 = runs::steps(&h2.db, &run2.id).await.unwrap();
     assert_eq!(steps2[1].outcome.as_deref(), Some("denied"));
     let hist2 = sessions::history(&h2.db, "main", 20).await.unwrap();

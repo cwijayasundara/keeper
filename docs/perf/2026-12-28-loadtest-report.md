@@ -87,3 +87,39 @@ Reference numbers to beat/compare (this machine, mock provider, 1000 concurrent)
 - Replace SQLite with Postgres for multi-writer scaling beyond ~12k writes/s (the store layer is already isolated behind `store::*`).
 - Optional batched enqueue (group-commit) for >20k msg/s ingestion.
 - The load generator shares the machine with the server and polls `/api/runs` every 25 ms for completion; numbers are conservative.
+
+---
+
+## Real-model test: 1000 concurrent requests, web search disabled
+
+The harness supports the real Fireworks/DeepSeek model (`PROVIDER=fireworks`, key read from `./.env` automatically). Web tools are **off** in two layers: `DENY_TOOLS` (default `["web_search", "web_fetch", "fetch_url"]`) is written into the run's `policy.toml`, denied tools are **not advertised to the model at all** (removed from the tool list sent to the provider) and the executor refuses them if the model hallucinates a call. No internet request is made.
+
+### 1. Pre-flight (tiny, cheap — a few cents)
+
+```bash
+# from the repo root; ./.env must contain FIREWORKS_API_KEY
+PROVIDER=fireworks RUN_WORKERS=8 CONCURRENCY=8 COUNT=8 SCENARIOS=e2e scripts/loadtest.sh
+```
+
+Validated on this machine: 8 sessions, 8 real `deepseek-v4p1-flash-1214` calls, **1.00 model calls/run**, all `done / messaged`, p50 749 ms, p95 1418 ms, 0 errors. Run a run trace in the UI (or `curl /api/runs`) and check no `web_search`/`web_fetch` step appears.
+
+### 2. The 1000-concurrent run
+
+```bash
+PROVIDER=fireworks \
+RUN_WORKERS=32 \
+CONCURRENCY=1000 COUNT=1000 \
+SCENARIOS=e2e \
+MAX_STEPS=3 \
+DEADLINE_SECS=900 \
+scripts/loadtest.sh
+```
+
+- **What "1000 concurrent requests" means here**: 1000 `POST /api/sessions/{id}/messages` fire at once (`enqueue_phase` in the output — ~0.1 s, no model work in the request). The runs then execute on `RUN_WORKERS` parallel workers (one run per session at a time). 1000 simultaneous *model* calls would need `RUN_WORKERS=1000`, which Fireworks rate limits will not allow.
+- **Prompt**: the script defaults to `Load test ping {i}. Reply with exactly: ok {i}. Do not call any tools.` with `MAX_STEPS=3` so each run is one cheap completion (observed avg 1.00 call/run). Override with `MESSAGE="…"` / `MAX_STEPS=…`.
+- **Timing**: each real call is ~0.7–1.5 s here. Approx wall time = `1000 × avg_run_seconds / RUN_WORKERS` → ~30–45 s at 32 workers, ~15–20 s at 64, ~2 min at 8. `DEADLINE_SECS` bounds the wait.
+- **Cost**: ~1000 model calls (one per run; the system prompt + memory + tool schemas are the bulk of input tokens).
+- **Rate limits**: this stack does not retry model calls. If Fireworks throttles, the status breakdown shows `failed / failed` runs and a `sample error: … provider_error: rig: … 429 …`. Lower `RUN_WORKERS` (e.g. 16 → 8) and/or raise it until you see the first 429s; `MAX_MODEL_CALLS_PER_HOUR` is already set to 10M by the script so the app's own budget is not a factor.
+- **Read what it prints**: `enqueue_phase` = POST ingestion under 1000-way concurrency; `total_wall` / `runs/sec` = real-model completion throughput; `status breakdown` = done/deferred/aborted/failed; `total_model_calls` and `avg_calls_per_run` = cost shape; p50/p95/p99 of `message → run complete` includes model latency and queueing.
+- **Web is off**: `DENY_TOOLS` defaults to `["web_search", "web_fetch", "fetch_url"]`; re-enable only with `DENY_TOOLS="[]"`.
+- **No internet at all (optional)**: the only other outbound calls are the model provider itself; `fetch_url` is in the deny list and `egress.allow_hosts` is `[]`.
