@@ -1,0 +1,179 @@
+use crate::db::Db;
+use serde::Serialize;
+use sqlx::FromRow;
+
+#[derive(Clone, Debug, Serialize, FromRow)]
+pub struct Run {
+    pub id: String,
+    pub session_id: String,
+    pub trigger: String,
+    pub status: String,
+    pub outcome: Option<String>,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub model_calls: i64,
+    pub steps_count: i64,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, FromRow)]
+pub struct Step {
+    pub id: i64,
+    pub run_id: String,
+    pub seq: i64,
+    pub kind: String,
+    pub name: String,
+    pub input: Option<String>,
+    pub output: Option<String>,
+    pub outcome: Option<String>,
+    pub duration_ms: i64,
+    pub created_at: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct NewStep {
+    pub kind: String,
+    pub name: String,
+    pub input: Option<String>,
+    pub output: Option<String>,
+    pub outcome: Option<String>,
+    pub duration_ms: i64,
+}
+
+pub async fn create(db: &Db, session_id: &str, trigger: &str, now: i64) -> anyhow::Result<Run> {
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO runs(id, session_id, trigger, status, started_at) VALUES(?,?,?,'running',?)")
+        .bind(&id)
+        .bind(session_id)
+        .bind(trigger)
+        .bind(now)
+        .execute(db)
+        .await?;
+    Ok(Run {
+        id,
+        session_id: session_id.to_string(),
+        trigger: trigger.to_string(),
+        status: "running".into(),
+        outcome: None,
+        started_at: now,
+        ended_at: None,
+        model_calls: 0,
+        steps_count: 0,
+        error: None,
+    })
+}
+
+pub async fn get(db: &Db, id: &str) -> anyhow::Result<Option<Run>> {
+    let r = sqlx::query_as::<_, Run>(
+        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error FROM runs WHERE id=?",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    Ok(r)
+}
+
+pub async fn list(db: &Db, limit: i64) -> anyhow::Result<Vec<Run>> {
+    let rows = sqlx::query_as::<_, Run>(
+        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error FROM runs ORDER BY started_at DESC, rowid DESC LIMIT ?",
+    )
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn append_step(db: &Db, run_id: &str, step: NewStep, now: i64) -> anyhow::Result<Step> {
+    let mut tx = db.begin().await?;
+    let seq: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(seq) + 1, 0) FROM steps WHERE run_id=?")
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let res = sqlx::query(
+        "INSERT INTO steps(run_id, seq, kind, name, input, output, outcome, duration_ms, created_at)
+         VALUES(?,?,?,?,?,?,?,?,?)",
+    )
+    .bind(run_id)
+    .bind(seq)
+    .bind(&step.kind)
+    .bind(&step.name)
+    .bind(&step.input)
+    .bind(&step.output)
+    .bind(&step.outcome)
+    .bind(step.duration_ms)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Step {
+        id: res.last_insert_rowid(),
+        run_id: run_id.to_string(),
+        seq,
+        kind: step.kind,
+        name: step.name,
+        input: step.input,
+        output: step.output,
+        outcome: step.outcome,
+        duration_ms: step.duration_ms,
+        created_at: now,
+    })
+}
+
+pub async fn steps(db: &Db, run_id: &str) -> anyhow::Result<Vec<Step>> {
+    let rows = sqlx::query_as::<_, Step>(
+        "SELECT id, run_id, seq, kind, name, input, output, outcome, duration_ms, created_at FROM steps WHERE run_id=? ORDER BY seq ASC",
+    )
+    .bind(run_id)
+    .fetch_all(db)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn finish(
+    db: &Db,
+    id: &str,
+    status: &str,
+    outcome: Option<&str>,
+    error: Option<&str>,
+    now: i64,
+) -> anyhow::Result<()> {
+    let steps_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM steps WHERE run_id=?")
+        .bind(id)
+        .fetch_one(db)
+        .await?;
+    let model_calls: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM steps WHERE run_id=? AND kind='model'")
+            .bind(id)
+            .fetch_one(db)
+            .await?;
+    sqlx::query(
+        "UPDATE runs SET status=?, outcome=?, error=?, ended_at=?, steps_count=?, model_calls=? WHERE id=?",
+    )
+    .bind(status)
+    .bind(outcome)
+    .bind(error)
+    .bind(now)
+    .bind(steps_count)
+    .bind(model_calls)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn model_step_count(db: &Db, run_id: &str) -> anyhow::Result<i64> {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM steps WHERE run_id=? AND kind='model'")
+        .bind(run_id)
+        .fetch_one(db)
+        .await?;
+    Ok(n)
+}
+
+pub async fn interrupted(db: &Db) -> anyhow::Result<Vec<Run>> {
+    let rows = sqlx::query_as::<_, Run>(
+        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error FROM runs WHERE status='running'",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows)
+}
