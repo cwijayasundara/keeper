@@ -4,14 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const NAV = [
-  { href: "/", label: "Threads" },
-  { href: "/feed", label: "Feed" },
+  { href: "/", label: "Today" },
+  { href: "/sources", label: "Sources" },
+  { href: "/items", label: "Items" },
   { href: "/runs", label: "Runs" },
-  { href: "/timers", label: "Timers" },
-  { href: "/goals", label: "Goals" },
-  { href: "/memory", label: "Memory" },
-  { href: "/world", label: "World" },
-  { href: "/control", label: "Control" },
+  { href: "/settings", label: "Settings" },
 ];
 
 export function Nav() {

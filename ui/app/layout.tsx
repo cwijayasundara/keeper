@@ -8,8 +8,8 @@ import { KillBanner } from "@/components/KillBanner";
 import { AuthGate, SignOut } from "@/components/AuthGate";
 
 export const metadata: Metadata = {
-  title: "Keeper — always-on agent console",
-  description: "Operations console for the Keeper persistent agent sample",
+  title: "Keeper — daily news watcher",
+  description: "Monitored sites, extracted new items and a daily HTML news brief",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -27,7 +27,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <span className="leading-tight">
                   <span className="block text-sm font-semibold tracking-wide text-mist">KEEPER</span>
                   <span className="block text-[10px] uppercase tracking-[0.22em] text-mist-faint">
-                    agent ops console
+                    news watcher
                   </span>
                 </span>
               </Link>

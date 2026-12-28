@@ -1,412 +1,246 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Badge, toneForStatus } from "@/components/Badge";
-import { Json } from "@/components/Json";
-import { Markdown } from "@/components/Markdown";
-import { Time, shortId } from "@/components/Time";
+import Link from "next/link";
+import { useState } from "react";
+import { Badge } from "@/components/Badge";
+import { Time } from "@/components/Time";
+import { InlineError, PageHeader, Panel, btnPrimary, btnSecondary } from "@/components/ui";
 import {
-  EmptyState,
-  InlineError,
-  PageHeader,
-  Panel,
-  btnDanger,
-  btnPrimary,
-  btnSecondary,
-  btnSuccess,
-  inputCls,
-  textareaCls,
-} from "@/components/ui";
-import { createSession, decideApproval, getSession, getSessions, postMessage } from "@/lib/api";
-import { useLive } from "@/lib/live";
+  getDigestHtml,
+  getLatestDigest,
+  getNewsItems,
+  getSources,
+  runDigestNow,
+} from "@/lib/api";
 import { useResource } from "@/lib/useResource";
+import type { DigestMeta, NewsItemView } from "@/lib/types";
 
-const LIST_KINDS = [
-  "session_created",
-  "message",
-  "run_started",
-  "run_finished",
-  "approval_decided",
-  "event_enqueued",
-];
-const DETAIL_KINDS = [
-  "message",
-  "step",
-  "run_started",
-  "run_finished",
-  "approval_created",
-  "approval_decided",
-  "event_enqueued",
-];
+function openHtml(meta: DigestMeta, html: string) {
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  window.open(url, "_blank", "noopener,noreferrer");
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
-const SUGGESTIONS = [
-  "Please remind me about the pricing draft",
-  "What commitments are you tracking right now?",
-  "Anything at risk this week?",
-];
+function downloadHtml(date: string, html: string) {
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `keeper-brief-${date}.html`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
 
-export default function ThreadsPage() {
-  const sessions = useResource(getSessions, LIST_KINDS);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const [pending, setPending] = useState<{ text: string; base: number } | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [streams, setStreams] = useState<Record<string, { session: string; text: string }>>({});
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+function isHttp(url: string): boolean {
+  return /^https?:\/\//i.test(url);
+}
 
-  // Live token streaming: accumulate `message_delta` events per run and drop the bubble once the
-  // run finishes (the persisted assistant message takes over after the refetch).
-  useLive(["message_delta", "run_finished"], (ev) => {
-    if (ev.kind === "message_delta") {
-      const p = (ev.payload ?? {}) as { run_id?: string; session_id?: string; delta?: string };
-      if (!p.run_id || !p.delta) return;
-      setStreams((prev) => ({
-        ...prev,
-        [p.run_id!]: {
-          session: p.session_id ?? "",
-          text: (prev[p.run_id!]?.text ?? "") + p.delta,
-        },
-      }));
-    } else if (ev.kind === "run_finished") {
-      const p = (ev.payload ?? {}) as { run_id?: string };
-      if (!p.run_id) return;
-      setTimeout(() => {
-        setStreams((prev) => {
-          if (!(p.run_id! in prev)) return prev;
-          const next = { ...prev };
-          delete next[p.run_id!];
-          return next;
-        });
-      }, 700);
-    }
-  });
-
-  useEffect(() => {
-    if (!selected && sessions.data && sessions.data.length > 0) {
-      const main = sessions.data.find((s) => s.id === "main");
-      setSelected((main ?? sessions.data[0]).id);
-    }
-  }, [sessions.data, selected]);
-
-  const detail = useResource(
-    () => (selected ? getSession(selected) : Promise.resolve(null)),
-    DETAIL_KINDS,
-    [selected],
+export default function TodayPage() {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const digest = useResource(
+    async () => {
+      const latest = await getLatestDigest();
+      if (!latest.digest) return { meta: null as DigestMeta | null, html: "" };
+      const html = await getDigestHtml(latest.digest.digest_date);
+      return { meta: latest.digest, html };
+    },
+    ["digest_published", "resync"],
+  );
+  const sources = useResource(getSources, ["source_changed", "source_polled", "resync"]);
+  const items = useResource(
+    () => getNewsItems({ limit: 8 }),
+    ["news_items_added", "news_item_read", "digest_published", "resync"],
   );
 
-  const messages = detail.data?.messages ?? [];
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [messages.length]);
+  const meta = digest.data?.meta ?? null;
+  const html = digest.data?.html ?? "";
+  const sourceList = sources.data?.sources ?? [];
+  const healthy = sourceList.filter((s) => s.last_status === "ok").length;
+  const errored = sourceList.filter((s) => s.last_status === "error").length;
+  const latestItems: NewsItemView[] = items.data?.items ?? [];
 
-  // Clear the optimistic bubble once the run has persisted the new messages.
-  useEffect(() => {
-    if (pending !== null && messages.length > pending.base) setPending(null);
-  }, [messages.length, pending]);
-  useEffect(() => {
-    setPending(null);
-  }, [selected]);
-  useEffect(() => {
-    if (pending === null) return;
-    const t = setTimeout(() => setPending(null), 60000);
-    return () => clearTimeout(t);
-  }, [pending]);
-
-  async function send() {
-    if (!selected) {
-      setActionError("Select or create a thread first.");
-      return;
-    }
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    setSending(true);
-    setActionError(null);
+  async function runNow() {
+    setBusy(true);
+    setErr(null);
     try {
-      await postMessage(selected, trimmed);
-      setText("");
-      setPending({ text: trimmed, base: messages.length });
-      detail.refresh();
-      sessions.refresh();
+      await runDigestNow();
+      digest.refresh();
+      items.refresh();
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e));
+      setErr(e instanceof Error ? e.message : String(e));
     } finally {
-      setSending(false);
+      setBusy(false);
     }
   }
-
-  async function newThread() {
-    setActionError(null);
-    try {
-      const s = await createSession(`Thread ${new Date().toISOString().slice(11, 19)}`);
-      setSelected(s.id);
-      sessions.refresh();
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e));
-    }
-  }
-
-  async function decide(id: string, decision: "approved" | "denied") {
-    setActionError(null);
-    try {
-      await decideApproval(id, decision);
-      detail.refresh();
-      sessions.refresh();
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e));
-    }
-  }
-
-  const approval = detail.data?.pending_approval ?? null;
-  const activeRun = detail.data?.active_run ?? null;
 
   return (
     <div>
       <PageHeader
-        title="Threads"
-        subtitle="Talk to Keeper, follow its reasoning, and approve or deny deferred tool calls."
+        title={meta ? `Daily Brief — ${meta.digest_date}` : "Today"}
+        subtitle="New items from your monitored sites, ranked and summarized once a day."
         meta={
           <>
-            {activeRun ? (
-              <Badge tone="amber">
-                <span className="pulse-dot text-accent" /> run in progress
+            <Badge tone={sourceList.length === 0 ? "gray" : errored > 0 ? "amber" : "green"}>
+              {sourceList.length} source{sourceList.length === 1 ? "" : "s"}
+              {sourceList.length > 0 ? ` · ${healthy} ok` : ""}
+            </Badge>
+            <Badge tone="blue">{items.data?.unread_total ?? 0} unread</Badge>
+            {meta ? (
+              <Badge tone={meta.generated_by === "model" ? "green" : "amber"}>
+                {meta.generated_by === "model" ? "AI edition" : "fallback edition"}
               </Badge>
             ) : null}
-            <button onClick={newThread} className={btnSecondary}>
-              + New thread
-            </button>
           </>
         }
       />
 
-      <div className="grid gap-5 lg:grid-cols-[270px_1fr]">
-        <Panel title="Sessions" bodyClassName="p-2">
-          <ul className="space-y-1">
-            {(sessions.data ?? []).map((s) => {
-              const active = selected === s.id;
-              return (
-                <li key={s.id}>
-                  <button
-                    onClick={() => setSelected(s.id)}
-                    className={`group relative w-full rounded-lg px-3 py-2 text-left transition ${
-                      active
-                        ? "bg-accent/10 ring-1 ring-accent/30"
-                        : "hover:bg-ink-800/70"
-                    }`}
-                  >
-                    {active ? (
-                      <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-accent" />
-                    ) : null}
-                    <div className={`truncate text-sm font-medium ${active ? "text-accent" : "text-mist"}`}>
-                      {s.title}
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-mist-faint">
-                      <span className="font-mono">{shortId(s.id)}</span>
-                      <span>·</span>
-                      <Time ms={s.last_active_at} />
-                    </div>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          {sessions.error ? <div className="p-2"><InlineError>{sessions.error}</InlineError></div> : null}
-        </Panel>
+      {err ? <div className="mb-3"><InlineError>{err}</InlineError></div> : null}
+      {digest.error ? <div className="mb-3"><InlineError>{digest.error}</InlineError></div> : null}
 
-        <Panel
-          title={detail.data?.session.title ?? "Conversation"}
-          subtitle={detail.data ? `session ${detail.data.session.id}` : undefined}
-          action={
-            activeRun ? (
-              <Badge tone="amber">
-                <span className="pulse-dot text-accent" /> running · {activeRun.trigger}
-              </Badge>
-            ) : (
-              <Badge tone="green">idle</Badge>
-            )
-          }
-          bodyClassName="flex flex-col"
-        >
-          <div className="max-h-[52vh] min-h-[320px] flex-1 space-y-4 overflow-y-auto p-4">
-            {messages.length === 0 ? (
-              <EmptyState
-                title="No messages yet."
-                hint="Ask Keeper to note a commitment, or pick one of the starters below."
-              />
-            ) : (
-              messages.map((m, i) => {
-                if (m.role === "tool") {
-                  return (
-                    <div key={i} className="flex items-start gap-2 pl-9 text-[11px] text-mist-faint">
-                      <span className="mt-px rounded border border-line/70 bg-ink-850/70 px-1.5 py-0.5 font-mono text-[10px] text-sky">
-                        {m.tool_name ?? "tool"}
-                      </span>
-                      <span className="break-all font-mono leading-relaxed line-clamp-3">
-                        {m.content}
-                      </span>
-                    </div>
-                  );
-                }
-                if (m.role === "user") {
-                  if (/^\[(timer|note_changed|webhook|seed|[a-z_]+\/[a-z_]+)\]/i.test(m.content)) {
-                    return (
-                      <div key={i} className="flex justify-center">
-                        <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-line/70 bg-ink-850/60 px-2.5 py-1 font-mono text-[10px] text-mist-faint">
-                          <span className="text-accent">⚡</span>
-                          wake event · {m.content}
-                        </span>
-                      </div>
-                    );
-                  }
-                  return (
-                    <div key={i} className="flex justify-end">
-                      <div className="max-w-[82%] rounded-2xl rounded-br-md border border-accent/25 bg-accent/10 px-3.5 py-2.5 text-sm text-mist whitespace-pre-wrap">
-                        {m.content}
-                      </div>
-                    </div>
-                  );
-                }
-                if (!m.content.trim() && (!m.tool_calls || m.tool_calls.length === 0)) {
-                  return null;
-                }
-                return (
-                  <div key={i} className="flex items-start gap-2.5">
-                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-accent to-rose text-[11px] font-black text-ink-950">
-                      K
-                    </span>
-                    <div className="min-w-0 flex-1 rounded-2xl rounded-tl-md border border-line/70 bg-ink-850/60 px-3.5 py-2.5">
-                      {m.content ? (
-                        <Markdown text={m.content} />
-                      ) : m.tool_calls && m.tool_calls.length > 0 ? null : (
-                        <span className="text-xs text-mist-faint">…</span>
-                      )}
-                      {m.tool_calls && m.tool_calls.length > 0 ? (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {m.tool_calls.map((tc) => (
-                            <span
-                              key={tc.id}
-                              className="inline-flex items-center gap-1 rounded-md border border-sky/25 bg-sky/10 px-2 py-0.5 font-mono text-[11px] text-sky"
-                            >
-                              ⇢ {tc.name}
-                              <Json value={tc.args} collapsible summary="args" />
-                            </span>
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-            {Object.entries(streams)
-              .filter(([, s]) => !selected || s.session === selected)
-              .map(([runId, s]) => (
-                <div key={`stream-${runId}`} className="flex items-start gap-2.5">
-                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-accent to-rose text-[11px] font-black text-ink-950">
-                    K
-                  </span>
-                  <div className="min-w-0 flex-1 rounded-2xl rounded-tl-md border border-accent/30 bg-ink-850/60 px-3.5 py-2.5">
-                    <div className="whitespace-pre-wrap text-sm text-mist">
-                      {s.text}
-                      <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-accent align-text-bottom" />
-                    </div>
-                    <div className="mt-1 text-[10px] uppercase tracking-wider text-accent/80">streaming…</div>
-                  </div>
-                </div>
-              ))}
-            {pending ? (
-              <div className="flex justify-end">
-                <div className="max-w-[82%] rounded-2xl rounded-br-md border border-accent/25 bg-accent/10 px-3.5 py-2.5 text-sm text-mist whitespace-pre-wrap opacity-80">
-                  {pending.text}
-                  <span className="mt-1 flex items-center gap-1.5 text-[10px] text-accent">
-                    <span className="pulse-dot text-accent" />
-                    {activeRun && activeRun.trigger !== "event"
-                      ? `queued behind a background run (${activeRun.trigger}) — preempting at its next step`
-                      : "delivered — waking Keeper…"}
-                  </span>
-                </div>
-              </div>
+      <Panel
+        title={meta ? `Keeper Daily · ${meta.digest_date}` : "Daily brief"}
+        subtitle={
+          meta
+            ? `${meta.item_count} new item${meta.item_count === 1 ? "" : "s"} · generated ${new Date(meta.updated_at).toISOString().slice(0, 16).replace("T", " ")} UTC`
+            : undefined
+        }
+        action={
+          <>
+            {meta ? (
+              <>
+                <button onClick={() => openHtml(meta, html)} className={btnSecondary}>
+                  Open HTML
+                </button>
+                <button onClick={() => downloadHtml(meta.digest_date, html)} className={btnSecondary}>
+                  Download .html
+                </button>
+              </>
             ) : null}
-            <div ref={bottomRef} />
-          </div>
-
-          {approval ? (
-            <div className="mx-4 mb-3 rounded-xl border border-accent/40 bg-accent/[0.07] p-4 shadow-[0_0_40px_-18px_rgba(255,180,84,0.8)]">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="amber">approval required</Badge>
-                <span className="font-mono text-sm text-accent">{approval.tool}</span>
-                <span className="text-xs text-mist-faint">requested <Time ms={approval.created_at} /></span>
-              </div>
-              <p className="mt-2 text-xs text-mist-dim">
-                Keeper is waiting before running this tool. Approving resumes the run; denying returns a
-                “denied by user” result to the model.
+            <button disabled={busy} onClick={runNow} className={btnPrimary}>
+              {busy ? "Writing brief…" : "Run digest now"}
+            </button>
+          </>
+        }
+        bodyClassName="p-0"
+      >
+        {meta ? (
+          <div>
+            {meta.generated_by !== "model" && meta.fallback_reason ? (
+              <p className="border-b border-line/60 px-4 py-2 text-xs text-mist-faint">
+                Deterministic fallback edition — {meta.fallback_reason}
               </p>
-              <div className="mt-2">
-                <Json value={approval.args} />
-              </div>
-              <div className="mt-3 flex gap-2">
-                <button onClick={() => decide(approval.id, "approved")} className={btnSuccess}>
-                  ✓ Approve &amp; resume
-                </button>
-                <button onClick={() => decide(approval.id, "denied")} className={btnDanger}>
-                  ✕ Deny
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {actionError || detail.error ? (
-            <div className="px-4 pb-2">
-              <InlineError>{actionError ?? detail.error}</InlineError>
-            </div>
-          ) : null}
-
-          <div className="border-t border-line/70 p-4">
-            {pending ? (
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-xs text-accent">
-                <span className="pulse-dot text-accent" />
-                {activeRun && activeRun.trigger !== "event"
-                  ? `Keeper is busy with a background run (${activeRun.trigger}); your message will preempt it at the next step…`
-                  : "Message queued — waking Keeper now…"}
-              </div>
             ) : null}
-            {messages.length === 0 ? (
-              <div className="mb-3 flex flex-wrap gap-2">
-                {SUGGESTIONS.map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => setText(s)}
-                    className="rounded-full border border-line bg-ink-850/60 px-3 py-1 text-xs text-mist-dim transition hover:border-accent/40 hover:text-mist"
-                  >
-                    {s}
-                  </button>
-                ))}
+            <iframe
+              title={`Daily brief ${meta.digest_date}`}
+              srcDoc={html}
+              sandbox="allow-popups allow-popups-to-escape-sandbox"
+              className="h-[680px] w-full bg-[#0b0f17]"
+            />
+          </div>
+        ) : digest.loading ? (
+          <div className="p-8 text-center text-sm text-mist-dim">Loading the latest brief…</div>
+        ) : (
+          <div className="p-6">
+            <div className="rounded-lg border border-dashed border-line/80 bg-ink-950/40 px-6 py-10 text-center">
+              <p className="text-sm text-mist">No daily brief yet.</p>
+              <p className="mx-auto mt-1 max-w-md text-xs text-mist-faint">
+                {sourceList.length === 0
+                  ? "Add the sites you want to watch, then Keeper polls them and writes a daily HTML brief at the configured time (default 08:00 GMT)."
+                  : "Keeper writes the brief once a day at the configured time, or you can generate today's edition now."}
+              </p>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <Link href="/sources" className={btnSecondary}>
+                  Manage sources
+                </Link>
+                <button disabled={busy} onClick={runNow} className={btnPrimary}>
+                  {busy ? "Writing brief…" : "Run digest now"}
+                </button>
               </div>
-            ) : null}
-            <div className="flex items-end gap-2">
-              <textarea
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                    e.preventDefault();
-                    void send();
-                  }
-                }}
-                placeholder="Message Keeper…  (⌘/Ctrl+Enter to send)"
-                rows={2}
-                className={`${textareaCls} font-sans text-sm`}
-              />
-              <button
-                onClick={send}
-                disabled={sending || !text.trim() || !selected}
-                className={`${btnPrimary} h-[52px] px-5`}
-              >
-                {sending ? "Sending…" : "Send"}
-              </button>
             </div>
           </div>
-        </Panel>
+        )}
+      </Panel>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <Panel
+            title="Latest items"
+            action={
+              <Link href="/items" className="text-xs text-accent hover:underline">
+                All items →
+              </Link>
+            }
+            bodyClassName="p-0"
+          >
+            {latestItems.length === 0 ? (
+              <div className="px-4 py-8 text-center text-sm text-mist-dim">
+                No items yet. Add sources and poll them to start collecting.
+              </div>
+            ) : (
+              <ul className="divide-y divide-line/60">
+                {latestItems.map((it) => (
+                  <li key={it.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3">
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${it.read_at ? "bg-ink-700" : "bg-accent"}`}
+                    />
+                    {isHttp(it.url) ? (
+                      <a
+                        href={it.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-w-0 flex-1 text-sm text-mist hover:text-accent hover:underline"
+                      >
+                        {it.title}
+                      </a>
+                    ) : (
+                      <span className="min-w-0 flex-1 text-sm text-mist">{it.title}</span>
+                    )}
+                    <Badge>{it.source_name}</Badge>
+                    <Time ms={it.first_seen_at} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </div>
+        <div>
+          <Panel
+            title="Sources health"
+            action={
+              <Link href="/sources" className="text-xs text-accent hover:underline">
+                Edit →
+              </Link>
+            }
+          >
+            {sourceList.length === 0 ? (
+              <p className="text-sm text-mist-dim">
+                No sources configured yet.{" "}
+                <Link href="/sources" className="text-accent hover:underline">
+                  Add your first site
+                </Link>
+                .
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {sourceList.map((s) => (
+                  <li key={s.id} className="flex items-center justify-between gap-2 text-sm">
+                    <span className="min-w-0 truncate text-mist">{s.name}</span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <Badge tone={s.last_status === "ok" ? "green" : s.last_status === "error" ? "red" : "gray"}>
+                        {s.last_status}
+                      </Badge>
+                      <span className="font-mono text-xs text-mist-faint">{s.new_24h} new</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </div>
       </div>
     </div>
   );

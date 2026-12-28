@@ -1,5 +1,15 @@
 import type {
   Approval,
+  AuditEntry,
+  DigestDetail,
+  DigestMeta,
+  ItemsResponse,
+  NewsItemView,
+  NewsSettings,
+  PollOutcome,
+  ReadyInfo,
+  Source,
+  SourceInput,
   ControlState,
   EvalsSummary,
   EventRow,
@@ -165,3 +175,70 @@ export const snapshotGoal = (id: string, note?: string) =>
 export const sendOutboxFeedback = (id: number, signal: "acted" | "dismissed") =>
   post<OutboxItem>(`/api/outbox/${id}/feedback`, { signal });
 export const getEvals = () => api<EvalsSummary>("/api/evals/summary");
+
+// ---- News watcher ----
+export const getSources = () => api<{ sources: Source[] }>("/api/sources");
+export const getSource = (id: string) => api<Source>(`/api/sources/${encodeURIComponent(id)}`);
+export const createSource = (input: SourceInput) => post<Source>("/api/sources", input);
+export const updateSource = (id: string, input: SourceInput) =>
+  put<Source>(`/api/sources/${encodeURIComponent(id)}`, input);
+export const deleteSource = (id: string) =>
+  api<{ deleted: boolean }>(`/api/sources/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const pollSource = (id: string) =>
+  post<PollOutcome>(`/api/sources/${encodeURIComponent(id)}/poll`, {});
+
+export interface ItemQuery {
+  source_id?: string;
+  q?: string;
+  unread?: boolean;
+  limit?: number;
+  before_id?: number;
+  since?: number;
+}
+export const getNewsItems = (p: ItemQuery = {}) => {
+  const qs = new URLSearchParams();
+  if (p.source_id) qs.set("source_id", p.source_id);
+  if (p.q && p.q.trim()) qs.set("q", p.q.trim());
+  if (p.unread) qs.set("unread", "1");
+  if (p.limit) qs.set("limit", String(p.limit));
+  if (p.before_id) qs.set("before_id", String(p.before_id));
+  if (p.since) qs.set("since", String(p.since));
+  const q = qs.toString();
+  return api<ItemsResponse>(`/api/news/items${q ? `?${q}` : ""}`);
+};
+export const setItemRead = (id: number, read: boolean) =>
+  post<{ ok: boolean; item: NewsItemView }>(`/api/news/items/${id}/read`, { read });
+export const markAllRead = (source_id?: string) =>
+  post<{ updated: number }>("/api/news/read-all", source_id ? { source_id } : {});
+
+export const getNewsSettings = () => api<NewsSettings>("/api/news/settings");
+export const saveNewsSettings = (s: NewsSettings) => put<NewsSettings>("/api/news/settings", s);
+
+export const getDigests = (limit = 30) => api<DigestMeta[]>(`/api/digests?limit=${limit}`);
+export const getLatestDigest = () => api<{ digest: DigestMeta | null }>("/api/digests/latest");
+export const getDigest = (date: string) =>
+  api<DigestDetail>(`/api/digests/${encodeURIComponent(date)}`);
+export async function getDigestHtml(date: string): Promise<string> {
+  const res = await fetch(`${API_BASE}/api/digests/${encodeURIComponent(date)}/html`, {
+    headers: { ...authHeaders() },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      msg = String((await res.json()).error ?? msg);
+    } catch {
+      // keep status text
+    }
+    throw new Error(msg);
+  }
+  return res.text();
+}
+export const runDigestNow = () =>
+  post<DigestMeta & { regenerated: boolean }>("/api/news/digest/run", {});
+
+export const getAudit = (limit = 20) => api<AuditEntry[]>(`/api/audit?limit=${limit}`);
+export async function getReady(): Promise<ReadyInfo> {
+  const res = await fetch(`${API_BASE}/readyz`, { cache: "no-store" });
+  return (await res.json()) as ReadyInfo;
+}

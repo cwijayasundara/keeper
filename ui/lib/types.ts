@@ -235,3 +235,108 @@ export interface GoalDetail {
   latest_snapshot: GoalSnapshot | null;
   snapshots: GoalSnapshot[];
 }
+
+// ---- News watcher ----
+export interface Source {
+  id: string;
+  name: string;
+  url: string;
+  feed_url: string | null;
+  kind: string;
+  category: string | null;
+  enabled: number;
+  fetch_interval_minutes: number;
+  max_items: number;
+  item_selector: string | null;
+  include_pattern: string | null;
+  last_polled_at: number | null;
+  last_status: string;
+  last_error: string | null;
+  last_new_count: number;
+  seeded: number;
+  created_at: number;
+  updated_at: number;
+  unread: number;
+  item_count: number;
+  new_24h: number;
+}
+
+export interface SourceInput {
+  name?: string;
+  url?: string;
+  kind?: string;
+  category?: string;
+  fetch_interval_minutes?: number;
+  max_items?: number;
+  item_selector?: string;
+  include_pattern?: string;
+  enabled?: boolean;
+}
+
+export interface NewsItemView {
+  id: number;
+  source_id: string;
+  source_name: string;
+  url: string;
+  title: string;
+  summary: string | null;
+  author: string | null;
+  published_at: number | null;
+  first_seen_at: number;
+  read_at: number | null;
+}
+
+export interface ItemsResponse {
+  items: NewsItemView[];
+  unread_total: number;
+}
+
+export interface NewsSettings {
+  digest_time: string;
+  tz_offset_minutes: number;
+  top_n: number;
+  interests: string;
+}
+
+export interface DigestMeta {
+  id: string;
+  digest_date: string;
+  window_start: number;
+  window_end: number;
+  headline: string;
+  generated_by: string;
+  fallback_reason: string | null;
+  content_hash: string;
+  item_count: number;
+  model: string | null;
+  run_id: string | null;
+  outbox_id: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface DigestDetail extends DigestMeta {
+  markdown: string;
+}
+
+export interface PollOutcome {
+  source_id: string;
+  status: string;
+  new_items: number;
+  error: string | null;
+}
+
+export interface AuditEntry {
+  id: number;
+  at: number;
+  actor: string;
+  action: string;
+  target: string;
+  detail: string | null;
+  request_id: string | null;
+}
+
+export interface ReadyInfo {
+  ok: boolean;
+  schema_version: number;
+}

@@ -31,6 +31,17 @@ export const EVENT_KINDS = [
   "memory_changed",
   "note_changed",
   "control_changed",
+  "source_changed",
+  "source_polled",
+  "news_items_added",
+  "news_item_read",
+  "news_settings_changed",
+  "digest_published",
+  "outbox_delivery_failed",
+  "outbox_delivery_changed",
+  "outbox_feedback",
+  "goal_changed",
+  "sandbox_reset",
 ] as const;
 
 type Listener = (ev: LiveEvent) => void;
