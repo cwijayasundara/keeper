@@ -1,0 +1,28 @@
+{
+  "http_healthz_rust": {
+    "p50_ms": 0.23,
+    "p95_ms": 0.31
+  },
+  "http_healthz_python": {
+    "p50_ms": 0.32,
+    "p95_ms": 0.42
+  },
+  "harness_poll_sleep_p50_ms": 3.01,
+  "python_deepagents_compile_ms": 15.51,
+  "python_deepagents_invoke_mock_ms": {
+    "p50_ms": 4.03,
+    "p95_ms": 5.26
+  },
+  "python_sqlite_claim_persist_finish_ms": {
+    "p50_ms": 0.11,
+    "p95_ms": 0.15
+  },
+  "rust_in_process_runner_mock": {
+    "impl": "rust",
+    "kind": "in_process_runner_mock",
+    "n": 500,
+    "p50_ms": 0.752,
+    "p95_ms": 1.011,
+    "mean_ms": 0.775
+  }
+}

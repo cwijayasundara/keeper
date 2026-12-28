@@ -1,0 +1,1545 @@
+{
+  "load": [
+    {
+      "impl": "rust",
+      "scenario": "http-post",
+      "workers": 4,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "wall_s": 0.13,
+      "throughput_rps": 7860.0,
+      "harness_wall_s": 0.196,
+      "cold_start_ms": 23.6,
+      "rss_idle_mb": 20.0,
+      "rss_peak_mb": 91.6,
+      "cpu_s": 0.41,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 81.1,
+        "p50_ms": 78.4,
+        "p95_ms": 118.2,
+        "p99_ms": 119.6,
+        "max_ms": 119.8
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": 0.13,
+          "throughput_rps": 7860.0,
+          "harness_wall_s": 0.196,
+          "rss_peak_mb": 118.3,
+          "cpu_s": 0.41,
+          "p50_ms": 78.4,
+          "throughput": 7860.0
+        },
+        {
+          "wall_s": 0.12,
+          "throughput_rps": 8125.0,
+          "harness_wall_s": 0.187,
+          "rss_peak_mb": 91.2,
+          "cpu_s": 0.39,
+          "p50_ms": 70.5,
+          "throughput": 8125.0
+        },
+        {
+          "wall_s": 0.13,
+          "throughput_rps": 7643.0,
+          "harness_wall_s": 0.204,
+          "rss_peak_mb": 91.6,
+          "cpu_s": 0.46,
+          "p50_ms": 78.7,
+          "throughput": 7643.0
+        }
+      ]
+    },
+    {
+      "impl": "rust",
+      "scenario": "http-read",
+      "workers": 4,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "throughput_rps": 9145.0,
+      "harness_wall_s": 0.302,
+      "cold_start_ms": 23.7,
+      "rss_idle_mb": 19.8,
+      "rss_peak_mb": 131.2,
+      "cpu_s": 1.44,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 72.2,
+        "p50_ms": 62.1,
+        "p95_ms": 99.3,
+        "p99_ms": 100.2,
+        "max_ms": 101.3
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": 9509.0,
+          "harness_wall_s": 0.282,
+          "rss_peak_mb": 131.2,
+          "cpu_s": 1.38,
+          "p50_ms": 62.1,
+          "throughput": 9509.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": 9145.0,
+          "harness_wall_s": 0.302,
+          "rss_peak_mb": 134.1,
+          "cpu_s": 1.44,
+          "p50_ms": 79.3,
+          "throughput": 9145.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": 9020.0,
+          "harness_wall_s": 0.318,
+          "rss_peak_mb": 107.4,
+          "cpu_s": 1.44,
+          "p50_ms": 62.1,
+          "throughput": 9020.0
+        }
+      ]
+    },
+    {
+      "impl": "rust",
+      "scenario": "e2e",
+      "workers": 4,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "harness_wall_s": 1.261,
+      "cold_start_ms": 22.4,
+      "rss_idle_mb": 20.0,
+      "rss_peak_mb": 119.5,
+      "cpu_s": 2.21,
+      "e2e": {
+        "sessions": 1000.0,
+        "completed": 1000.0,
+        "errors": 0.0,
+        "enqueue_phase_s": 0.13,
+        "total_wall_s": 1.19,
+        "runs_per_s": 841.0,
+        "total_model_calls": 1000.0,
+        "avg_calls_per_run": 1.0,
+        "p50_ms": 694.0,
+        "p95_ms": 1148.0,
+        "p99_ms": 1178.0,
+        "max_ms": 1178.0
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 1.261,
+          "rss_peak_mb": 111.8,
+          "cpu_s": 2.21,
+          "p50_ms": 685.0,
+          "throughput": 841.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 1.469,
+          "rss_peak_mb": 131.6,
+          "cpu_s": 2.44,
+          "p50_ms": 791.0,
+          "throughput": 735.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 1.249,
+          "rss_peak_mb": 119.5,
+          "cpu_s": 2.16,
+          "p50_ms": 694.0,
+          "throughput": 847.0
+        }
+      ]
+    },
+    {
+      "impl": "rust",
+      "scenario": "sse",
+      "workers": 4,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "harness_wall_s": 1.791,
+      "cold_start_ms": 22.6,
+      "rss_idle_mb": 20.1,
+      "rss_peak_mb": 140.6,
+      "cpu_s": 6.43,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 332.5,
+        "p50_ms": 391.1,
+        "p95_ms": 406.3,
+        "p99_ms": 408.7,
+        "max_ms": 410.3
+      },
+      "sse": {
+        "clients": 200.0,
+        "events_received": 571787.0,
+        "post_wall_s": 0.42,
+        "post_rps": 2383.0
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 1.807,
+          "rss_peak_mb": 140.6,
+          "cpu_s": 6.43,
+          "p50_ms": 398.2,
+          "throughput": 2293.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 1.791,
+          "rss_peak_mb": 146.0,
+          "cpu_s": 6.47,
+          "p50_ms": 391.1,
+          "throughput": 2383.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 1.774,
+          "rss_peak_mb": 133.7,
+          "cpu_s": 6.17,
+          "p50_ms": 367.2,
+          "throughput": 2449.0
+        }
+      ]
+    },
+    {
+      "impl": "rust",
+      "scenario": "http-post",
+      "workers": 8,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "wall_s": 0.15,
+      "throughput_rps": 6774.0,
+      "harness_wall_s": 0.234,
+      "cold_start_ms": 20.2,
+      "rss_idle_mb": 20.2,
+      "rss_peak_mb": 93.7,
+      "cpu_s": 0.47,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 92.3,
+        "p50_ms": 76.0,
+        "p95_ms": 137.2,
+        "p99_ms": 138.6,
+        "max_ms": 139.4
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": 0.11,
+          "throughput_rps": 8763.0,
+          "harness_wall_s": 0.178,
+          "rss_peak_mb": 112.6,
+          "cpu_s": 0.41,
+          "p50_ms": 73.5,
+          "throughput": 8763.0
+        },
+        {
+          "wall_s": 0.15,
+          "throughput_rps": 6774.0,
+          "harness_wall_s": 0.234,
+          "rss_peak_mb": 93.7,
+          "cpu_s": 0.47,
+          "p50_ms": 76.0,
+          "throughput": 6774.0
+        },
+        {
+          "wall_s": 0.15,
+          "throughput_rps": 6524.0,
+          "harness_wall_s": 0.255,
+          "rss_peak_mb": 88.7,
+          "cpu_s": 0.51,
+          "p50_ms": 76.0,
+          "throughput": 6524.0
+        }
+      ]
+    },
+    {
+      "impl": "rust",
+      "scenario": "http-read",
+      "workers": 8,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "throughput_rps": 6608.0,
+      "harness_wall_s": 0.496,
+      "cold_start_ms": 24.5,
+      "rss_idle_mb": 20.3,
+      "rss_peak_mb": 124.7,
+      "cpu_s": 1.07,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 93.8,
+        "p50_ms": 75.2,
+        "p95_ms": 140.9,
+        "p99_ms": 142.6,
+        "max_ms": 143.3
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": 8075.0,
+          "harness_wall_s": 0.324,
+          "rss_peak_mb": 124.7,
+          "cpu_s": 1.07,
+          "p50_ms": 75.0,
+          "throughput": 8075.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": 6608.0,
+          "harness_wall_s": 0.526,
+          "rss_peak_mb": 116.8,
+          "cpu_s": 1.18,
+          "p50_ms": 75.2,
+          "throughput": 6608.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": 6532.0,
+          "harness_wall_s": 0.496,
+          "rss_peak_mb": 129.0,
+          "cpu_s": 1.03,
+          "p50_ms": 92.0,
+          "throughput": 6532.0
+        }
+      ]
+    },
+    {
+      "impl": "rust",
+      "scenario": "e2e",
+      "workers": 8,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "harness_wall_s": 4.157,
+      "cold_start_ms": 22.2,
+      "rss_idle_mb": 20.1,
+      "rss_peak_mb": 124.0,
+      "cpu_s": 3.51,
+      "e2e": {
+        "sessions": 1000.0,
+        "completed": 1000.0,
+        "errors": 0.0,
+        "enqueue_phase_s": 0.34,
+        "total_wall_s": 4.04,
+        "runs_per_s": 247.0,
+        "total_model_calls": 1000.0,
+        "avg_calls_per_run": 1.0,
+        "p50_ms": 1734.0,
+        "p95_ms": 3777.0,
+        "p99_ms": 4038.0,
+        "max_ms": 4038.0
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 1.548,
+          "rss_peak_mb": 124.0,
+          "cpu_s": 2.51,
+          "p50_ms": 917.0,
+          "throughput": 691.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 6.595,
+          "rss_peak_mb": 123.3,
+          "cpu_s": 3.84,
+          "p50_ms": 4073.0,
+          "throughput": 154.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 4.157,
+          "rss_peak_mb": 126.1,
+          "cpu_s": 3.51,
+          "p50_ms": 1734.0,
+          "throughput": 247.0
+        }
+      ]
+    },
+    {
+      "impl": "rust",
+      "scenario": "sse",
+      "workers": 8,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "harness_wall_s": 1.798,
+      "cold_start_ms": 24.8,
+      "rss_idle_mb": 20.0,
+      "rss_peak_mb": 145.8,
+      "cpu_s": 5.86,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 336.8,
+        "p50_ms": 385.0,
+        "p95_ms": 418.7,
+        "p99_ms": 421.4,
+        "max_ms": 423.8
+      },
+      "sse": {
+        "clients": 200.0,
+        "events_received": 562138.0,
+        "post_wall_s": 0.42,
+        "post_rps": 2353.0
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 1.78,
+          "rss_peak_mb": 147.0,
+          "cpu_s": 5.86,
+          "p50_ms": 352.7,
+          "throughput": 2555.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 1.798,
+          "rss_peak_mb": 145.6,
+          "cpu_s": 7.0,
+          "p50_ms": 385.0,
+          "throughput": 2353.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 2.065,
+          "rss_peak_mb": 145.8,
+          "cpu_s": 3.52,
+          "p50_ms": 584.3,
+          "throughput": 1510.0
+        }
+      ]
+    },
+    {
+      "impl": "python",
+      "scenario": "http-post",
+      "workers": 4,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "wall_s": 0.16,
+      "throughput_rps": 6257.0,
+      "harness_wall_s": 0.291,
+      "cold_start_ms": 542.5,
+      "rss_idle_mb": 126.6,
+      "rss_peak_mb": 135.2,
+      "cpu_s": 0.31,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 79.2,
+        "p50_ms": 78.8,
+        "p95_ms": 143.9,
+        "p99_ms": 147.3,
+        "max_ms": 148.5
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": 0.16,
+          "throughput_rps": 6159.0,
+          "harness_wall_s": 0.298,
+          "rss_peak_mb": 134.8,
+          "cpu_s": 0.31,
+          "p50_ms": 83.9,
+          "throughput": 6159.0
+        },
+        {
+          "wall_s": 0.15,
+          "throughput_rps": 6687.0,
+          "harness_wall_s": 0.279,
+          "rss_peak_mb": 135.2,
+          "cpu_s": 0.31,
+          "p50_ms": 75.1,
+          "throughput": 6687.0
+        },
+        {
+          "wall_s": 0.16,
+          "throughput_rps": 6257.0,
+          "harness_wall_s": 0.291,
+          "rss_peak_mb": 135.4,
+          "cpu_s": 0.32,
+          "p50_ms": 78.8,
+          "throughput": 6257.0
+        }
+      ]
+    },
+    {
+      "impl": "python",
+      "scenario": "http-read",
+      "workers": 4,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "throughput_rps": 8226.0,
+      "harness_wall_s": 0.416,
+      "cold_start_ms": 553.5,
+      "rss_idle_mb": 126.5,
+      "rss_peak_mb": 137.7,
+      "cpu_s": 0.42,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 57.0,
+        "p50_ms": 56.3,
+        "p95_ms": 106.5,
+        "p99_ms": 109.7,
+        "max_ms": 110.2
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": 8095.0,
+          "harness_wall_s": 0.418,
+          "rss_peak_mb": 139.2,
+          "cpu_s": 0.45,
+          "p50_ms": 62.5,
+          "throughput": 8095.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": 8226.0,
+          "harness_wall_s": 0.416,
+          "rss_peak_mb": 136.5,
+          "cpu_s": 0.41,
+          "p50_ms": 56.3,
+          "throughput": 8226.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": 8352.0,
+          "harness_wall_s": 0.408,
+          "rss_peak_mb": 137.7,
+          "cpu_s": 0.42,
+          "p50_ms": 55.5,
+          "throughput": 8352.0
+        }
+      ]
+    },
+    {
+      "impl": "python",
+      "scenario": "e2e",
+      "workers": 4,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "harness_wall_s": 4.385,
+      "cold_start_ms": 548.0,
+      "rss_idle_mb": 126.2,
+      "rss_peak_mb": 152.4,
+      "cpu_s": 4.51,
+      "e2e": {
+        "sessions": 1000.0,
+        "completed": 1000.0,
+        "errors": 0.0,
+        "enqueue_phase_s": 0.15,
+        "total_wall_s": 4.25,
+        "runs_per_s": 235.0,
+        "total_model_calls": 1000.0,
+        "avg_calls_per_run": 1.0,
+        "p50_ms": 2176.0,
+        "p95_ms": 4050.0,
+        "p99_ms": 4207.0,
+        "max_ms": 4240.0
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 4.719,
+          "rss_peak_mb": 154.0,
+          "cpu_s": 4.88,
+          "p50_ms": 2363.0,
+          "throughput": 218.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 4.282,
+          "rss_peak_mb": 152.4,
+          "cpu_s": 4.39,
+          "p50_ms": 2174.0,
+          "throughput": 241.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 4.385,
+          "rss_peak_mb": 151.7,
+          "cpu_s": 4.51,
+          "p50_ms": 2176.0,
+          "throughput": 235.0
+        }
+      ]
+    },
+    {
+      "impl": "python",
+      "scenario": "sse",
+      "workers": 4,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "harness_wall_s": 2.596,
+      "cold_start_ms": 541.8,
+      "rss_idle_mb": 126.7,
+      "rss_peak_mb": 159.9,
+      "cpu_s": 1.83,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 562.0,
+        "p50_ms": 515.9,
+        "p95_ms": 1140.1,
+        "p99_ms": 1145.2,
+        "max_ms": 1146.3
+      },
+      "sse": {
+        "clients": 200.0,
+        "events_received": 218638.0,
+        "post_wall_s": 1.16,
+        "post_rps": 861.0
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 2.62,
+          "rss_peak_mb": 163.5,
+          "cpu_s": 1.87,
+          "p50_ms": 404.3,
+          "throughput": 848.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 2.59,
+          "rss_peak_mb": 159.9,
+          "cpu_s": 1.83,
+          "p50_ms": 515.9,
+          "throughput": 868.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 2.596,
+          "rss_peak_mb": 159.9,
+          "cpu_s": 1.83,
+          "p50_ms": 602.0,
+          "throughput": 861.0
+        }
+      ]
+    },
+    {
+      "impl": "python",
+      "scenario": "http-post",
+      "workers": 8,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "wall_s": 0.16,
+      "throughput_rps": 6190.0,
+      "harness_wall_s": 0.298,
+      "cold_start_ms": 524.7,
+      "rss_idle_mb": 126.8,
+      "rss_peak_mb": 133.8,
+      "cpu_s": 0.3,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 80.1,
+        "p50_ms": 81.5,
+        "p95_ms": 148.3,
+        "p99_ms": 154.5,
+        "max_ms": 155.8
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": 0.17,
+          "throughput_rps": 5988.0,
+          "harness_wall_s": 0.295,
+          "rss_peak_mb": 135.2,
+          "cpu_s": 0.29,
+          "p50_ms": 85.6,
+          "throughput": 5988.0
+        },
+        {
+          "wall_s": 0.16,
+          "throughput_rps": 6190.0,
+          "harness_wall_s": 0.305,
+          "rss_peak_mb": 133.5,
+          "cpu_s": 0.3,
+          "p50_ms": 78.9,
+          "throughput": 6190.0
+        },
+        {
+          "wall_s": 0.16,
+          "throughput_rps": 6310.0,
+          "harness_wall_s": 0.298,
+          "rss_peak_mb": 133.8,
+          "cpu_s": 0.31,
+          "p50_ms": 81.5,
+          "throughput": 6310.0
+        }
+      ]
+    },
+    {
+      "impl": "python",
+      "scenario": "http-read",
+      "workers": 8,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "throughput_rps": 8222.0,
+      "harness_wall_s": 0.42,
+      "cold_start_ms": 534.9,
+      "rss_idle_mb": 126.2,
+      "rss_peak_mb": 138.7,
+      "cpu_s": 0.43,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 61.1,
+        "p50_ms": 59.8,
+        "p95_ms": 111.2,
+        "p99_ms": 113.7,
+        "max_ms": 115.0
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": 8222.0,
+          "harness_wall_s": 0.42,
+          "rss_peak_mb": 138.7,
+          "cpu_s": 0.43,
+          "p50_ms": 57.4,
+          "throughput": 8222.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": 8286.0,
+          "harness_wall_s": 0.419,
+          "rss_peak_mb": 138.6,
+          "cpu_s": 0.44,
+          "p50_ms": 59.8,
+          "throughput": 8286.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": 7538.0,
+          "harness_wall_s": 0.429,
+          "rss_peak_mb": 139.1,
+          "cpu_s": 0.43,
+          "p50_ms": 65.1,
+          "throughput": 7538.0
+        }
+      ]
+    },
+    {
+      "impl": "python",
+      "scenario": "e2e",
+      "workers": 8,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "harness_wall_s": 4.535,
+      "cold_start_ms": 553.3,
+      "rss_idle_mb": 126.1,
+      "rss_peak_mb": 154.5,
+      "cpu_s": 4.78,
+      "e2e": {
+        "sessions": 1000.0,
+        "completed": 1000.0,
+        "errors": 0.0,
+        "enqueue_phase_s": 0.17,
+        "total_wall_s": 4.4,
+        "runs_per_s": 227.0,
+        "total_model_calls": 1000.0,
+        "avg_calls_per_run": 1.0,
+        "p50_ms": 2290.0,
+        "p95_ms": 4202.0,
+        "p99_ms": 4385.0,
+        "max_ms": 4385.0
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 4.535,
+          "rss_peak_mb": 154.5,
+          "cpu_s": 4.78,
+          "p50_ms": 2290.0,
+          "throughput": 227.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 4.13,
+          "rss_peak_mb": 152.4,
+          "cpu_s": 4.37,
+          "p50_ms": 1970.0,
+          "throughput": 251.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 4.874,
+          "rss_peak_mb": 154.7,
+          "cpu_s": 5.15,
+          "p50_ms": 2661.0,
+          "throughput": 211.0
+        }
+      ]
+    },
+    {
+      "impl": "python",
+      "scenario": "sse",
+      "workers": 8,
+      "concurrency": 1000,
+      "count": 1000,
+      "provider": "mock",
+      "harness_wall_s": 2.643,
+      "cold_start_ms": 535.6,
+      "rss_idle_mb": 126.8,
+      "rss_peak_mb": 165.5,
+      "cpu_s": 1.89,
+      "latency": {
+        "n": 1000.0,
+        "errors": 0.0,
+        "mean_ms": 556.3,
+        "p50_ms": 613.2,
+        "p95_ms": 1181.1,
+        "p99_ms": 1188.4,
+        "max_ms": 1189.7
+      },
+      "sse": {
+        "clients": 200.0,
+        "events_received": 220813.0,
+        "post_wall_s": 1.2,
+        "post_rps": 831.0
+      },
+      "repeats": 3,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 2.643,
+          "rss_peak_mb": 165.5,
+          "cpu_s": 1.89,
+          "p50_ms": 613.2,
+          "throughput": 840.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 2.651,
+          "rss_peak_mb": 166.8,
+          "cpu_s": 1.89,
+          "p50_ms": 390.5,
+          "throughput": 826.0
+        },
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 2.641,
+          "rss_peak_mb": 163.7,
+          "cpu_s": 1.89,
+          "p50_ms": 681.5,
+          "throughput": 831.0
+        }
+      ]
+    },
+    {
+      "impl": "rust",
+      "scenario": "http-post",
+      "workers": 4,
+      "concurrency": 200,
+      "count": 200,
+      "provider": "mock",
+      "wall_s": 0.02,
+      "throughput_rps": 8288.0,
+      "harness_wall_s": 0.344,
+      "cold_start_ms": 404.4,
+      "rss_idle_mb": 20.2,
+      "rss_peak_mb": 36.6,
+      "cpu_s": 0.14,
+      "latency": {
+        "n": 200.0,
+        "errors": 0.0,
+        "mean_ms": 18.2,
+        "p50_ms": 18.8,
+        "p95_ms": 21.9,
+        "p99_ms": 22.3,
+        "max_ms": 22.7
+      },
+      "repeats": 1,
+      "repeats_raw": [
+        {
+          "wall_s": 0.02,
+          "throughput_rps": 8288.0,
+          "harness_wall_s": 0.344,
+          "rss_peak_mb": 36.6,
+          "cpu_s": 0.14,
+          "p50_ms": 18.8,
+          "throughput": 8288.0
+        }
+      ]
+    },
+    {
+      "impl": "rust",
+      "scenario": "http-read",
+      "workers": 4,
+      "concurrency": 200,
+      "count": 200,
+      "provider": "mock",
+      "throughput_rps": 9874.0,
+      "harness_wall_s": 0.066,
+      "cold_start_ms": 24.4,
+      "rss_idle_mb": 19.9,
+      "rss_peak_mb": 45.3,
+      "cpu_s": 0.34,
+      "latency": {
+        "n": 200.0,
+        "errors": 0.0,
+        "mean_ms": 15.3,
+        "p50_ms": 18.0,
+        "p95_ms": 18.5,
+        "p99_ms": 18.7,
+        "max_ms": 18.9
+      },
+      "repeats": 1,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": 9874.0,
+          "harness_wall_s": 0.066,
+          "rss_peak_mb": 45.3,
+          "cpu_s": 0.34,
+          "p50_ms": 18.0,
+          "throughput": 9874.0
+        }
+      ]
+    },
+    {
+      "impl": "rust",
+      "scenario": "e2e",
+      "workers": 4,
+      "concurrency": 200,
+      "count": 200,
+      "provider": "mock",
+      "harness_wall_s": 0.196,
+      "cold_start_ms": 24.0,
+      "rss_idle_mb": 19.9,
+      "rss_peak_mb": 47.8,
+      "cpu_s": 0.35,
+      "e2e": {
+        "sessions": 200.0,
+        "completed": 200.0,
+        "errors": 0.0,
+        "enqueue_phase_s": 0.03,
+        "total_wall_s": 0.17,
+        "runs_per_s": 1180.0,
+        "total_model_calls": 200.0,
+        "avg_calls_per_run": 1.0,
+        "p50_ms": 110.0,
+        "p95_ms": 168.0,
+        "p99_ms": 168.0,
+        "max_ms": 169.0
+      },
+      "repeats": 1,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 0.196,
+          "rss_peak_mb": 47.8,
+          "cpu_s": 0.35,
+          "p50_ms": 110.0,
+          "throughput": 1180.0
+        }
+      ]
+    },
+    {
+      "impl": "rust",
+      "scenario": "sse",
+      "workers": 4,
+      "concurrency": 200,
+      "count": 200,
+      "provider": "mock",
+      "harness_wall_s": 1.416,
+      "cold_start_ms": 24.0,
+      "rss_idle_mb": 20.0,
+      "rss_peak_mb": 67.7,
+      "cpu_s": 5.12,
+      "latency": {
+        "n": 200.0,
+        "errors": 0.0,
+        "mean_ms": 84.8,
+        "p50_ms": 86.1,
+        "p95_ms": 88.4,
+        "p99_ms": 89.7,
+        "max_ms": 90.6
+      },
+      "sse": {
+        "clients": 200.0,
+        "events_received": 474319.0,
+        "post_wall_s": 0.09,
+        "post_rps": 2155.0
+      },
+      "repeats": 1,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 1.416,
+          "rss_peak_mb": 67.7,
+          "cpu_s": 5.12,
+          "p50_ms": 86.1,
+          "throughput": 2155.0
+        }
+      ]
+    },
+    {
+      "impl": "python",
+      "scenario": "http-post",
+      "workers": 4,
+      "concurrency": 200,
+      "count": 200,
+      "provider": "mock",
+      "wall_s": 0.03,
+      "throughput_rps": 5968.0,
+      "harness_wall_s": 0.069,
+      "cold_start_ms": 693.2,
+      "rss_idle_mb": 126.2,
+      "rss_peak_mb": 127.8,
+      "cpu_s": 0.08,
+      "latency": {
+        "n": 200.0,
+        "errors": 0.0,
+        "mean_ms": 19.8,
+        "p50_ms": 23.3,
+        "p95_ms": 31.0,
+        "p99_ms": 31.7,
+        "max_ms": 31.9
+      },
+      "repeats": 1,
+      "repeats_raw": [
+        {
+          "wall_s": 0.03,
+          "throughput_rps": 5968.0,
+          "harness_wall_s": 0.069,
+          "rss_peak_mb": 127.8,
+          "cpu_s": 0.08,
+          "p50_ms": 23.3,
+          "throughput": 5968.0
+        }
+      ]
+    },
+    {
+      "impl": "python",
+      "scenario": "http-read",
+      "workers": 4,
+      "concurrency": 200,
+      "count": 200,
+      "provider": "mock",
+      "throughput_rps": 8414.0,
+      "harness_wall_s": 0.088,
+      "cold_start_ms": 520.9,
+      "rss_idle_mb": 126.3,
+      "rss_peak_mb": 129.8,
+      "cpu_s": 0.13,
+      "latency": {
+        "n": 200.0,
+        "errors": 0.0,
+        "mean_ms": 13.6,
+        "p50_ms": 15.6,
+        "p95_ms": 21.5,
+        "p99_ms": 22.0,
+        "max_ms": 22.1
+      },
+      "repeats": 1,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": 8414.0,
+          "harness_wall_s": 0.088,
+          "rss_peak_mb": 129.8,
+          "cpu_s": 0.13,
+          "p50_ms": 15.6,
+          "throughput": 8414.0
+        }
+      ]
+    },
+    {
+      "impl": "python",
+      "scenario": "e2e",
+      "workers": 4,
+      "concurrency": 200,
+      "count": 200,
+      "provider": "mock",
+      "harness_wall_s": 0.825,
+      "cold_start_ms": 489.9,
+      "rss_idle_mb": 126.4,
+      "rss_peak_mb": 135.2,
+      "cpu_s": 0.83,
+      "e2e": {
+        "sessions": 200.0,
+        "completed": 200.0,
+        "errors": 0.0,
+        "enqueue_phase_s": 0.03,
+        "total_wall_s": 0.79,
+        "runs_per_s": 254.0,
+        "total_model_calls": 200.0,
+        "avg_calls_per_run": 1.0,
+        "p50_ms": 392.0,
+        "p95_ms": 759.0,
+        "p99_ms": 787.0,
+        "max_ms": 787.0
+      },
+      "repeats": 1,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 0.825,
+          "rss_peak_mb": 135.2,
+          "cpu_s": 0.83,
+          "p50_ms": 392.0,
+          "throughput": 254.0
+        }
+      ]
+    },
+    {
+      "impl": "python",
+      "scenario": "sse",
+      "workers": 4,
+      "concurrency": 200,
+      "count": 200,
+      "provider": "mock",
+      "harness_wall_s": 1.604,
+      "cold_start_ms": 516.2,
+      "rss_idle_mb": 126.6,
+      "rss_peak_mb": 145.7,
+      "cpu_s": 0.86,
+      "latency": {
+        "n": 200.0,
+        "errors": 0.0,
+        "mean_ms": 70.9,
+        "p50_ms": 77.0,
+        "p95_ms": 85.8,
+        "p99_ms": 256.5,
+        "max_ms": 258.3
+      },
+      "sse": {
+        "clients": 200.0,
+        "events_received": 71800.0,
+        "post_wall_s": 0.27,
+        "post_rps": 753.0
+      },
+      "repeats": 1,
+      "repeats_raw": [
+        {
+          "wall_s": null,
+          "throughput_rps": null,
+          "harness_wall_s": 1.604,
+          "rss_peak_mb": 145.7,
+          "cpu_s": 0.86,
+          "p50_ms": 77.0,
+          "throughput": 753.0
+        }
+      ]
+    }
+  ],
+  "sequential": [
+    {
+      "impl": "rust",
+      "provider": "mock",
+      "messages": 100,
+      "completed": 100,
+      "errors": 0,
+      "p50_ms": 1.37,
+      "p95_ms": 2.49,
+      "mean_ms": 1.5,
+      "min_ms": 1.05,
+      "max_ms": 3.39,
+      "rss_idle_mb": 19.9,
+      "rss_peak_mb": 24.6,
+      "cold_start_ms": 24.3
+    },
+    {
+      "impl": "python",
+      "provider": "mock",
+      "messages": 100,
+      "completed": 100,
+      "errors": 0,
+      "p50_ms": 6.18,
+      "p95_ms": 8.21,
+      "mean_ms": 6.38,
+      "min_ms": 4.72,
+      "max_ms": 12.21,
+      "rss_idle_mb": 126.8,
+      "rss_peak_mb": 135.5,
+      "cold_start_ms": 497.6
+    },
+    {
+      "impl": "rust",
+      "provider": "fireworks",
+      "messages": 8,
+      "completed": 8,
+      "errors": 0,
+      "p50_ms": 576.56,
+      "p95_ms": 643.74,
+      "mean_ms": 574.28,
+      "min_ms": 390.87,
+      "max_ms": 766.84,
+      "rss_idle_mb": 21.9,
+      "rss_peak_mb": 36.6,
+      "cold_start_ms": 24.1
+    },
+    {
+      "impl": "python",
+      "provider": "fireworks",
+      "messages": 8,
+      "completed": 8,
+      "errors": 0,
+      "p50_ms": 529.59,
+      "p95_ms": 671.82,
+      "mean_ms": 621.51,
+      "min_ms": 405.44,
+      "max_ms": 1243.68,
+      "rss_idle_mb": 158.7,
+      "rss_peak_mb": 163.9,
+      "cold_start_ms": 766.2
+    }
+  ],
+  "updater": [
+    {
+      "impl": "rust",
+      "provider": "mock",
+      "poll": {
+        "sources": [
+          "Fixture RSS",
+          "Fixture Atom",
+          "Fixture Page",
+          "Fixture Large"
+        ],
+        "wall_s": 0.0981,
+        "cpu_s": 0.1,
+        "per_source": [
+          {
+            "source_id": "ae14c252e613",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "40a3219a1da2",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "175a17187d6b",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "dc8c8dbebf16",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          }
+        ],
+        "new_items_total": 100,
+        "items_stored": 100,
+        "dedupe_round2_wall_s": 0.0802,
+        "dedupe_round2_new_items": 0
+      },
+      "digest": {
+        "wall_s": 0.0038,
+        "cpu_s": 0.0,
+        "item_count": 100,
+        "generated_by": "fallback",
+        "fallback_reason": "model reply was not a valid JSON digest plan",
+        "headline": "Daily Brief \u2014 2026-12-28",
+        "html_bytes": 39655
+      },
+      "cold_start_ms": 27.0,
+      "rss_idle_mb": 20.2,
+      "rss_peak_mb": 66.1,
+      "rss_after_poll_mb": 66.1
+    },
+    {
+      "impl": "python",
+      "provider": "mock",
+      "poll": {
+        "sources": [
+          "Fixture RSS",
+          "Fixture Atom",
+          "Fixture Page",
+          "Fixture Large"
+        ],
+        "wall_s": 0.2876,
+        "cpu_s": 0.28,
+        "per_source": [
+          {
+            "source_id": "cbe2d18a-07fa-4545-80c2-188349a555d9",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "2b4b9a38-8d23-4b42-8fb9-bbc84ac134c5",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "f43f2681-5665-49f3-9529-321c7b0f3192",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "aeeaec8a-3730-46c3-ad22-c5e5db117007",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          }
+        ],
+        "new_items_total": 100,
+        "items_stored": 100,
+        "dedupe_round2_wall_s": 0.2687,
+        "dedupe_round2_new_items": 0
+      },
+      "digest": {
+        "wall_s": 0.0046,
+        "cpu_s": 0.0,
+        "item_count": 100,
+        "generated_by": "fallback",
+        "fallback_reason": "model reply was not a valid JSON digest plan",
+        "headline": "Daily Brief \u2014 2026-12-28",
+        "html_bytes": 4324
+      },
+      "cold_start_ms": 526.5,
+      "rss_idle_mb": 126.7,
+      "rss_peak_mb": 173.2,
+      "rss_after_poll_mb": 173.2
+    },
+    {
+      "impl": "rust",
+      "provider": "fireworks",
+      "poll": {
+        "sources": [
+          "Fixture RSS",
+          "Fixture Atom",
+          "Fixture Page",
+          "Fixture Large"
+        ],
+        "wall_s": 0.0842,
+        "cpu_s": 0.1,
+        "per_source": [
+          {
+            "source_id": "4b7b2a28cc19",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "1674c4cd2e42",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "706562f1e5b6",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "ed9ce3007616",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          }
+        ],
+        "new_items_total": 100,
+        "items_stored": 100,
+        "dedupe_round2_wall_s": 0.0799,
+        "dedupe_round2_new_items": 0
+      },
+      "digest": {
+        "wall_s": 2.5978,
+        "cpu_s": 0.08,
+        "item_count": 100,
+        "generated_by": "model",
+        "fallback_reason": null,
+        "headline": "Keeper Daily: Fixture Feeds Lead the Brief",
+        "html_bytes": 25413
+      },
+      "cold_start_ms": 20.3,
+      "rss_idle_mb": 22.0,
+      "rss_peak_mb": 81.0,
+      "rss_after_poll_mb": 81.0
+    },
+    {
+      "impl": "python",
+      "provider": "fireworks",
+      "poll": {
+        "sources": [
+          "Fixture RSS",
+          "Fixture Atom",
+          "Fixture Page",
+          "Fixture Large"
+        ],
+        "wall_s": 0.2576,
+        "cpu_s": 0.25,
+        "per_source": [
+          {
+            "source_id": "3535a3fd-86a7-4807-a135-2de26e564e77",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "0bfcccca-fd76-4acd-a838-3ed5b747a8db",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "6db05b16-dd83-43ec-9274-8edfca0c5e14",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          },
+          {
+            "source_id": "495a55d1-fd0c-4fa2-afe2-f34d66a15ae2",
+            "status": "ok",
+            "new_items": 25,
+            "error": null
+          }
+        ],
+        "new_items_total": 100,
+        "items_stored": 100,
+        "dedupe_round2_wall_s": 0.2505,
+        "dedupe_round2_new_items": 0
+      },
+      "digest": {
+        "wall_s": 2.5295,
+        "cpu_s": 0.04,
+        "item_count": 100,
+        "generated_by": "model",
+        "fallback_reason": null,
+        "headline": "Keeper Daily: Agents, Research, and Feed Roundup",
+        "html_bytes": 3316
+      },
+      "cold_start_ms": 704.7,
+      "rss_idle_mb": 159.0,
+      "rss_peak_mb": 209.0,
+      "rss_after_poll_mb": 209.0
+    }
+  ],
+  "resources": {
+    "machine": "Mac16,5",
+    "cpu": "Apple M4 Max",
+    "cores": 16,
+    "mem_gb": 64.0,
+    "os": "26.7.3",
+    "rust": {
+      "binary_mb": 21.59,
+      "loc": {
+        "files": 79,
+        "lines": 16443
+      },
+      "cold_start_ms": [
+        24.8,
+        19.5,
+        19.0
+      ],
+      "runtime": "keeper 0.1.0",
+      "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)"
+    },
+    "python": {
+      "venv_mb": 165.0,
+      "deps": 75,
+      "loc": {
+        "files": 8,
+        "lines": 1469
+      },
+      "cold_start_ms": [
+        510.6,
+        536.4,
+        529.5
+      ],
+      "runtime": "Python 3.15.2",
+      "deepagents": "0.7.58"
+    }
+  },
+  "generated_at": "2026-12-28T18:48:18+0000",
+  "python": "Python 3.15.2",
+  "sequential_real_repeats": [
+    {
+      "run": 1,
+      "rust_p50_ms": 533.74,
+      "rust_p95_ms": 693.23,
+      "python_p50_ms": 463.01,
+      "python_p95_ms": 520.54
+    },
+    {
+      "run": 2,
+      "rust_p50_ms": 618.61,
+      "rust_p95_ms": 670.47,
+      "python_p50_ms": 509.08,
+      "python_p95_ms": 589.37
+    },
+    {
+      "run": 3,
+      "rust_p50_ms": 565.0,
+      "rust_p95_ms": 594.76,
+      "python_p50_ms": 612.39,
+      "python_p95_ms": 831.64
+    }
+  ]
+}
