@@ -21,7 +21,7 @@ pub async fn fire_due(db: &Db, bus: &EventBus, now: i64) -> anyhow::Result<usize
         };
         let session_id = t.session_id.clone().or_else(|| Some("main".to_string()));
         let dedupe = Some(format!("timer:{}:{}", t.id, t.fire_at));
-        let mut tx = db.begin().await?;
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
         let inserted = sqlx::query(
             "INSERT INTO events(source, kind, session_id, priority, payload, dedupe_key, status, attempts, created_at)
              VALUES('timer',?,?,?,?,?,'pending',0,?)

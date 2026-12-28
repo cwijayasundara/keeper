@@ -76,7 +76,7 @@ pub async fn put(
     if !valid_path(path) {
         anyhow::bail!("invalid memory path: {path}");
     }
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let current: Option<i64> = sqlx::query_scalar("SELECT version FROM memory_files WHERE path=?")
         .bind(path)
         .fetch_optional(&mut *tx)
@@ -116,7 +116,7 @@ pub async fn put(
 }
 
 pub async fn delete(db: &Db, path: &str, run_id: Option<&str>, now: i64) -> anyhow::Result<bool> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let current: Option<i64> = sqlx::query_scalar("SELECT version FROM memory_files WHERE path=?")
         .bind(path)
         .fetch_optional(&mut *tx)

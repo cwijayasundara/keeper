@@ -148,6 +148,7 @@ pub async fn post_message(
         );
     }
     tracing::info!(session = %id, event_id = ?event_id, "message accepted into inbox");
+    state.wake.notify_one();
     Ok(Json(json!({"event_id": event_id})))
 }
 
@@ -207,6 +208,7 @@ pub async fn approval_decide(
             json!({"event_id": ev_id, "kind": "approval_decision", "session_id": approval.session_id}),
         );
     }
+    state.wake.notify_one();
     Ok(Json(json!({"ok": true, "approval": approval})))
 }
 
@@ -461,6 +463,7 @@ pub async fn note_put(
                 json!({"event_id": id, "kind": "note_changed", "session_id": "main"}),
             );
         }
+        state.wake.notify_one();
     }
     Ok(Json(json!({"changed": changed})))
 }
@@ -517,6 +520,8 @@ pub async fn events_post(
             .bus
             .publish("event_enqueued", json!({"event_id": id, "kind": kind}));
     }
+    tracing::info!(kind = %kind, event_id = ?event_id, deduped = event_id.is_none(), "event accepted via api");
+    state.wake.notify_one();
     Ok(Json(
         json!({"event_id": event_id, "deduped": event_id.is_none()}),
     ))
@@ -563,6 +568,9 @@ pub async fn control_kill(
     state
         .bus
         .publish("control_changed", json!({"kill_switch": enabled}));
+    if !enabled {
+        state.wake.notify_one();
+    }
     Ok(Json(json!({"kill_switch": enabled})))
 }
 

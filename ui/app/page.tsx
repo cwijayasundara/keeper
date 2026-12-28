@@ -49,7 +49,7 @@ export default function ThreadsPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const [queued, setQueued] = useState<number | null>(null);
+  const [pending, setPending] = useState<{ text: string; base: number } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -71,31 +71,32 @@ export default function ThreadsPage() {
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length]);
 
-  // Clear the "queued" hint once the run has persisted the new messages.
+  // Clear the optimistic bubble once the run has persisted the new messages.
   useEffect(() => {
-    if (queued !== null && messages.length >= queued) setQueued(null);
-  }, [messages.length, queued]);
+    if (pending !== null && messages.length > pending.base) setPending(null);
+  }, [messages.length, pending]);
   useEffect(() => {
-    setQueued(null);
+    setPending(null);
   }, [selected]);
   useEffect(() => {
-    if (queued === null) return;
-    const t = setTimeout(() => setQueued(null), 15000);
+    if (pending === null) return;
+    const t = setTimeout(() => setPending(null), 60000);
     return () => clearTimeout(t);
-  }, [queued]);
+  }, [pending]);
 
   async function send() {
     if (!selected) {
       setActionError("Select or create a thread first.");
       return;
     }
-    if (!text.trim()) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
     setSending(true);
     setActionError(null);
     try {
-      await postMessage(selected, text.trim());
+      await postMessage(selected, trimmed);
       setText("");
-      setQueued(messages.length + 1);
+      setPending({ text: trimmed, base: messages.length });
       detail.refresh();
       sessions.refresh();
     } catch (e) {
@@ -189,7 +190,7 @@ export default function ThreadsPage() {
           action={
             activeRun ? (
               <Badge tone="amber">
-                <span className="pulse-dot text-accent" /> running
+                <span className="pulse-dot text-accent" /> running · {activeRun.trigger}
               </Badge>
             ) : (
               <Badge tone="green">idle</Badge>
@@ -268,6 +269,19 @@ export default function ThreadsPage() {
                 );
               })
             )}
+            {pending ? (
+              <div className="flex justify-end">
+                <div className="max-w-[82%] rounded-2xl rounded-br-md border border-accent/25 bg-accent/10 px-3.5 py-2.5 text-sm text-mist whitespace-pre-wrap opacity-80">
+                  {pending.text}
+                  <span className="mt-1 flex items-center gap-1.5 text-[10px] text-accent">
+                    <span className="pulse-dot text-accent" />
+                    {activeRun && activeRun.trigger !== "event"
+                      ? `queued behind a background run (${activeRun.trigger}) — preempting at its next step`
+                      : "delivered — waking Keeper…"}
+                  </span>
+                </div>
+              </div>
+            ) : null}
             <div ref={bottomRef} />
           </div>
 
@@ -303,10 +317,12 @@ export default function ThreadsPage() {
           ) : null}
 
           <div className="border-t border-line/70 p-4">
-            {queued !== null ? (
+            {pending ? (
               <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-xs text-accent">
                 <span className="pulse-dot text-accent" />
-                Message queued — waiting for Keeper to wake and process it…
+                {activeRun && activeRun.trigger !== "event"
+                  ? `Keeper is busy with a background run (${activeRun.trigger}); your message will preempt it at the next step…`
+                  : "Message queued — waking Keeper now…"}
               </div>
             ) : null}
             {messages.length === 0 ? (

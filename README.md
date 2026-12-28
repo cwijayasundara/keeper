@@ -150,6 +150,19 @@ All JSON, `snake_case`, timestamps = simulated-clock unix ms, CORS origin = `--u
 
 SQLite tables: `events`, `timers`, `sessions`, `messages`, `runs`, `steps`, `approvals`, `outbox`, `memory_files`, `memory_versions`, `workspace_notes`, `sent_reminders`, `meta`. Memory is DB-backed (source of truth) with append-only versions; files are markdown.
 
+## Latency design
+
+A human message is never queued behind background work:
+
+- **Instant wake-up**: enqueueing an event calls the worker's `Notify`; it does not wait for the 100 ms poll tick (the tick is only a fallback).
+- **Preemption at step boundaries**: if a new human message arrives while a run is in flight for that session (boot scan, heartbeat, dream, or an earlier message), the run stops at its next step boundary, persists progress, enqueues a `resume` event, and the human message runs first. The background run resumes afterwards from persisted history. Worst-case preemption delay = one in-flight model call.
+- **Human-first batches**: pending human messages form their own batch (approval decisions ride along to resolve a deferred tool call); timers, resumes and other queued work are not mixed in.
+- **No SQLite write stalls**: write transactions use `BEGIN IMMEDIATE` (WAL + `busy_timeout`), which avoids `SQLITE_BUSY_SNAPSHOT` retries under concurrent API + worker writes.
+- **Shorter runs**: the system prompt asks the model to batch independent tool calls, avoid re-reading context, and end runs as soon as the task is done.
+- **Immediate UI feedback**: the sent message renders as an optimistic bubble with a status line (waking Keeper / preempting a background run of kind _x_), and the active-run pill shows the trigger.
+
+Measured on this machine (mock provider): `POST` → assistant reply p50 ≈ 5 ms; `N=100 scripts/bench.sh` → 100 runs in ~0.15 s, enqueue p50 ≈ 4 ms. With Fireworks, the remaining latency is provider round-trips (≈0.5–4 s per model call); a human message arriving during a 25 s boot scan was answered in 6.4 s with the scan preempted after 2 calls and resumed later in 1 call.
+
 ## Logging
 
 `keeper serve` logs HTTP requests, inbox claims, run lifecycle (started / model call / finished with status, outcome, model calls, wall time), timers fired, outbox deliveries, approvals, and kill-switch transitions to stdout (`RUST_LOG` default `info`). The console shows a red banner whenever the kill switch is engaged, so queued-but-unprocessed messages are never silent. See [TESTING.md](TESTING.md#5-reading-the-server-logs) for annotated examples.

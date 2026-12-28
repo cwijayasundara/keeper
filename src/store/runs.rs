@@ -86,7 +86,7 @@ pub async fn list(db: &Db, limit: i64) -> anyhow::Result<Vec<Run>> {
 }
 
 pub async fn append_step(db: &Db, run_id: &str, step: NewStep, now: i64) -> anyhow::Result<Step> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let seq: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(seq) + 1, 0) FROM steps WHERE run_id=?")
         .bind(run_id)
         .fetch_one(&mut *tx)

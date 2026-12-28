@@ -506,21 +506,21 @@ async fn second_ask_after_resume_defers_again() {
 }
 
 #[tokio::test]
-async fn later_event_for_same_session_waits_for_next_run() {
+async fn later_human_message_preempts_and_is_answered_first() {
     let h = harness(false).await;
     enqueue_msg(&h.db, "first").await;
     let p = script(vec![
-        CompletionResponse::text("reply one").into(),
-        CompletionResponse::text("reply two").into(),
+        CompletionResponse::text("answer to second").into(),
+        CompletionResponse::text("resumed background work").into(),
     ]);
     let batch = events::claim_batch(&h.db, h.clock.now_ms())
         .await
         .unwrap()
         .unwrap();
-    let run = runs::create(&h.db, "main", "event", h.clock.now_ms())
+    // While a run is in flight for the session, a new message waits in the inbox (not claimed).
+    let running = runs::create(&h.db, "main", "event", h.clock.now_ms())
         .await
         .unwrap();
-    // simulate the first run being in progress: a running run row exists for the session
     enqueue_msg(&h.db, "second").await;
     assert!(
         events::claim_batch(&h.db, h.clock.now_ms())
@@ -530,7 +530,7 @@ async fn later_event_for_same_session_waits_for_next_run() {
     );
     runs::finish(
         &h.db,
-        &run.id,
+        &running.id,
         "done",
         Some("quiet"),
         None,
@@ -538,7 +538,17 @@ async fn later_event_for_same_session_waits_for_next_run() {
     )
     .await
     .unwrap();
-    run_batch(&deps(&h, &p), batch).await.unwrap();
+
+    // The first run is preempted before its model call because a newer human message is pending.
+    let run1 = run_batch(&deps(&h, &p), batch).await.unwrap();
+    assert_eq!(run1.status, "aborted");
+    assert_eq!(run1.error.as_deref(), Some("preempted"));
+    assert!(
+        p.requests().is_empty(),
+        "preempted run should not call the model"
+    );
+
+    // The newer human message is claimed on its own and answered first.
     let next = events::claim_batch(&h.db, h.clock.now_ms())
         .await
         .unwrap()
@@ -546,7 +556,25 @@ async fn later_event_for_same_session_waits_for_next_run() {
     assert_eq!(next.events.len(), 1);
     let run2 = run_batch(&deps(&h, &p), next).await.unwrap();
     assert_eq!(run2.outcome.as_deref(), Some("messaged"));
-    assert_eq!(outbox::list(&h.db, 10).await.unwrap()[0].body, "reply two");
+    assert_eq!(
+        outbox::list(&h.db, 10).await.unwrap()[0].body,
+        "answer to second"
+    );
+
+    // The preempted run continues from persisted history via its resume event.
+    let resume = events::claim_batch(&h.db, h.clock.now_ms())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(resume.events.len(), 1);
+    assert_eq!(resume.events[0].kind, "resume");
+    assert_eq!(resume.events[0].priority, 15);
+    let run3 = run_batch(&deps(&h, &p), resume).await.unwrap();
+    assert_eq!(run3.status, "done");
+    assert_eq!(
+        outbox::list(&h.db, 10).await.unwrap()[0].body,
+        "resumed background work"
+    );
 }
 
 #[tokio::test]

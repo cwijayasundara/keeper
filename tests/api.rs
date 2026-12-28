@@ -36,6 +36,7 @@ async fn setup() -> (tempfile::TempDir, Arc<AppState>, String, reqwest::Client) 
         policy: Arc::new(Policy::default()),
         config: Arc::new(cfg),
         bus: EventBus::new(1024),
+        wake: std::sync::Arc::new(tokio::sync::Notify::new()),
     });
     let app = api::router(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

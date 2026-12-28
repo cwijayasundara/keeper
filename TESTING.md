@@ -143,6 +143,11 @@ curl -N localhost:8787/api/stream            # SSE: resync on connect, then live
 
 ---
 
+### S14 · Latency: human messages are never stuck behind background work
+1. With a **real model**, restart against a fresh data dir (or wait for the seeded `note_changed` scan to start on boot) and immediately send `Say hello back in one short sentence.` in Threads.
+2. **Expected:** your message appears as an optimistic bubble instantly; the running scan is preempted at its next step boundary (`Runs` shows an `event` / `aborted` / `preempted` row, logged as `run preempted: newer human message pending`); your reply lands in a few seconds (1–3 model calls), then a `resume` run continues the background scan.
+3. Mock mode: `POST → assistant reply` is ~5 ms end-to-end; `N=100 scripts/bench.sh` should report every bench session processed (no `database is locked` warnings in the server log).
+
 ## 5. Reading the server logs
 
 `keeper serve` logs to stdout. Default level is `info`; override with `RUST_LOG` (e.g. `RUST_LOG=debug` for per-request health/preflight lines, or `RUST_LOG=keeper::agent=trace`).
@@ -176,5 +181,6 @@ What to look for when "nothing happens after Send":
 | Timers never fire | Clock is frozen (`×0`) or scale 0 — click **+1 min / +1 h / +1 day** on Control, or start with `--clock-scale 60`. |
 | A run failed with `provider_error: rig: …` | Check the API key/model/base URL shown on **Control**, and that `.env` sits in the working directory you launched from. |
 | Heartbeat or dream doesn't run while an approval is pending | By design: a session with an undecided approval claims only its decision event. Approve/deny to unblock it. |
+| Reply takes several seconds with a real model | Remaining latency is the provider: each model call is ~0.5–4 s and a run may use 1–3 calls. Human messages preempt background runs (at most one in-flight model call), worker wake-up is immediate, and the prompt asks the model to batch tool calls and finish runs quickly. Try a faster Fireworks model via `--model <id>` if needed. |
 | Mock replies look like "Noted: …" | `--provider mock` is a deterministic stand-in for tests/demos, not a model. Use Fireworks/OpenAI for real reasoning. |
 | Want a clean slate | Stop server, `rm -rf data`, start again (re-seeds session `main`, memory, 3 notes, heartbeat + dream schedules, `policy.toml`). |

@@ -25,6 +25,8 @@ pub struct AppState {
     pub policy: Arc<Policy>,
     pub config: Arc<Config>,
     pub bus: EventBus,
+    /// Wakes the worker immediately when new work is enqueued (no waiting for the poll tick).
+    pub wake: Arc<tokio::sync::Notify>,
 }
 
 pub struct Runtime {
@@ -66,6 +68,7 @@ impl Runtime {
             policy,
             config: config.clone(),
             bus: EventBus::new(1024),
+            wake: Arc::new(tokio::sync::Notify::new()),
         });
 
         if config.seed {
@@ -91,8 +94,27 @@ impl Runtime {
         {
             let state = state.clone();
             handles.push(tokio::spawn(async move {
+                let mut paused_logged = false;
                 loop {
-                    tokio::time::sleep(tick).await;
+                    // Wake immediately on new work, or fall back to the poll tick.
+                    tokio::select! {
+                        _ = state.wake.notified() => {}
+                        _ = tokio::time::sleep(tick) => {}
+                    }
+                    if kill_path(&state.config).exists() {
+                        if !paused_logged {
+                            tracing::warn!(
+                                path = %kill_path(&state.config).display(),
+                                "worker paused: kill switch engaged; inbox events are queued but not processed"
+                            );
+                            paused_logged = true;
+                        }
+                        continue;
+                    }
+                    if paused_logged {
+                        tracing::info!("kill switch released: worker resuming queued inbox events");
+                        paused_logged = false;
+                    }
                     // Drain available work back-to-back; only sleep once the inbox is idle.
                     loop {
                         match worker::worker_tick(&state).await {

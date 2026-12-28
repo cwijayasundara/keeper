@@ -31,6 +31,7 @@ async fn test_state(provider: Arc<dyn Provider>, dir: &std::path::Path) -> Arc<A
         policy: Arc::new(Policy::default()),
         config: Arc::new(cfg),
         bus: EventBus::new(1024),
+        wake: std::sync::Arc::new(tokio::sync::Notify::new()),
     })
 }
 

@@ -20,7 +20,8 @@ pub fn system_prompt(now_ms: i64, memory_block: &str, summary: Option<&str>) -> 
          - End your run with an EMPTY reply to stay silent. Only reply with text when something genuinely needs the user's attention; your final reply text is delivered to the user.\n\
          - Keep memory files (notes.md, tasks/*.md, MEMORY.md) up to date as you learn commitments or preferences.\n\
          - Use schedule_followup when you should check on something later.\n\
-         - A send_reminder call may require the user's approval before it runs.\n",
+         - A send_reminder call may require the user's approval before it runs.\n\
+         - Work efficiently: request several independent tool calls in one turn, do not re-read notes or memory you already have in context, and end the run as soon as the task is done (a user may be waiting on your reply).\n",
     );
     s.push_str(&format!("\nCurrent time (unix ms): {now_ms}\n"));
     s.push_str("\n# Memory\n");

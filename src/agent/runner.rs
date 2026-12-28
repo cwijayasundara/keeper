@@ -130,6 +130,12 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
             return abort_with_resume(deps, &run, &session_id, &event_ids, "kill_switch", now)
                 .await;
         }
+        // Interactive latency: a new human message preempts whatever run is in flight for this
+        // session. Persisted work is safe; a resume event continues it after the reply.
+        if events::has_pending_human_message(deps.db, &session_id).await? {
+            tracing::info!(run_id = %run.id, session = %session_id, "run preempted: newer human message pending");
+            return abort_with_resume(deps, &run, &session_id, &event_ids, "preempted", now).await;
+        }
         let calls_last_hour = crate::policy::model_calls_last_hour(deps.db, now).await?;
         if calls_last_hour >= deps.policy.budgets.max_model_calls_per_hour {
             return terminal_failure(
@@ -207,7 +213,7 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
                 );
                 return finish_ok(deps, &run, &session_id, &event_ids, "quiet", now).await;
             }
-            let mut tx = deps.db.begin().await?;
+            let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
             tx_insert_message(&mut tx, &session_id, Some(&run.id), &msg, now).await?;
             let outbox_id =
                 tx_push_outbox(&mut tx, Some(&run.id), &session_id, &final_text, now).await?;
@@ -358,7 +364,7 @@ async fn handle_calls(
             deferred_index: i,
             approval_id: approval_id.clone(),
         };
-        let mut tx = deps.db.begin().await?;
+        let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
         if persist_assistant {
             tx_insert_message(&mut tx, session_id, Some(&run.id), &assistant_msg, now).await?;
         }
@@ -410,7 +416,7 @@ async fn handle_calls(
         any_memory |= out.memory_changed;
         outs.push(out);
     }
-    let mut tx = deps.db.begin().await?;
+    let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
     if persist_assistant {
         tx_insert_message(&mut tx, session_id, Some(&run.id), &assistant_msg, now).await?;
     }
@@ -517,7 +523,7 @@ async fn resolve_pending(
             deferred_index: j,
             approval_id: approval_id.clone(),
         };
-        let mut tx = deps.db.begin().await?;
+        let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
         for out in prefix_out.iter().chain(suffix_prefix.iter()) {
             tx_insert_message(&mut tx, &session_id, Some(&run.id), &out.msg, now).await?;
             tx_insert_step(&mut tx, &run.id, out.step.clone(), now).await?;
@@ -568,7 +574,7 @@ async fn resolve_pending(
         suffix_out.push(execute_call(deps, &run.id, &session_id, c, false, offers(&c.name)).await);
     }
     let mut any_memory = false;
-    let mut tx = deps.db.begin().await?;
+    let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
     for out in prefix_out.iter().chain(suffix_out.iter()) {
         any_memory |= out.memory_changed;
         tx_insert_message(&mut tx, &session_id, Some(&run.id), &out.msg, now).await?;
@@ -593,6 +599,20 @@ async fn resolve_pending(
 }
 
 pub(crate) fn log_run_finished(done: &Run, wall_ms: u128) {
+    if done.status == "aborted" && done.error.as_deref() == Some("preempted") {
+        tracing::info!(
+            run_id = %done.id,
+            session = %done.session_id,
+            trigger = %done.trigger,
+            status = %done.status,
+            error = "preempted",
+            model_calls = done.model_calls,
+            steps = done.steps_count,
+            wall_ms = wall_ms as u64,
+            "run preempted by a newer human message (resume queued)"
+        );
+        return;
+    }
     if done.status == "done" || done.status == "deferred" {
         tracing::info!(
             run_id = %done.id,
@@ -629,7 +649,7 @@ async fn finish_ok(
     outcome: &str,
     now: i64,
 ) -> anyhow::Result<Run> {
-    let mut tx = deps.db.begin().await?;
+    let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
     tx_mark_events_done(&mut tx, event_ids).await?;
     tx_touch_session(&mut tx, session_id, now).await?;
     tx_finish(&mut tx, &run.id, "done", Some(outcome), None, now).await?;
@@ -654,7 +674,7 @@ async fn terminal_failure(
     now: i64,
 ) -> anyhow::Result<Run> {
     let body = format!("Run failed: {error}");
-    let mut tx = deps.db.begin().await?;
+    let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
     tx_mark_events_done(&mut tx, event_ids).await?;
     let outbox_id = tx_push_outbox(&mut tx, Some(&run.id), session_id, &body, now).await?;
     tx_finish(&mut tx, &run.id, status, Some("failed"), Some(error), now).await?;
@@ -681,7 +701,7 @@ async fn abort_with_resume(
     reason: &str,
     now: i64,
 ) -> anyhow::Result<Run> {
-    let mut tx = deps.db.begin().await?;
+    let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
     tx_mark_events_done(&mut tx, event_ids).await?;
     tx_finish(
         &mut tx,

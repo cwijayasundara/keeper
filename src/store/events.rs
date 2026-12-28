@@ -115,7 +115,7 @@ pub async fn enqueue(db: &Db, ev: NewEvent, now: i64) -> anyhow::Result<Option<i
 
 /// Claim the highest-priority free session's pending events as one batch.
 pub async fn claim_batch(db: &Db, now: i64) -> anyhow::Result<Option<ClaimedBatch>> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
 
     let rows: Vec<EventRow> = sqlx::query_as(
         "SELECT id, source, kind, session_id, priority, payload, status, attempts, run_id, created_at, claimed_at FROM events WHERE status='pending' AND attempts < ?",
@@ -203,16 +203,39 @@ pub async fn claim_batch(db: &Db, now: i64) -> anyhow::Result<Option<ClaimedBatc
     };
 
     let only_decisions = awaiting.contains(&session_id);
-    let ids: Vec<i64> = sqlx::query_scalar(
-        "SELECT id FROM events WHERE status='pending' AND attempts < ? AND session_id = ?
-           AND (? = 0 OR kind = 'approval_decision')
+    let candidates: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT id, kind, source FROM events
+         WHERE status='pending' AND attempts < ? AND session_id = ?
          ORDER BY priority ASC, id ASC",
     )
     .bind(MAX_ATTEMPTS)
     .bind(&session_id)
-    .bind(only_decisions)
     .fetch_all(&mut *tx)
     .await?;
+    let allowed: Vec<(i64, String, String)> = candidates
+        .into_iter()
+        .filter(|(_, kind, _)| !only_decisions || kind == "approval_decision")
+        .collect();
+    // Interactive fast path: pending human messages run as their own batch first, never merged
+    // with queued timers/resumes, so the user gets the model's full attention. Approval decisions
+    // ride along (they only resolve the pending tool call before the message is handled).
+    let human: Vec<i64> = allowed
+        .iter()
+        .filter(|(_, kind, source)| {
+            kind == "approval_decision" || (kind == "message" && source == "human")
+        })
+        .map(|(id, _, _)| *id)
+        .collect();
+    let has_human = human.iter().any(|id| {
+        allowed
+            .iter()
+            .any(|(i, kind, source)| i == id && kind == "message" && source == "human")
+    });
+    let ids: Vec<i64> = if has_human {
+        human
+    } else {
+        allowed.iter().map(|(id, _, _)| *id).collect()
+    };
 
     for id in &ids {
         sqlx::query(
@@ -285,4 +308,16 @@ pub async fn list(db: &Db, status: Option<&str>, limit: i64) -> anyhow::Result<V
         .await?
     };
     rows.into_iter().map(EventRow::into_event).collect()
+}
+
+/// True when the session has a pending human message that is not part of the current run.
+pub async fn has_pending_human_message(db: &Db, session_id: &str) -> anyhow::Result<bool> {
+    let found: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM events WHERE session_id=? AND status='pending' AND kind='message' AND source='human' AND attempts < ?)",
+    )
+    .bind(session_id)
+    .bind(MAX_ATTEMPTS)
+    .fetch_one(db)
+    .await?;
+    Ok(found != 0)
 }
