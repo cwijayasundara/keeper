@@ -111,7 +111,11 @@ async fn log_requests(
 async fn auth_mw(State(state): State<Arc<AppState>>, mut req: Request, next: Next) -> Response {
     let method = req.method().clone();
     let path = req.uri().path().to_string();
-    let Some(needed) = required_role(&method, &path) else {
+    let Some(needed) = state
+        .apps
+        .required_role(&method, &path)
+        .or_else(|| required_role(&method, &path))
+    else {
         req.extensions_mut().insert(Actor::local_admin());
         return next.run(req).await;
     };
@@ -165,7 +169,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .allow_origin(origin)
         .allow_methods(Any)
         .allow_headers(Any);
-    Router::new()
+    let router = Router::new()
         .route("/api/health", get(handlers::health))
         .route("/healthz", get(handlers::healthz))
         .route("/readyz", get(handlers::readyz))
@@ -179,7 +183,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/approvals", get(handlers::approvals_list))
         .route("/api/approvals/{id}", post(handlers::approval_decide))
         .route("/api/outbox", get(handlers::outbox_list))
-        .route("/api/outbox/{id}/feedback", post(handlers::outbox_feedback))
         .route("/api/outbox/{id}/retry", post(handlers::outbox_retry))
         .route("/api/evals/summary", get(handlers::evals_summary))
         .route("/api/runs", get(handlers::runs_list))
@@ -199,57 +202,19 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/memory/versions/{version}",
             get(handlers::memory_version_get),
         )
-        .route("/api/notes", get(handlers::notes_list))
-        .route(
-            "/api/notes/{name}",
-            get(handlers::note_get).put(handlers::note_put),
-        )
         .route(
             "/api/events",
             get(handlers::events_list).post(handlers::events_post),
         )
         .route("/api/events/{id}/retry", post(handlers::event_retry))
-        .route("/api/reminders", get(handlers::reminders_list))
         .route("/api/control", get(handlers::control_get))
         .route("/api/control/kill", post(handlers::control_kill))
         .route("/api/control/clock", post(handlers::control_clock))
         .route("/api/metrics", get(handlers::metrics))
         .route("/api/audit", get(handlers::audit_list))
-        .route(
-            "/api/sandboxes/{session_id}/reset",
-            post(handlers::sandbox_reset),
-        )
-        .route(
-            "/api/goals",
-            get(handlers::goals_list).post(handlers::goals_create),
-        )
-        .route("/api/goals/{id}", get(handlers::goal_get))
-        .route("/api/goals/{id}/status", post(handlers::goal_status))
-        .route("/api/goals/{id}/snapshot", post(handlers::goal_snapshot))
-        .route(
-            "/api/sources",
-            get(handlers::sources_list).post(handlers::source_create),
-        )
-        .route(
-            "/api/sources/{id}",
-            get(handlers::source_get)
-                .put(handlers::source_update)
-                .delete(handlers::source_delete),
-        )
-        .route("/api/sources/{id}/poll", post(handlers::source_poll))
-        .route("/api/news/items", get(handlers::news_items_list))
-        .route("/api/news/items/{id}/read", post(handlers::news_item_read))
-        .route("/api/news/read-all", post(handlers::news_read_all))
-        .route(
-            "/api/news/settings",
-            get(handlers::news_settings_get).put(handlers::news_settings_put),
-        )
-        .route("/api/news/digest/run", post(handlers::digest_run))
-        .route("/api/digests", get(handlers::digests_list))
-        .route("/api/digests/latest", get(handlers::digest_latest))
-        .route("/api/digests/{date}", get(handlers::digest_get))
-        .route("/api/digests/{date}/html", get(handlers::digest_html))
-        .route("/api/stream", get(handlers::stream))
+        .route("/api/stream", get(handlers::stream));
+    let router = state.apps.routes(router);
+    router
         .layer(middleware::from_fn_with_state(state.clone(), auth_mw))
         .layer(middleware::from_fn_with_state(state.clone(), log_requests))
         .layer(cors)

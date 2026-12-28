@@ -1,4 +1,5 @@
 use crate::agent::context;
+use crate::app::AppRegistry;
 use crate::bus::EventBus;
 use crate::clock::Clock;
 use crate::db::Db;
@@ -8,10 +9,11 @@ use crate::store::events::{self, ClaimedBatch, NewEvent, PRIORITY_RESUME};
 use crate::store::runs::{self, NewStep, Run};
 use crate::store::sessions::{self, PendingTool, Session};
 use crate::store::{approvals, outbox};
-use crate::tools::{self, ToolContext};
+use crate::tools::ToolContext;
 use serde_json::json;
 use sqlx::SqliteConnection;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 pub struct LoopDeps<'a> {
@@ -21,6 +23,7 @@ pub struct LoopDeps<'a> {
     pub policy: &'a Policy,
     pub kill_path: &'a Path,
     pub bus: &'a EventBus,
+    pub apps: Arc<AppRegistry>,
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -39,7 +42,14 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
         anyhow::bail!("claimed batch references missing run {}", batch.run_id);
     };
     let trigger = run.trigger.clone();
-    let is_dream = trigger == "dream";
+    let trigger_ctx = deps.apps.trigger_context(&trigger, deps.db, now).await;
+    let memory_only = trigger_ctx
+        .as_ref()
+        .map(|c| c.memory_tools_only)
+        .unwrap_or(false);
+    let allow_stream = trigger_ctx.as_ref().map(|c| c.allow_stream).unwrap_or(true);
+    let replace_system = trigger_ctx.as_ref().and_then(|c| c.replace_system.clone());
+    let control_run = replace_system.is_some() || memory_only;
     tracing::info!(
         run_id = %run.id,
         session = %session_id,
@@ -66,22 +76,8 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
         .await;
     };
 
-    let tools: Vec<crate::model::ToolSpec> = if is_dream {
-        tools::memory_only_specs()
-    } else {
-        tools::all_specs()
-    }
-    .into_iter()
-    // Denied tools are not advertised at all: the model cannot even try them.
-    .filter(|t| {
-        !matches!(
-            deps.policy.evaluate(&t.name),
-            crate::policy::Decision::Deny(_)
-        )
-    })
-    // Sandbox tools are only offered when a sandbox gateway is configured.
-    .filter(|t| t.name != "sandbox_exec" || crate::sandbox::is_configured())
-    .collect();
+    // Available tools come from the app registry; denied tools are hidden entirely.
+    let tools: Vec<crate::model::ToolSpec> = deps.apps.available_specs(&deps.policy, memory_only);
     let mut history = sessions::history(deps.db, &session_id, context::HISTORY_LIMIT).await?;
     let memory_text = context::memory_block(deps.db).await?;
     context::maybe_compact(
@@ -102,9 +98,9 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
     }
 
     // Render batch events as user messages AFTER any deferred tool results so the
-    // tool-call/tool-result pairing stays valid. Control events (approval_decision, resume,
-    // dream) render to None.
-    if !is_dream {
+    // tool-call/tool-result pairing stays valid. Control events (approval_decision, resume)
+    // render to None; control runs (replaced system prompt) skip event rendering.
+    if !control_run {
         let mut appended = false;
         for ev in &batch.events {
             if let Some(text) = context::render_event(ev) {
@@ -122,11 +118,12 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
         }
     }
 
-    let system = if is_dream {
-        crate::agent::dream::dream_prompt(deps.db, now).await?
-    } else {
-        let goals_text = crate::goals::goals_block(deps.db, now).await?;
-        context::system_prompt(now, &memory_text, session.summary.as_deref(), &goals_text)
+    let system = match replace_system {
+        Some(prompt) => prompt,
+        None => {
+            let blocks = deps.apps.prompt_blocks(deps.db, now).await.join("\n\n");
+            context::system_prompt(now, &memory_text, session.summary.as_deref(), &blocks)
+        }
     };
     let mut steps_taken = runs::model_step_count(deps.db, &run.id).await?;
 
@@ -185,9 +182,9 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
         let req = context::request(system.clone(), history.clone(), tools.clone());
         let started = Instant::now();
         // Live token streaming: text deltas are broadcast as `message_delta` events while the
-        // run is in flight (dream runs never stream — they never message the user).
+        // run is in flight (control runs such as dream never stream).
         let on_delta = |delta: &str| {
-            if !is_dream && !delta.is_empty() {
+            if allow_stream && !delta.is_empty() {
                 deps.bus.publish(
                     "message_delta",
                     json!({"run_id": run.id, "session_id": session_id, "delta": delta}),
@@ -235,7 +232,7 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
         if resp.tool_calls.is_empty() {
             let final_text = resp.text.clone();
             let msg = ChatMessage::assistant(final_text.clone(), Vec::new());
-            if is_dream || final_text.trim().is_empty() {
+            if control_run || final_text.trim().is_empty() {
                 sessions::append_message(deps.db, &session_id, Some(&run.id), &msg, now).await?;
                 deps.bus.publish(
                     "message",
@@ -338,7 +335,7 @@ async fn execute_call(
                 session_id,
                 policy: deps.policy,
             };
-            let res = tools::execute(&ctx, call).await;
+            let res = deps.apps.execute_tool(&ctx, call).await;
             (
                 res.content,
                 if res.is_error { "error" } else { "ok" },
@@ -347,7 +344,11 @@ async fn execute_call(
         }
     };
     let dur = started.elapsed().as_millis() as i64;
-    let memory_changed = matches!(call.name.as_str(), "write_memory" | "delete_memory");
+    let memory_changed = deps
+        .apps
+        .find_tool(&call.name)
+        .map(|t| t.mutates_memory())
+        .unwrap_or(false);
     StepOut {
         msg: ChatMessage::tool(call.id.clone(), call.name.clone(), content.clone()),
         step: NewStep {

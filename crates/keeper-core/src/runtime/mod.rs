@@ -2,10 +2,11 @@ pub mod dispatcher;
 pub mod scheduler;
 pub mod worker;
 
+use crate::app::AppRegistry;
 use crate::auth::Auth;
 use crate::bus::EventBus;
 use crate::clock::Clock;
-use crate::config::{Config, Profile, ProviderKind};
+use crate::config::{Config, ProviderKind};
 use crate::db::{self, Db};
 use crate::metrics::Metrics;
 use crate::model::Provider;
@@ -34,6 +35,8 @@ pub struct AppState {
     pub metrics: Arc<Metrics>,
     pub rate: Arc<RateLimiter>,
     pub auth: Arc<Auth>,
+    /// Active applications (routes, jobs, tools, prompt blocks, hooks, eval checks).
+    pub apps: Arc<AppRegistry>,
 }
 
 impl AppState {
@@ -58,11 +61,15 @@ pub fn kill_switch_enabled(config: &Config) -> bool {
 }
 
 impl Runtime {
-    pub async fn start(config: Config) -> anyhow::Result<Runtime> {
+    /// Start a runtime with the given apps: core migrations + app migrations, seeding (when
+    /// `config.seed`), crash recovery, core worker/scheduler/dispatcher loops and one loop per
+    /// app job.
+    pub async fn start(config: Config, apps: Arc<AppRegistry>) -> anyhow::Result<Runtime> {
         std::fs::create_dir_all(&config.data_dir).ok();
         let clock = Clock::scaled(config.clock_start, config.clock_scale);
         let db = db::connect(&config.data_dir.join("keeper.db")).await?;
         db::migrate(&db).await?;
+        apps.migrate(&db).await?;
         let policy = Arc::new(Policy::load(&config.data_dir)?);
         let metrics = Arc::new(Metrics::default());
         let inner: Arc<dyn Provider> = match config.provider {
@@ -91,53 +98,28 @@ impl Runtime {
                 "authentication DISABLED (no --auth-tokens/KEEPER_AUTH_TOKENS): every caller is treated as actor 'local' with admin role"
             );
         }
-        let secrets_path = config
-            .secrets_file
-            .clone()
-            .unwrap_or_else(|| config.data_dir.join("secrets.toml"));
-        if secrets_path.exists() {
-            let secrets = crate::secrets::Secrets::load(&secrets_path)?;
-            tracing::info!(path = %secrets_path.display(), "credential proxy secrets loaded (values never logged)");
-            crate::secrets::init(secrets);
-        }
-        if let Some(cli) = &config.sandbox_cli {
-            crate::sandbox::init(Arc::new(crate::sandbox::CliSandbox::new(cli.clone())));
-            tracing::info!(driver = %cli.display(), "CLI sandbox driver configured (sandbox_exec advertised)");
-        } else if let Some(url) = &config.sandbox_url {
-            crate::sandbox::init(Arc::new(crate::sandbox::HttpSandbox::new(
-                url,
-                config.sandbox_token.clone(),
-            )));
-            tracing::info!(gateway = %url, "sandbox gateway configured (sandbox_exec advertised)");
-        }
-        let config = Arc::new(config);
         let state = Arc::new(AppState {
             db,
             clock,
             provider,
             policy,
-            config: config.clone(),
+            config: Arc::new(config.clone()),
             bus: EventBus::new(1024),
             wake: Arc::new(tokio::sync::Notify::new()),
             metrics,
             rate: Arc::new(RateLimiter::default()),
             auth,
+            apps: apps.clone(),
         });
 
         if config.seed {
-            crate::seed::seed_profile(
-                config.profile,
-                config.news_seed_default_sources,
-                &state.db,
-                &state.clock,
-                &config.data_dir,
-            )
-            .await?;
+            crate::seed::ensure_policy(&config.data_dir)?;
+            apps.seed(&state.db, &state.clock, &config.data_dir).await?;
         }
         if kill_switch_enabled(&config) {
             tracing::warn!(
                 path = %kill_path(&config).display(),
-                "KILL SWITCH IS ENGAGED: the worker will not process inbox events until it is released (Control page or delete the KILL file). Queued messages will wait."
+                "KILL SWITCH IS ENGAGED: the worker will not process inbox events until it is released (Settings page or delete the KILL file). Queued messages will wait."
             );
         }
         let recovered = recover(&state).await?;
@@ -231,64 +213,24 @@ impl Runtime {
             }));
         }
 
-        if config.profile == Profile::News {
+        // App-owned background jobs (pollers, schedulers, ...).
+        for job in apps.jobs(&state) {
             let state = state.clone();
+            let interval = job.interval().max(Duration::from_millis(1));
+            tracing::info!(
+                job = job.name(),
+                interval_ms = interval.as_millis() as u64,
+                "app job started"
+            );
             handles.push(tokio::spawn(async move {
                 loop {
-                    tokio::time::sleep(tick).await;
+                    tokio::time::sleep(interval).await;
                     if kill_path(&state.config).exists() {
                         continue;
                     }
                     let now = state.clock.now_ms();
-                    match crate::news::poller::poll_due(
-                        &state.db,
-                        &state.bus,
-                        now,
-                        state.config.news_allow_private_hosts,
-                        4,
-                        8,
-                    )
-                    .await
-                    {
-                        Ok(outcomes) => {
-                            for o in outcomes {
-                                if o.status == "ok" && o.new_items > 0 {
-                                    tracing::info!(source = %o.source_id, new_items = o.new_items, "news source polled");
-                                } else if o.status != "ok" {
-                                    tracing::warn!(source = %o.source_id, error = ?o.error, "news poll failed");
-                                }
-                            }
-                        }
-                        Err(e) => tracing::warn!("news poll tick failed: {e}"),
-                    }
-                    match crate::news::settings::load_settings(&state.db).await {
-                        Ok(settings) => match crate::news::digest::due_digest_date(
-                            &state.db, now, &settings,
-                        )
-                        .await
-                        {
-                            Ok(Some(_)) => {
-                                if crate::news::digest::is_generating() {
-                                    continue;
-                                }
-                                let st = state.clone();
-                                tokio::spawn(async move {
-                                    match crate::news::digest::run_due_digest(&st, now).await {
-                                        Ok(Some(d)) => tracing::info!(
-                                            date = %d.digest_date,
-                                            generated_by = %d.generated_by,
-                                            items = d.item_count,
-                                            "daily digest published"
-                                        ),
-                                        Ok(None) => {}
-                                        Err(e) => tracing::warn!("digest generation failed: {e}"),
-                                    }
-                                });
-                            }
-                            Ok(None) => {}
-                            Err(e) => tracing::warn!("digest due check failed: {e}"),
-                        },
-                        Err(e) => tracing::warn!("news settings load failed: {e}"),
+                    if let Err(e) = job.run(state.clone(), now).await {
+                        tracing::warn!(job = job.name(), "app job failed: {e}");
                     }
                 }
             }));

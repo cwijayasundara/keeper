@@ -255,13 +255,17 @@ pub async fn claim_batch(db: &Db, now: i64) -> anyhow::Result<Option<ClaimedBatc
         return Ok(None);
     }
 
-    let trigger = if chosen_rows.iter().any(|(_, kind, _)| kind == "dream") {
-        "dream"
-    } else if chosen_rows
+    let kinds: Vec<&str> = chosen_rows.iter().map(|(_, k, _)| k.as_str()).collect();
+    let trigger = if kinds
         .iter()
-        .any(|(_, kind, _)| kind == "approval_decision" || kind == "resume")
+        .any(|k| *k == "approval_decision" || *k == "resume")
     {
         "resume"
+    } else if kinds.len() == 1
+        && !matches!(kinds[0], "message" | "timer" | "heartbeat" | "note_changed")
+    {
+        // Single custom event kind (e.g. an app trigger like "dream"): keep it as the run trigger.
+        kinds[0]
     } else {
         "event"
     };

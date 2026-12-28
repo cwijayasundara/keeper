@@ -1,7 +1,15 @@
-[package]
-name = "keeper"
+[workspace]
+members = ["crates/keeper-core", "crates/keeper-web", "crates/keeper-news", "crates/keeper-assistant"]
+resolver = "2"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
+
+[package]
+name = "keeper"
+version.workspace = true
+edition.workspace = true
 
 [lib]
 name = "keeper"
@@ -38,6 +46,10 @@ tracing-appender = "0.2"
 clap = { version = "4", features = ["derive", "env"] }
 feed-rs = "3.1.1"
 scraper = "0.29.0"
+keeper-core = { path = "crates/keeper-core" }
+keeper-web = { path = "crates/keeper-web" }
+keeper-news = { path = "crates/keeper-news" }
+keeper-assistant = { path = "crates/keeper-assistant" }
 
 [dev-dependencies]
 tempfile = "3"

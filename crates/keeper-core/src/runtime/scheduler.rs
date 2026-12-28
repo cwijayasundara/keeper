@@ -13,10 +13,12 @@ pub async fn fire_due(db: &Db, bus: &EventBus, now: i64) -> anyhow::Result<usize
     let _w = crate::db::write_guard().await;
     let mut fired = 0;
     for t in due {
-        let kind = if t.action == "dream" {
-            "dream"
-        } else {
+        // Action names map to event kinds: the default "agent" action wakes as a timer event;
+        // any other action (e.g. an app's "dream") becomes a custom event kind.
+        let kind = if t.action == "agent" || t.action.is_empty() {
             "timer"
+        } else {
+            t.action.as_str()
         };
         let priority = if t.seeded {
             PRIORITY_HEARTBEAT

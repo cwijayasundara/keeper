@@ -91,30 +91,6 @@ pub fn resolve_provider(
     })
 }
 
-/// Seeded product profile. `News` is the default website-monitoring news watcher;
-/// `Assistant` keeps the legacy commitments/goals assistant seed and demo data.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Profile {
-    News,
-    Assistant,
-}
-
-impl Profile {
-    pub fn parse(s: &str) -> Result<Profile, String> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "news" | "" => Ok(Profile::News),
-            "assistant" | "gtm" | "legacy" => Ok(Profile::Assistant),
-            other => Err(format!("invalid profile '{other}' (use news|assistant)")),
-        }
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            Profile::News => "news",
-            Profile::Assistant => "assistant",
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct Config {
     pub data_dir: PathBuf,
@@ -140,11 +116,6 @@ pub struct Config {
     pub provider_timeout_secs: u64,
     pub breaker_failures: u32,
     pub breaker_open_secs: u64,
-    /// Base URL of a sandbox gateway (OpenShell or compatible). None disables sandbox tools.
-    pub sandbox_url: Option<String>,
-    pub sandbox_token: Option<String>,
-    /// CLI sandbox driver (e.g. scripts/openshell-shim.sh) — takes precedence over sandbox_url.
-    pub sandbox_cli: Option<PathBuf>,
     /// HMAC secret for signed inbound webhooks (`POST /api/events`).
     pub webhook_secret: Option<String>,
     /// Optional webhook URL that outbox messages are delivered to (with retries).
@@ -152,12 +123,6 @@ pub struct Config {
     pub outbox_webhook_token: Option<String>,
     pub outbox_max_attempts: u32,
     pub outbox_retry_base_ms: u64,
-    /// Product profile seeded into a fresh data dir (default: news watcher).
-    pub profile: Profile,
-    /// Allow news polling to reach private/loopback addresses and non-80/443 ports (tests / intranet).
-    pub news_allow_private_hosts: bool,
-    /// Seed the initial default news sources (editable/deletable in Sources UI) on a fresh data dir.
-    pub news_seed_default_sources: bool,
 }
 
 impl Config {
@@ -183,17 +148,11 @@ impl Config {
             provider_timeout_secs: 60,
             breaker_failures: 5,
             breaker_open_secs: 30,
-            sandbox_url: None,
-            sandbox_token: None,
-            sandbox_cli: None,
             webhook_secret: None,
             outbox_webhook_url: None,
             outbox_webhook_token: None,
             outbox_max_attempts: 5,
             outbox_retry_base_ms: 5000,
-            profile: Profile::News,
-            news_allow_private_hosts: false,
-            news_seed_default_sources: true,
         }
     }
 }

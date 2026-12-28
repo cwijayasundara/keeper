@@ -138,9 +138,6 @@ pub fn required_role(method: &Method, path: &str) -> Option<Role> {
     if path.starts_with("/api/events/") && path.ends_with("/retry") {
         return Some(Role::Admin);
     }
-    if path.starts_with("/api/sandboxes/") {
-        return Some(Role::Admin);
-    }
     if method == Method::GET || method == Method::HEAD || method == Method::OPTIONS {
         return Some(Role::Viewer);
     }

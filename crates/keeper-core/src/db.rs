@@ -29,16 +29,10 @@ CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, session_id TEXT NOT NU
 CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, session_id TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, delivered_at INTEGER, feedback TEXT, feedback_at INTEGER, feedback_by TEXT, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, next_attempt_at INTEGER);
 CREATE TABLE IF NOT EXISTS memory_files(path TEXT PRIMARY KEY, content TEXT NOT NULL, version INTEGER NOT NULL, updated_at INTEGER NOT NULL, updated_by_run TEXT);
 CREATE TABLE IF NOT EXISTS memory_versions(path TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, run_id TEXT, created_at INTEGER NOT NULL, PRIMARY KEY(path, version));
-CREATE TABLE IF NOT EXISTS workspace_notes(name TEXT PRIMARY KEY, content TEXT NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS sent_reminders(id INTEGER PRIMARY KEY AUTOINCREMENT, commitment TEXT NOT NULL, note TEXT NOT NULL, sent_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS model_usage(hour INTEGER PRIMARY KEY, calls INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS tool_effects(key TEXT PRIMARY KEY, tool TEXT NOT NULL, run_id TEXT, call_id TEXT, result TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, detail TEXT, request_id TEXT);
-CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT, metric_key TEXT NOT NULL, target REAL NOT NULL, comparison TEXT NOT NULL DEFAULT 'gte', horizon TEXT, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS goal_snapshots(id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, value REAL NOT NULL, evidence TEXT, taken_at INTEGER NOT NULL, run_id TEXT, note TEXT);
-CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT, kind TEXT NOT NULL, target TEXT, detail TEXT);
-CREATE INDEX IF NOT EXISTS idx_goal_snapshots_goal ON goal_snapshots(goal_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_events_status_session ON events(status, session_id, priority);
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
 CREATE INDEX IF NOT EXISTS idx_runs_session_status ON runs(session_id, status);
@@ -50,29 +44,6 @@ CREATE INDEX IF NOT EXISTS idx_approvals_session_status ON approvals(session_id,
 CREATE INDEX IF NOT EXISTS idx_runs_started ON runs(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_last_active ON sessions(last_active_at DESC);
 CREATE INDEX IF NOT EXISTS idx_approvals_created ON approvals(created_at DESC);
-CREATE TABLE IF NOT EXISTS sources(
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL UNIQUE, feed_url TEXT,
-  kind TEXT NOT NULL DEFAULT 'auto', category TEXT, enabled INTEGER NOT NULL DEFAULT 1,
-  fetch_interval_minutes INTEGER NOT NULL DEFAULT 60, max_items INTEGER NOT NULL DEFAULT 25,
-  item_selector TEXT, include_pattern TEXT, last_polled_at INTEGER,
-  last_status TEXT NOT NULL DEFAULT 'never', last_error TEXT,
-  last_new_count INTEGER NOT NULL DEFAULT 0, seeded INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS news_items(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, source_id TEXT NOT NULL, url TEXT NOT NULL UNIQUE,
-  title TEXT NOT NULL, summary TEXT, author TEXT, published_at INTEGER,
-  first_seen_at INTEGER NOT NULL, read_at INTEGER);
-CREATE INDEX IF NOT EXISTS idx_news_items_source_seen ON news_items(source_id, first_seen_at DESC);
-CREATE INDEX IF NOT EXISTS idx_news_items_seen ON news_items(first_seen_at DESC);
-CREATE TABLE IF NOT EXISTS digests(
-  id TEXT PRIMARY KEY, digest_date TEXT NOT NULL UNIQUE, window_start INTEGER NOT NULL,
-  window_end INTEGER NOT NULL, headline TEXT NOT NULL, markdown TEXT NOT NULL, html TEXT NOT NULL,
-  generated_by TEXT NOT NULL, fallback_reason TEXT, content_hash TEXT NOT NULL,
-  item_count INTEGER NOT NULL DEFAULT 0, model TEXT, run_id TEXT, outbox_id INTEGER,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS digest_items(
-  digest_id TEXT NOT NULL, item_id INTEGER NOT NULL, rank INTEGER,
-  PRIMARY KEY(digest_id, item_id));
 "#;
 
 pub async fn connect(path: &Path) -> anyhow::Result<Db> {

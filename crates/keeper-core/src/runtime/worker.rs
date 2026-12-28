@@ -30,6 +30,7 @@ pub async fn worker_tick(state: &AppState) -> anyhow::Result<bool> {
         policy: &state.policy,
         kill_path: &kill,
         bus: &state.bus,
+        apps: state.apps.clone(),
     };
     let started = std::time::Instant::now();
     match run_batch(&deps, batch).await {

@@ -1,0 +1,26 @@
+[package]
+name = "keeper-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+axum = "0.8"
+tower-http = { version = "0.7", features = ["cors"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures-util = "0.3"
+sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+croner = "5"
+reqwest = { version = "0.13", features = ["json", "stream", "gzip"] }
+rig = { version = "0.48.0-rc.3", default-features = false, features = ["reqwest", "rustls"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+async-trait = "0.1"
+thiserror = "2"
+anyhow = "1"
+toml = "1"
+hmac = "0.12"
+sha2 = "0.10"
+tracing = "0.1"

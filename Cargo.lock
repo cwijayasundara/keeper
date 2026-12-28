@@ -3471,6 +3471,10 @@ dependencies = [
  "feed-rs",
  "futures-util",
  "hmac 0.12.1",
+ "keeper-assistant",
+ "keeper-core",
+ "keeper-news",
+ "keeper-web",
  "regex",
  "reqwest 0.13.5",
  "rig",
@@ -3490,6 +3494,91 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "keeper-assistant"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "croner",
+ "keeper-core",
+ "keeper-web",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "keeper-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "croner",
+ "futures-util",
+ "hmac 0.12.1",
+ "reqwest 0.13.5",
+ "rig",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tokio-stream",
+ "toml",
+ "tower-http 0.7.1",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "keeper-news"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "feed-rs",
+ "futures-util",
+ "keeper-core",
+ "keeper-web",
+ "regex",
+ "reqwest 0.13.5",
+ "scraper",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tokio",
+ "toml",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "keeper-web"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "keeper-core",
+ "regex",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
