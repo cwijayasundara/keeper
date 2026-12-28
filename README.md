@@ -10,6 +10,8 @@ It implements the primitives those pieces describe — **event inbox, timers (fo
 
 The scenario is a commitment watcher: the agent's goal is *"nothing I've committed to slips"*. It wakes on events, timers and heartbeats, keeps markdown memory about the user and open commitments, schedules its own follow-ups, asks for approval before external nudges, and stays silent unless something matters.
 
+**Interactive white paper (open in a browser, printable to PDF): [`docs/whitepaper/index.html`](docs/whitepaper/index.html)** — maps the three papers to what is implemented, low-level Rust design, load-test evidence, optimizations, and a solidity assessment vs LangChain/Deep Agents.
+
 Design: `docs/superpowers/specs/2026-12-28-keeper-persistent-agent-design.md`
 Plan: `docs/superpowers/plans/2026-12-28-keeper-implementation-plan.md`
 

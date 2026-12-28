@@ -1,0 +1,1018 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keeper — A Persistent, Always-On, Proactive Agent in Rust</title>
+<meta name="description" content="White paper: implementing the architecture of three reference articles (Anthropic, LangChain) as a high-performance Rust agent runtime with load-test evidence.">
+<style>
+  :root{
+    --ink-950:#070b10; --ink-900:#0b1219; --ink-850:#0f1822; --ink-800:#14212e; --ink-700:#1b2c3d;
+    --line:#1f3042; --mist:#e9f0f7; --dim:#9db0c6; --faint:#64798f;
+    --accent:#ffb454; --accent-soft:#ffd08a; --mint:#4ade9c; --sky:#5cc8ff; --rose:#ff6b7a; --violet:#a78bfa;
+    --mono: ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+    --sans: ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; color:var(--mist); font-family:var(--sans); line-height:1.55;
+    background-color:var(--ink-950);
+    background-image:
+      radial-gradient(1100px 560px at 10% -10%, rgba(92,200,255,.10), transparent 60%),
+      radial-gradient(900px 520px at 96% 2%, rgba(255,180,84,.09), transparent 55%),
+      linear-gradient(rgba(31,48,66,.30) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(31,48,66,.30) 1px, transparent 1px);
+    background-size:auto,auto,46px 46px,46px 46px; background-attachment:fixed;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--sky); text-decoration:none}
+  a:hover{color:var(--accent-soft); text-decoration:underline}
+  code,pre,.mono{font-family:var(--mono)}
+  code{background:var(--ink-800); color:var(--accent-soft); padding:1px 5px; border-radius:5px; font-size:.88em}
+  pre{background:#05090d; border:1px solid var(--line); border-radius:10px; padding:14px 16px; overflow:auto; font-size:12px; line-height:1.55; color:#cfe0f0}
+  ::selection{background:rgba(255,180,84,.35)}
+
+  /* layout */
+  .shell{display:grid; grid-template-columns:250px minmax(0,1fr); max-width:1500px; margin:0 auto; gap:0}
+  nav.toc{position:sticky; top:0; align-self:start; height:100vh; overflow:auto; padding:22px 16px 30px 20px; border-right:1px solid rgba(31,48,66,.7); background:rgba(7,11,16,.72); backdrop-filter:blur(8px); z-index:20}
+  nav.toc .brand{display:flex; align-items:center; gap:10px; margin-bottom:16px}
+  nav.toc .mark{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-weight:900;color:#081018;background:linear-gradient(135deg,var(--accent),var(--accent-soft),var(--rose)); box-shadow:0 0 24px rgba(255,180,84,.35)}
+  nav.toc .brand b{display:block;font-size:13px;letter-spacing:.14em}
+  nav.toc .brand span{display:block;font-size:10px;color:var(--faint);letter-spacing:.16em;text-transform:uppercase}
+  nav.toc a{display:block; padding:7px 10px; border-radius:8px; color:var(--dim); font-size:13px; border-left:2px solid transparent}
+  nav.toc a:hover{background:var(--ink-850); color:var(--mist); text-decoration:none}
+  nav.toc a.active{background:rgba(255,180,84,.10); color:var(--accent); border-left-color:var(--accent)}
+  nav.toc .tools{margin-top:18px; display:flex; flex-wrap:wrap; gap:6px}
+  .btn{display:inline-flex; align-items:center; gap:6px; padding:7px 11px; border-radius:9px; border:1px solid var(--line); background:var(--ink-850); color:var(--mist); font-size:12px; cursor:pointer}
+  .btn:hover{border-color:var(--faint); background:var(--ink-800); text-decoration:none}
+  .btn.primary{background:var(--accent); color:#081018; border-color:transparent; font-weight:700}
+  .btn.primary:hover{background:var(--accent-soft)}
+  .btn-small{padding:4px 9px; font-size:11px; border-radius:7px}
+
+  main{padding:30px 34px 90px; min-width:0}
+  section{scroll-margin-top:18px; margin-bottom:46px}
+  .hero{padding:26px 0 8px}
+  .eyebrow{font-size:11px; letter-spacing:.22em; text-transform:uppercase; color:var(--accent); font-weight:700}
+  h1{font-size:clamp(28px,4vw,44px); line-height:1.1; margin:10px 0 12px; letter-spacing:-.02em}
+  h1 span{background:linear-gradient(90deg,var(--accent),var(--accent-soft) 40%,var(--rose)); -webkit-background-clip:text; background-clip:text; color:transparent}
+  .lede{font-size:16px; color:var(--dim); max-width:820px; margin:0 0 18px}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 6px}
+  .chip{display:inline-flex; align-items:center; gap:6px; font-size:11px; padding:4px 10px; border-radius:999px; border:1px solid var(--line); background:rgba(11,18,25,.7); color:var(--dim)}
+  .chip b{color:var(--mist)}
+  .chip.accent{border-color:rgba(255,180,84,.4); color:var(--accent)}
+  .chip.mint{border-color:rgba(74,222,156,.35); color:var(--mint)}
+  .chip.sky{border-color:rgba(92,200,255,.35); color:var(--sky)}
+
+  h2{font-size:22px; letter-spacing:-.01em; margin:0 0 6px; display:flex; align-items:center; gap:10px}
+  h2 .num{font-family:var(--mono); font-size:11px; color:var(--accent); border:1px solid rgba(255,180,84,.35); border-radius:6px; padding:1px 6px; background:rgba(255,180,84,.08)}
+  h3{font-size:15px; margin:22px 0 8px; color:var(--mist)}
+  h4{font-size:13px; margin:16px 0 6px; color:var(--dim); text-transform:uppercase; letter-spacing:.1em}
+  p{margin:8px 0; color:var(--dim); font-size:14px}
+  p strong, li strong{color:var(--mist)}
+  ul{margin:8px 0 8px 20px; padding:0; color:var(--dim); font-size:14px}
+  li{margin:4px 0}
+  .muted{color:var(--faint)}
+  .small{font-size:12px}
+  .grid{display:grid; gap:14px}
+  .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  @media(max-width:1100px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))} .g3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:840px){.shell{grid-template-columns:1fr} nav.toc{position:relative;height:auto;border-right:0;border-bottom:1px solid var(--line)} nav.toc a{display:inline-block;border-left:0} main{padding:20px 16px 60px} .g2,.g3,.g4{grid-template-columns:1fr}}
+  .panel{background:rgba(11,18,25,.72); border:1px solid rgba(31,48,66,.85); border-radius:var(--radius); backdrop-filter:blur(6px); box-shadow:0 1px 0 rgba(255,255,255,.03) inset,0 22px 44px -34px rgba(0,0,0,.9)}
+  .panel .ph{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:11px 15px; border-bottom:1px solid rgba(31,48,66,.7)}
+  .panel .ph .t{font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--faint); font-weight:700}
+  .panel .pb{padding:15px}
+  .stat{padding:15px}
+  .stat .k{font-size:10.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--faint)}
+  .stat .v{font-family:var(--mono); font-size:24px; margin-top:4px; color:var(--mist)}
+  .stat .s{font-size:11px; color:var(--dim); margin-top:2px}
+  .t-accent{color:var(--accent)!important}.t-mint{color:var(--mint)!important}.t-sky{color:var(--sky)!important}.t-rose{color:var(--rose)!important}.t-violet{color:var(--violet)!important}
+
+  .badge{display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:600; border:1px solid var(--line); white-space:nowrap}
+  .badge.ok{color:var(--mint); border-color:rgba(74,222,156,.35); background:rgba(74,222,156,.08)}
+  .badge.partial{color:var(--accent); border-color:rgba(255,180,84,.35); background:rgba(255,180,84,.08)}
+  .badge.out{color:var(--faint); border-color:rgba(100,121,143,.35); background:rgba(100,121,143,.08)}
+  .badge.note{color:var(--sky); border-color:rgba(92,200,255,.35); background:rgba(92,200,255,.08)}
+
+  table{width:100%; border-collapse:collapse; font-size:13px}
+  th{font-size:10.5px; text-transform:uppercase; letter-spacing:.12em; color:var(--faint); text-align:left; padding:9px 10px; border-bottom:1px solid var(--line)}
+  td{padding:9px 10px; border-bottom:1px solid rgba(31,48,66,.45); vertical-align:top; color:var(--dim)}
+  tr:last-child td{border-bottom:0}
+  td strong{color:var(--mist)}
+  td .src{font-family:var(--mono); font-size:11px; color:var(--sky)}
+  .scroll-x{overflow-x:auto}
+  .table-wrap{border:1px solid rgba(31,48,66,.8); border-radius:var(--radius); overflow:hidden; background:rgba(11,18,25,.65)}
+
+  .filters{display:flex; flex-wrap:wrap; gap:7px; margin:12px 0}
+  .filter{padding:5px 11px; border-radius:999px; border:1px solid var(--line); background:var(--ink-850); color:var(--dim); font-size:12px; cursor:pointer}
+  .filter.active{background:rgba(255,180,84,.12); color:var(--accent); border-color:rgba(255,180,84,.45)}
+  .cov-row{cursor:pointer; transition:background .15s}
+  .cov-row:hover{background:rgba(20,33,46,.5)}
+  .cov-row td:first-child{width:30%}
+  .cov-detail{display:none}
+  .cov-detail td{background:rgba(7,11,16,.55); color:var(--dim); font-size:12.5px; padding:12px 14px}
+  .cov-detail.open{display:table-row}
+  .cov-detail code{font-size:11px}
+
+  .tabs{display:flex; flex-wrap:wrap; gap:6px; margin:14px 0}
+  .tab{padding:7px 12px; border-radius:9px; border:1px solid var(--line); background:var(--ink-850); color:var(--dim); font-size:12.5px; cursor:pointer}
+  .tab.active{background:rgba(255,180,84,.12); color:var(--accent); border-color:rgba(255,180,84,.45)}
+  .tabbody{display:none}
+  .tabbody.active{display:block; animation:fade .18s ease}
+  @keyframes fade{from{opacity:0; transform:translateY(2px)} to{opacity:1; transform:none}}
+
+  /* architecture SVG */
+  .arch-wrap{display:grid; grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr); gap:14px}
+  @media(max-width:1050px){.arch-wrap{grid-template-columns:1fr}}
+  svg.arch{width:100%; height:auto; display:block}
+  .arch .node{cursor:pointer}
+  .arch .node rect{fill:rgba(20,33,46,.85); stroke:#2a4359; stroke-width:1.2; rx:10; transition:all .15s}
+  .arch .node:hover rect{stroke:var(--accent); fill:rgba(255,180,84,.08)}
+  .arch .node.sel rect{stroke:var(--accent); fill:rgba(255,180,84,.14); filter:drop-shadow(0 0 8px rgba(255,180,84,.45))}
+  .arch .node text{fill:#dbe7f2; font-family:var(--sans); font-size:11.5px; font-weight:600}
+  .arch .node text.sub{fill:#8fa5bb; font-size:9.5px; font-weight:400; font-family:var(--mono)}
+  .arch .edge{stroke:#35536d; stroke-width:1.3; fill:none; marker-end:url(#arrow)}
+  .arch .edge.dash{stroke-dasharray:4 4}
+  .arch .elabel{fill:#7d94aa; font-size:9px; font-family:var(--mono)}
+  #node-detail{min-height:220px}
+  #node-detail h4{margin-top:0; color:var(--accent); text-transform:none; letter-spacing:0; font-size:14px}
+  #node-detail p{font-size:13px}
+  #node-detail .file{font-family:var(--mono); font-size:11px; color:var(--sky); margin:6px 0}
+  #node-detail ul{margin-left:16px; font-size:12.5px}
+
+  /* bars */
+  .bar-row{display:grid; grid-template-columns:150px 1fr 110px; align-items:center; gap:10px; margin:7px 0; font-size:12.5px}
+  .bar-track{height:18px; background:rgba(20,33,46,.75); border-radius:6px; overflow:hidden; border:1px solid rgba(31,48,66,.7)}
+  .bar-fill{height:100%; width:0; border-radius:6px; transition:width .9s cubic-bezier(.2,.8,.2,1)}
+  .fill-before{background:linear-gradient(90deg,#5a6b7d,#7f93a8)}
+  .fill-after{background:linear-gradient(90deg,var(--accent),var(--accent-soft))}
+  .fill-mint{background:linear-gradient(90deg,#228b63,var(--mint))}
+  .fill-sky{background:linear-gradient(90deg,#1f6d94,var(--sky))}
+  .fill-violet{background:linear-gradient(90deg,#5b3fb8,var(--violet))}
+  .bar-val{font-family:var(--mono); font-size:11.5px; color:var(--mist); text-align:right}
+
+  /* calculator */
+  .calc{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:18px}
+  @media(max-width:900px){.calc{grid-template-columns:1fr}}
+  .slider-row{margin:12px 0}
+  .slider-row label{display:flex; justify-content:space-between; font-size:12.5px; color:var(--dim); margin-bottom:5px}
+  .slider-row output{font-family:var(--mono); color:var(--accent)}
+  input[type=range]{width:100%; accent-color:var(--accent)}
+  .calc-out{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
+  .calc-cell{background:rgba(7,11,16,.6); border:1px solid rgba(31,48,66,.8); border-radius:10px; padding:10px 12px}
+  .calc-cell .k{font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--faint)}
+  .calc-cell .v{font-family:var(--mono); font-size:20px; margin-top:2px}
+  .calc-note{font-size:11.5px; color:var(--faint); margin-top:8px}
+
+  .callout{border-left:3px solid var(--accent); background:rgba(255,180,84,.06); padding:12px 15px; border-radius:0 10px 10px 0; color:var(--dim); font-size:13px; margin:12px 0}
+  .callout.mint{border-left-color:var(--mint); background:rgba(74,222,156,.06)}
+  .callout.rose{border-left-color:var(--rose); background:rgba(255,107,122,.06)}
+  .callout strong{color:var(--mist)}
+  .opt{display:grid; grid-template-columns:34px 1fr; gap:12px; padding:13px 15px; border-bottom:1px solid rgba(31,48,66,.5)}
+  .opt:last-child{border-bottom:0}
+  .opt .n{font-family:var(--mono); font-size:11px; color:var(--accent); border:1px solid rgba(255,180,84,.3); border-radius:7px; height:24px; display:flex; align-items:center; justify-content:center; background:rgba(255,180,84,.07)}
+  .opt h3{margin:0 0 3px; font-size:13.5px}
+  .opt p{margin:0; font-size:12.5px}
+  .opt .ev{font-family:var(--mono); font-size:11px; color:var(--mint); margin-top:4px}
+  .meter{height:8px; border-radius:99px; background:var(--ink-800); overflow:hidden; margin-top:6px}
+  .meter i{display:block; height:100%; border-radius:99px}
+  .score-row{display:grid; grid-template-columns:200px 1fr 48px; gap:10px; align-items:center; margin:9px 0; font-size:12.5px}
+  @media(max-width:760px){.score-row{grid-template-columns:140px 1fr 42px}}
+  .foot{border-top:1px solid var(--line); padding-top:16px; color:var(--faint); font-size:12px}
+  .kbd{font-family:var(--mono); font-size:11px; border:1px solid var(--line); border-bottom-width:2px; padding:1px 5px; border-radius:5px; color:var(--dim)}
+  .copy{display:inline-flex; align-items:center; gap:6px}
+  .copied{color:var(--mint)!important; border-color:rgba(74,222,156,.4)!important}
+
+  @media print{
+    body{background:#fff; color:#111; background-image:none}
+    nav.toc{display:none} .shell{display:block} main{padding:0}
+    .panel,.table-wrap,.calc-cell{background:#fff; border-color:#ccc; box-shadow:none; backdrop-filter:none}
+    p,li,td{color:#333} h1,h2,h3,td strong,li strong{color:#111}
+    code,pre{background:#f3f4f6; color:#111; border-color:#ddd}
+    .tabbody{display:block!important} .tabs,.filters,.tools,button{display:none!important}
+    .cov-detail{display:table-row!important}
+    section{break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="toc" aria-label="Contents">
+    <div class="brand">
+      <div class="mark">K</div>
+      <div><b>KEEPER</b><span>white paper · v1.0</span></div>
+    </div>
+    <a href="#abstract">Abstract &amp; TL;DR</a>
+    <a href="#mapping">1 · Three papers → one runtime</a>
+    <a href="#design">2 · Low-level Rust design</a>
+    <a href="#performance">3 · Load test &amp; performance</a>
+    <a href="#comparison">4 · vs Python / LangChain</a>
+    <a href="#optimizations">5 · Optimizations</a>
+    <a href="#solidity">6 · How solid is it?</a>
+    <a href="#roadmap">7 · Roadmap</a>
+    <a href="#appendix">Appendix · repo map</a>
+    <div class="tools">
+      <button class="btn primary btn-small" onclick="window.print()">⎙ Print / PDF</button>
+      <a class="btn btn-small" href="../perf/2026-12-28-loadtest-report.md">perf report</a>
+    </div>
+  </nav>
+
+  <main>
+    <!-- ============ HERO ============ -->
+    <section class="hero" id="top">
+      <div class="eyebrow">White paper · Agent architecture · Rust</div>
+      <h1>Keeper: a <span>persistent, always-on, proactive</span> agent runtime in Rust</h1>
+      <p class="lede">Three industry papers describe what always-on agents need. This paper shows one concrete implementation: five durable primitives, an agent loop with deterministic governance, an SSE-driven console, and a 1000-concurrency load test — in a single 6,500-line Rust binary.</p>
+      <div class="chips">
+        <span class="chip accent"><b>6,511</b> lines of Rust</span>
+        <span class="chip"><b>106</b> automated tests</span>
+        <span class="chip"><b>33</b> commits</span>
+        <span class="chip sky"><b>12</b> tools · <b>24</b> API routes</span>
+        <span class="chip mint"><b>11,640</b> req/s · 1000 concurrent</span>
+        <span class="chip"><b>2,495</b> lines of Next.js UI</span>
+      </div>
+      <p class="small muted">Based on: Anthropic, <em>Building always-on agents</em>; LangChain, <em>Building Persistent Agents</em>; LangChain, <em>What we’ve learned building proactive agents</em>. Implementation, numbers and claims in this document come from the repository at <code>agents_in_rust_v1.0</code>.</p>
+    </section>
+
+    <!-- ============ ABSTRACT ============ -->
+    <section id="abstract">
+      <h2><span class="num">00</span>Abstract &amp; TL;DR</h2>
+      <div class="grid g4">
+        <div class="panel stat"><div class="k">Event inbox → run</div><div class="v t-accent">11,640<span class="small"> req/s</span></div><div class="s">1000 concurrent POSTs · p50 48 ms · 0 errors</div></div>
+        <div class="panel stat"><div class="k">End-to-end mock runs</div><div class="v t-mint">~900<span class="small"> runs/s</span></div><div class="s">1000 messages → 1000 runs in ~1.1 s</div></div>
+        <div class="panel stat"><div class="k">Real DeepSeek, 1000 runs</div><div class="v t-sky">24.7<span class="small"> s wall</span></div><div class="s">32 workers · 41 runs/s · 1.00 call/run · 0 errors</div></div>
+        <div class="panel stat"><div class="k">Memory</div><div class="v t-violet">~100<span class="small"> MB</span></div><div class="s">RSS after a 1000-connection burst; plateau ~190 MB</div></div>
+      </div>
+      <div class="callout mint">
+        <strong>What this is.</strong> Keeper implements the primitives the three papers agree on — <b>durable event inbox, timers (follow-ups + cron + heartbeat), file-based memory with dreaming, permissions/deferred approvals, outbox</b> — over a SQLite WAL store, a single-binary runtime, and a REST + SSE API. It is a <em>reference implementation</em>, not a hosted platform: single user, single process, no token streaming, no sandbox execution.
+      </div>
+    </section>
+
+    <!-- ============ SECTION 1: MAPPING ============ -->
+    <section id="mapping">
+      <h2><span class="num">01</span>Three papers → one runtime</h2>
+      <p>Each paper names the same machine from a different angle. Click any row for the implementation and test evidence. Filter by paper.</p>
+      <div class="filters" id="cov-filters">
+        <button class="filter active" data-f="all">All</button>
+        <button class="filter" data-f="anthropic">Anthropic · always-on</button>
+        <button class="filter" data-f="persistent">LangChain · persistent</button>
+        <button class="filter" data-f="proactive">LangChain · proactive</button>
+      </div>
+      <div class="table-wrap scroll-x">
+        <table id="cov-table">
+          <thead><tr><th>Concept from the papers</th><th>Status</th><th>Implementation</th><th>Evidence</th></tr></thead>
+          <tbody>
+            <tr class="cov-row" data-p="anthropic"><td><strong>Event inbox</strong><br><span class="muted small">durable list; worker claims; dedupe; status</span></td><td><span class="badge ok">Implemented</span></td><td><code>events</code> table + <code>claim_batch</code> (SQL-side indexed candidate, atomic run row)</td><td><code>tests/inbox_store.rs</code></td></tr>
+            <tr class="cov-detail"><td colspan="4"><b>Anthropic, primitive 1.</b> Every source (human message, webhook, timer, note edit, approval decision, resume) writes a row to <code>events</code>; the worker claims the highest-priority free session's pending events as one batch. Dedupe via <code>dedupe_key UNIQUE</code>, priorities 10/15/20/30/40/50, attempts capped at 3 → <code>failed</code>. One active run per session is enforced by inserting the <code>runs</code> row inside the claim transaction. Code: <span class="src">src/store/events.rs</span>.</td></tr>
+
+            <tr class="cov-row" data-p="anthropic"><td><strong>Timers</strong><br><span class="muted small">follow-ups + recurring schedules</span></td><td><span class="badge ok">Implemented</span></td><td><code>timers</code> table + scheduler poller; cron via <code>croner</code>; agent tools <code>schedule_followup</code>/<code>schedule_recurring</code></td><td><code>tests/timers.rs</code></td></tr>
+            <tr class="cov-detail"><td colspan="4"><b>Anthropic, primitive 2.</b> A separate durable store; a scheduler polls due timers (<code>fire_at ≤ now</code>), enqueues an inbox event with a dedupe key <code>timer:&lt;id&gt;:&lt;fire_at&gt;</code>, then marks a follow-up <code>done</code> or advances a schedule to its next cron occurrence — atomically. Seeded heartbeat (<code>*/30 * * * *</code>, priority 40) and dream (<code>0 3 * * *</code>) schedules. Code: <span class="src">src/store/timers.rs</span>, <span class="src">src/runtime/scheduler.rs</span>.</td></tr>
+
+            <tr class="cov-row" data-p="anthropic"><td><strong>Memory</strong><br><span class="muted small">only what can’t be looked up again</span></td><td><span class="badge ok">Implemented</span></td><td><code>memory_files</code> + append-only <code>memory_versions</code>; instructions, HEARTBEAT, notes, task files; on-demand read</td><td><code>tests/store_memory.rs</code></td></tr>
+            <tr class="cov-detail"><td colspan="4"><b>Anthropic, primitive 3.</b> Markdown files with versioned writes; path validation blocks traversal; index loaded at wake-up, <code>tasks/*.md</code> read on demand (progressive disclosure). User instructions live in <code>instructions.md</code>, loaded every run. Code: <span class="src">src/store/memory.rs</span>, <span class="src">src/agent/context.rs</span>.</td></tr>
+
+            <tr class="cov-row" data-p="anthropic"><td><strong>Permissions</strong><br><span class="muted small">allow / block / wait for approval</span></td><td><span class="badge ok">Implemented</span><br><span class="badge partial">proxy partial</span></td><td><code>policy.toml</code>: ask/deny lists; deferred tool calls (run ends, session saved, approval event resumes); egress allowlist</td><td><code>tests/runner.rs</code>, <code>tests/tools.rs</code></td></tr>
+            <tr class="cov-detail"><td colspan="4"><b>Anthropic, primitive 4.</b> <code>ask</code> tools are deferred atomically: the model response is persisted, an approval row is created, <code>session.pending_tool</code> records the batch, the run ends <code>deferred</code>. Approving enqueues <code>approval_decision</code>; the resume run executes the gated call (and any allowed prefix) then continues. Denied tools are <em>not advertised</em> to the model at all. Credential proxy is <em>not</em> built (no third-party credentials exist in the sample); secrets stay in the process env. Code: <span class="src">src/agent/runner.rs</span>, <span class="src">src/policy.rs</span>.</td></tr>
+
+            <tr class="cov-row" data-p="anthropic"><td><strong>Outbox &amp; quiet runs</strong></td><td><span class="badge ok">Implemented</span></td><td><code>outbox</code> table + dispatcher; non-empty final reply = message; empty reply = silent; dream never writes outbox</td><td><code>tests/runner.rs</code></td></tr>
+            <tr class="cov-detail"><td colspan="4"><b>Anthropic, primitive 5.</b> The agent’s final text is the message; an empty final reply ends <code>quiet</code> and nothing reaches the Feed. The dispatcher drains pending outbox rows back-to-back and publishes <code>outbox_delivered</code> over SSE. Code: <span class="src">src/store/outbox.rs</span>, <span class="src">src/runtime/dispatcher.rs</span>.</td></tr>
+
+            <tr class="cov-row" data-p="anthropic"><td><strong>Single agent vs multi-agent</strong></td><td><span class="badge out">Out of scope</span></td><td>One agent loop; no subagent delegation</td><td>—</td></tr>
+            <tr class="cov-detail"><td colspan="4">The paper recommends starting with a single agent. Keeper does exactly that: one loop, one goal, one toolset — the concurrency unit is the <em>session</em> (run workers), not subagents.</td></tr>
+
+            <!-- persistent -->
+            <tr class="cov-row" data-p="persistent"><td><strong>Goal-oriented</strong><br><span class="muted small">outcome that outlasts a run; metrics</span></td><td><span class="badge partial">Partial</span></td><td>Goal baked into seeded <code>instructions.md</code> (“nothing I’ve committed to slips”) + heartbeat review; metrics are descriptive counts</td><td>Seed · Control metrics</td></tr>
+            <tr class="cov-detail"><td colspan="4">Keeper encodes the goal in instructions and in the seeded HEARTBEAT checklist; the model decides tasks. It does not yet track a measurable KPI or let a user edit the goal at runtime. Metrics exposed: runs by outcome, delivered messages, approvals, pending events, active timers.</td></tr>
+
+            <tr class="cov-row" data-p="persistent"><td><strong>Always-on: event-driven</strong><br><span class="muted small">real-world events, dev schedules, agent schedules</span></td><td><span class="badge ok">Implemented</span></td><td>Webhook/note events, seeded schedules, agent self-scheduling, heartbeat</td><td><code>tests/timers.rs</code>, <code>tests/seed.rs</code></td></tr>
+            <tr class="cov-detail"><td colspan="4">All three trigger families exist. Real-world events enter via <code>POST /api/events</code> and note edits (source <code>webhook</code>/<code>note_changed</code>); developer schedules are seeded timers; agent schedules are created by <code>schedule_followup</code>/<code>schedule_recurring</code> tools. Connectors (email, Slack, GitHub) are not built — the webhook endpoint is the seam.</td></tr>
+
+            <tr class="cov-row" data-p="persistent"><td><strong>Always-on: highly available</strong><br><span class="muted small">responds while working in the background</span></td><td><span class="badge ok">Implemented</span></td><td>Channel separate from execution: POST enqueues immediately (0.17 s for 1000 concurrent); SSE stream decoupled from runs; <strong>human-message preemption</strong> at step boundaries</td><td><code>tests/latency.rs</code></td></tr>
+            <tr class="cov-detail"><td colspan="4">Keeper keeps an orchestrator/worker split in spirit: the API never waits on a run; background scans, heartbeats and dreams are preempted at the next step boundary when a human message arrives (persisted progress → <code>resume</code> event). With real models the worst-case preemption delay is one in-flight model call. Code: <span class="src">src/agent/runner.rs</span> (preemption check), <span class="src">src/api/handlers.rs</span> (<code>notify_work</code>).</td></tr>
+
+            <tr class="cov-row" data-p="persistent"><td><strong>Always-on: proactive</strong><br><span class="muted small">heartbeat + self-scheduling</span></td><td><span class="badge ok">Implemented</span></td><td>Seeded heartbeat (silent unless signal); agent-set timers; <code>HEARTBEAT.md</code> checklist in memory</td><td><code>tests/seed.rs</code>, S4 in TESTING.md</td></tr>
+            <tr class="cov-detail"><td colspan="4">Heartbeat is a seeded recurring schedule with a prompt pointing at <code>HEARTBEAT.md</code>; the model ends quietly unless something needs attention. In mock mode heartbeats are always silent; with Fireworks the model decides.</td></tr>
+
+            <tr class="cov-row" data-p="persistent"><td><strong>Improves over time: memory signals</strong><br><span class="muted small">seed · feedback · outcomes · discovery</span></td><td><span class="badge partial">Partial</span></td><td>Seed (instructions, notes, heartbeat checklist), feedback via memory edits/tool approvals, discovery on notes; outcomes not tracked</td><td>—</td></tr>
+            <tr class="cov-detail"><td colspan="4">Memory carries seed knowledge and feedback (a denied approval returns <code>denied by user</code> to the model; user edits in the UI create versions). Delayed outcome attribution (did the email get a reply?) is not implemented — there is no external world beyond the simulated reminders table.</td></tr>
+
+            <tr class="cov-row" data-p="persistent"><td><strong>Dreaming / memory hygiene</strong><br><span class="muted small">salience, expiry, duplication</span></td><td><span class="badge ok">Implemented</span></td><td>Nightly <code>dream</code> run: memory-only tools (<code>write_memory</code>, <code>delete_memory</code>) + activity digest since previous dream</td><td><code>tests/dream.rs</code></td></tr>
+            <tr class="cov-detail"><td colspan="4">A dream run sees all memory files plus runs/outbox/approvals/messages since the last completed dream and rewrites memory; it never writes to the outbox. Salience rules are left to the model; no automatic expiry beyond the model deleting stale entries. Code: <span class="src">src/agent/dream.rs</span>.</td></tr>
+
+            <tr class="cov-row" data-p="persistent"><td><strong>Harness: context engineering</strong><br><span class="muted small">summarization, offload, progressive disclosure</span></td><td><span class="badge partial">Partial</span></td><td>40-message history window; compaction at 24k chars into a stored summary; large tool inputs stay in <code>steps</code>; memory index vs task files; skills not built</td><td><code>tests/runner.rs</code></td></tr>
+            <tr class="cov-detail"><td colspan="4">Tool results are truncated in-memory (web fetch 6k chars, fetch_url 8k) and stored in full in the step trace (DB offload). System prompt is assembled per run. Skills/progressive-disclosure files (LangChain’s <code>skills/</code>) are not implemented; the memory index is the only progressive disclosure.</td></tr>
+
+            <tr class="cov-row" data-p="persistent"><td><strong>Runtime: durable execution &amp; queues</strong></td><td><span class="badge ok">Implemented</span></td><td>WAL SQLite; atomic step transactions; priority queue (inbox priority); crash recovery via <code>resume</code>; claim retry cap 3</td><td><code>tests/runtime.rs</code></td></tr>
+            <tr class="cov-detail"><td colspan="4">Atomicity invariant: the assistant message and either all tool results or the deferral state commit in one transaction. On startup, runs left <code>running</code> become <code>interrupted</code>; their claimed events are marked done and a <code>resume</code> event continues from persisted history. Side effects are at-least-once (a crash between a tool side effect and its commit may replay the tool). No external workflow engine.</td></tr>
+
+            <tr class="cov-row" data-p="persistent"><td><strong>Runtime: streaming &amp; multi-surface</strong></td><td><span class="badge partial">Partial</span></td><td>SSE stream carries invalidation events + <code>resync</code>, not model tokens; console web UI + REST API; no Slack/email channels</td><td><code>tests/api.rs</code> (SSE)</td></tr>
+            <tr class="cov-detail"><td colspan="4">Streaming is decoupled from execution: a client can disconnect and rejoin; the header shows live/reconnecting. It streams <em>state-change events</em> (<code>message</code>, <code>step</code>, <code>run_finished</code>, …), not tokens. One web surface only; channels/connectors would be adapters over <code>POST /api/events</code> + outbox.</td></tr>
+
+            <tr class="cov-row" data-p="persistent"><td><strong>Governance: identity, budgets, kill switch, audit</strong></td><td><span class="badge partial">Partial</span></td><td>Policy allow/ask/deny (enforced in runner + executor); hourly model-call budget (usage buckets); max steps/run; kill switch with resume; append-only <code>steps</code> trace; egress allowlist</td><td><code>tests/policy.rs</code>, <code>tests/runner.rs</code></td></tr>
+            <tr class="cov-detail"><td colspan="4">Deterministic, code-side governance: policy is checked before execution, denied tools are hidden, budgets abort runs with a notice, and the kill switch (<code>&lt;data&gt;/KILL</code>) stops claiming and aborts in-flight runs (queuing a resume event). Single implicit identity <code>local</code> — no per-user permissions, no credential vault, no registry, no external audit export. Code: <span class="src">src/policy.rs</span>, <span class="src">src/runtime/mod.rs</span>.</td></tr>
+
+            <!-- proactive -->
+            <tr class="cov-row" data-p="proactive"><td><strong>Attention as a scarce resource</strong><br><span class="muted small">high signal; quiet by default</span></td><td><span class="badge ok">Implemented</span></td><td>Empty reply = no outbox row; quiet/messaged outcomes counted in metrics and the trace</td><td>Control metrics, Feed</td></tr>
+            <tr class="cov-detail"><td colspan="4">The Feed shows only what the agent chose to say; silent runs still appear in Runs with outcome <code>quiet</code>, so “is it getting quieter?” is measurable. There is no learned signal threshold yet — the prompt asks the model to stay silent unless something matters.</td></tr>
+
+            <tr class="cov-row" data-p="proactive"><td><strong>Built for review</strong><br><span class="muted small">fast to approve; feedback returns to memory</span></td><td><span class="badge ok">Implemented</span></td><td>Inline approval cards (Approve &amp; resume / Deny) in Threads; structured step traces with collapsible JSON</td><td>UI Threads &amp; Runs</td></tr>
+            <tr class="cov-detail"><td colspan="4">Every check-in is a reviewable run: approval card shows tool + args; denial returns <code>denied by user</code> to the model. Review UI is part of the Next.js console; no bulk review workspace.</td></tr>
+
+            <tr class="cov-row" data-p="proactive"><td><strong>Where you already work</strong></td><td><span class="badge out">Not built</span></td><td>Local web console only</td><td>—</td></tr>
+            <tr class="cov-detail"><td colspan="4">Slack/email surfaces are out of scope; the API + outbox table are the seam where a channel adapter would attach.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted">Legend: <span class="badge ok">Implemented</span> exercised by tests or live verification · <span class="badge partial">Partial</span> core exists, some part deliberately out of scope · <span class="badge out">Out of scope</span> documented non-goal for this sample.</p>
+    </section>
+
+    <!-- ============ SECTION 2: DESIGN ============ -->
+    <section id="design">
+      <h2><span class="num">02</span>Low-level technical design (Rust)</h2>
+      <p>One crate, one binary: <code>keeper</code> (lib + bin). 6,511 lines of Rust across 21 modules, 3,945 lines of integration tests, a 2,495-line Next.js console. SQLite (WAL) is the only state store. Click a node in the diagram for its contract and file.</p>
+
+      <div class="arch-wrap">
+        <div class="panel">
+          <div class="ph"><span class="t">System architecture</span><span class="small muted">click a node</span></div>
+          <div class="pb">
+            <svg class="arch" viewBox="0 0 900 520" role="img" aria-label="Keeper architecture diagram">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M0,0 L10,5 L0,10 z" fill="#35536d"/>
+                </marker>
+              </defs>
+              <!-- edges -->
+              <path class="edge" d="M118 74 L205 74"/>
+              <path class="edge" d="M360 60 L360 96"/>
+              <path class="edge" d="M470 130 L560 130"/>
+              <path class="edge" d="M610 165 L610 225"/>
+              <path class="edge dash" d="M700 130 L770 130"/>
+              <path class="edge" d="M790 165 L790 250"/>
+              <path class="edge dash" d="M690 250 L600 280"/>
+              <path class="edge" d="M470 300 L400 300"/>
+              <path class="edge" d="M250 330 L250 380"/>
+              <path class="edge" d="M330 410 L560 410"/>
+              <path class="edge dash" d="M790 340 L790 410"/>
+              <path class="edge" d="M610 460 L610 490 L270 490"/>
+              <text class="elabel" x="120" y="66">POST /api/events · notes · UI msg</text>
+              <text class="elabel" x="366" y="88">claim_batch (atomic run)</text>
+              <text class="elabel" x="612" y="222">tools / policy / approvals</text>
+              <text class="elabel" x="772" y="122">final reply</text>
+              <text class="elabel" x="590" y="245">outbox</text>
+              <text class="elabel" x="522" y="470">resume · claim</text>
+
+              <!-- nodes -->
+              <g class="node" data-node="inbox" transform="translate(20,45)">
+                <rect width="200" height="58"/>
+                <text x="14" y="24">Event inbox</text>
+                <text class="sub" x="14" y="42">events · priorities 10–50</text>
+              </g>
+              <g class="node" data-node="worker" transform="translate(255,30)">
+                <rect width="210" height="66"/>
+                <text x="14" y="24">Run workers ×N + scheduler</text>
+                <text class="sub" x="14" y="42">claim → one run / session</text>
+                <text class="sub" x="14" y="56">timers → inbox · Notify wake</text>
+              </g>
+              <g class="node" data-node="runner" transform="translate(480,95)">
+                <rect width="230" height="70"/>
+                <text x="14" y="24">Agent loop (runner)</text>
+                <text class="sub" x="14" y="42">context · model call · pre-scan · tx</text>
+                <text class="sub" x="14" y="56">preemption · budget · max steps</text>
+              </g>
+              <g class="node" data-node="tools" transform="translate(530,245)">
+                <rect width="200" height="70"/>
+                <text x="14" y="24">Tools · policy · web</text>
+                <text class="sub" x="14" y="42">allow / ask / deny · egress</text>
+                <text class="sub" x="14" y="56">web_search · web_fetch (SSRF-safe)</text>
+              </g>
+              <g class="node" data-node="model" transform="translate(705,95)">
+                <rect width="175" height="70"/>
+                <text x="14" y="24">Provider (rig)</text>
+                <text class="sub" x="14" y="42">OpenAI-compatible chat</text>
+                <text class="sub" x="14" y="56">Fireworks DeepSeek-V4.1-flash</text>
+              </g>
+              <g class="node" data-node="outbox" transform="translate(720,250)">
+                <rect width="160" height="66"/>
+                <text x="14" y="24">Outbox</text>
+                <text class="sub" x="14" y="42">dispatcher drains</text>
+                <text class="sub" x="14" y="56">silence = no row</text>
+              </g>
+              <g class="node" data-node="memory" transform="translate(20,270)">
+                <rect width="215" height="72"/>
+                <text x="14" y="24">Memory + versions</text>
+                <text class="sub" x="14" y="42">instructions · HEARTBEAT · notes</text>
+                <text class="sub" x="14" y="56">tasks/*.md · dream curation</text>
+              </g>
+              <g class="node" data-node="sqlite" transform="translate(480,390)">
+                <rect width="215" height="62"/>
+                <text x="14" y="24">SQLite (WAL) · 14 tables</text>
+                <text class="sub" x="14" y="42">write guard · 12 conn · 16 MB cache</text>
+                <text class="sub" x="14" y="56">BEGIN IMMEDIATE transactions</text>
+              </g>
+              <g class="node" data-node="api" transform="translate(20,455)">
+                <rect width="300" height="58"/>
+                <text x="14" y="24">Axum API · 24 routes · SSE /api/stream</text>
+                <text class="sub" x="14" y="42">REST snapshots · broadcast bus · resync</text>
+              </g>
+              <g class="node" data-node="ui" transform="translate(720,390)">
+                <rect width="160" height="62"/>
+                <text x="14" y="24">Console (Next.js)</text>
+                <text class="sub" x="14" y="42">one EventSource</text>
+                <text class="sub" x="14" y="56">optimistic UI · refetch</text>
+              </g>
+            </svg>
+          </div>
+        </div>
+        <div class="panel" id="node-detail">
+          <div class="ph"><span class="t">Selected component</span><span class="small muted mono" id="node-file"></span></div>
+          <div class="pb" id="node-body"></div>
+        </div>
+      </div>
+
+      <div class="tabs" id="design-tabs">
+        <button class="tab active" data-t="d1">Run lifecycle</button>
+        <button class="tab" data-t="d2">Data model</button>
+        <button class="tab" data-t="d3">Tools &amp; governance</button>
+        <button class="tab" data-t="d4">Durability &amp; recovery</button>
+        <button class="tab" data-t="d5">Concurrency &amp; latency</button>
+        <button class="tab" data-t="d6">API &amp; SSE</button>
+      </div>
+
+      <div class="tabbody active" id="d1">
+        <div class="panel"><div class="ph"><span class="t">Run state machine</span></div><div class="pb">
+<pre>CLAIM  (events::claim_batch, one BEGIN IMMEDIATE tx)
+  pick best session: pending events, no running run, awaiting approval ⇒ decisions only
+  human messages form their own batch (+ approval_decision); create run row; claim events
+   │
+   ▼
+RUN START
+  load session + memory block (1 query) + last 40 messages (+ compaction summary at 24k chars)
+  if session.pending_tool ⇒ resolve deferred prefix (approval outcome; re-defer suffix on another ask)
+  append trigger events as user messages ([timer] …, [note_changed] …)
+   │
+   ▼
+LOOP  (bounded by max_steps_per_run = 12)
+  ├─ kill switch?            → aborted(kill_switch) + resume event
+  ├─ newer human message?    → aborted(preempted) + resume event      (≤ one model call)
+  ├─ hourly budget?          → aborted(budget_exceeded) + notice
+  ├─ steps ≥ max_steps?      → failed(max_steps) + notice
+  ├─ provider.complete()     → model step (provider, latency, tool_calls, usage)
+  ├─ no tool calls?          → final text non-empty ⇒ tx{assistant msg + outbox} → done(messaged)
+  │                            empty text           ⇒ tx{assistant msg}            → done(quiet)
+  └─ tool calls?
+       pre-scan policy: first Ask ?
+         yes → tx{assistant msg + approval(pending) + pending_tool + deferred step + events done}
+               → done(deferred)        (nothing executes)
+         no  → execute calls (Deny ⇒ error result; Allow ⇒ tool)
+               tx{assistant msg + all tool results + steps + touch} → loop
+     provider error → failed(provider_error) + notice</pre>
+        </div></div>
+      </div>
+
+      <div class="tabbody" id="d2">
+        <div class="panel"><div class="ph"><span class="t">SQLite schema · 14 tables · WAL · 15 indexes</span></div><div class="pb scroll-x">
+<table>
+<thead><tr><th>Table</th><th>Purpose / key columns</th><th>Indexes</th></tr></thead>
+<tbody>
+<tr><td><code>events</code></td><td>durable inbox: source, kind, session_id, priority, payload, dedupe_key UNIQUE, status, attempts, run_id, claimed_at</td><td>(status, session_id, priority)</td></tr>
+<tr><td><code>runs</code></td><td>one wake-up: trigger (event/resume/dream), status, outcome, model_calls, steps_count, error, started/ended</td><td>(session_id, status), (started_at)</td></tr>
+<tr><td><code>steps</code></td><td>append-only trace: kind (model/tool), name, input, output (JSON), outcome, duration_ms</td><td>(run_id, seq), (kind, created_at)</td></tr>
+<tr><td><code>sessions</code></td><td>threads + <code>summary</code> (compaction) + <code>pending_tool</code> (deferred batch JSON)</td><td>(last_active_at)</td></tr>
+<tr><td><code>messages</code></td><td>serialized <code>ChatMessage</code> JSON (role, content, tool_calls, tool_call_id, tool_name)</td><td>(session_id, id)</td></tr>
+<tr><td><code>approvals</code></td><td>deferred tool calls: tool, args, status pending/approved/denied, decided_at</td><td>(session_id, status), (created_at)</td></tr>
+<tr><td><code>timers</code></td><td>followup | schedule(cron), action agent|dream, fire_at, seeded, last_fired_at</td><td>(status, fire_at)</td></tr>
+<tr><td><code>outbox</code></td><td>proactive messages: body, status pending/delivered, delivered_at</td><td>(status, id)</td></tr>
+<tr><td><code>memory_files</code></td><td>current markdown files: path, content, version, updated_by_run</td><td>PK path</td></tr>
+<tr><td><code>memory_versions</code></td><td>append-only history (empty content row = delete marker)</td><td>PK (path, version)</td></tr>
+<tr><td><code>workspace_notes</code></td><td>external world inputs (seeded notes, UI edits)</td><td>PK name</td></tr>
+<tr><td><code>sent_reminders</code></td><td>simulated external action (ask-gated)</td><td>—</td></tr>
+<tr><td><code>model_usage</code></td><td>hour bucket → calls; O(1) budget guard</td><td>PK hour</td></tr>
+<tr><td><code>meta</code></td><td>seed marker etc.</td><td>PK key</td></tr>
+</tbody></table>
+        </div></div>
+      </div>
+
+      <div class="tabbody" id="d3">
+        <div class="panel"><div class="ph"><span class="t">12 tools · policy enforced in code</span></div><div class="pb scroll-x">
+<table>
+<thead><tr><th>Tool</th><th>Args</th><th>Default policy</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><code>list_notes</code> / <code>read_note</code></td><td>— / name</td><td>allow</td><td>workspace notes (world input)</td></tr>
+<tr><td><code>list_memory</code> / <code>read_memory</code></td><td>— / path</td><td>allow</td><td>path validated: no traversal, <code>.md</code>, ≤200 chars</td></tr>
+<tr><td><code>write_memory</code> / <code>delete_memory</code></td><td>path, content</td><td>allow</td><td>versioned in one tx; dream’s only tools</td></tr>
+<tr><td><code>schedule_followup</code></td><td>prompt, in_minutes ≥ 1</td><td>allow</td><td>session-scoped timer</td></tr>
+<tr><td><code>schedule_recurring</code></td><td>prompt, cron</td><td>allow</td><td>cron validated via croner</td></tr>
+<tr><td><code>send_reminder</code></td><td>commitment, note</td><td><span class="badge partial">ask</span></td><td>deferred → approval → resume; simulated external action</td></tr>
+<tr><td><code>fetch_url</code></td><td>url</td><td>allow + egress</td><td>host allowlist (default empty = denied), 8 KB cap</td></tr>
+<tr><td><code>web_search</code></td><td>query, source? (web|github|arxiv|wikipedia|hn)</td><td>allow</td><td>keyless multi-source search, per-source pacing 2 s × spacing, 8 hits</td></tr>
+<tr><td><code>web_fetch</code></td><td>url, find?</td><td>allow</td><td>public addresses only (SSRF guard), ports 80/443, blocked paste/webhook hosts, redirects re-checked, 2 MB cap, HTML→text + excerpt ≈6 KB, marked UNTRUSTED</td></tr>
+</tbody></table>
+<p class="small muted">Denied tools are <strong>not advertised</strong> to the model at all (filtered from the tool specs) and refused by the executor. Ask tools defer the whole batch atomically. Every tool result is prefixed/stored and the web text is framed as untrusted data in the system prompt.</p>
+</div></div>
+      </div>
+
+      <div class="tabbody" id="d4">
+        <div class="panel"><div class="ph"><span class="t">Durability, failure model, recovery</span></div><div class="pb">
+          <ul>
+            <li><strong>Atomicity invariant.</strong> The assistant message and either <em>all</em> tool results or the <em>deferral state</em> commit in one transaction — a crash never leaves tool-call ids without results.</li>
+            <li><strong>At-least-once side effects.</strong> A crash between a provider call and its commit re-calls the provider; a side-effecting tool executed before a crash may run again after resume. Documented trade-off (no external provider idempotency keys).</li>
+            <li><strong>Crash recovery.</strong> Startup scans <code>runs WHERE status='running'</code>: marks them <code>interrupted</code>, consumes claimed events, enqueues a <code>resume</code> event which continues from persisted history (tested in <code>tests/runtime.rs</code>).</li>
+            <li><strong>Kill switch.</strong> Presence of <code>&lt;data&gt;/KILL</code>: worker claims nothing; in-flight run aborts at the next check and queues a resume event. Release → resumes. Logged loudly at startup and state change; UI shows a red banner.</li>
+            <li><strong>Budgets.</strong> Hourly model-call budget from <code>model_usage</code> buckets; <code>max_steps_per_run</code>; both abort with an outbox notice; config in <code>policy.toml</code>.</li>
+            <li><strong>Retries.</strong> Claimed events retry up to 3 attempts on infrastructure error (<code>release_retry_or_fail</code> finishes the run too, so no session is wedged). Model HTTP calls are not retried (429/5xx → <code>provider_error</code>; known gap).</li>
+            <li><strong>Duplicate-suppression.</strong> Inbox dedupe keys (<code>timer:&lt;id&gt;:&lt;fire_at&gt;</code>, <code>seed:initial</code>, webhook-supplied); approval <code>decide</code> is <code>UPDATE … WHERE status='pending'</code> so a second click is a 409.</li>
+          </ul>
+        </div></div>
+      </div>
+
+      <div class="tabbody" id="d5">
+        <div class="panel"><div class="ph"><span class="t">Concurrency &amp; latency architecture</span></div><div class="pb">
+          <ul>
+            <li><strong>In-process FIFO write guard</strong> (<code>tokio::sync::Mutex</code>): every write store function and runner transaction acquires it; SQLite’s write lock is held for microseconds and never busy-sleeps. Readers use the rest of the 12-connection WAL pool.</li>
+            <li><strong>Claim is one transaction</strong> that creates the run row and sets <code>events.run_id</code> — safe across N worker tasks; a session can never have two runs.</li>
+            <li><strong>N run workers</strong> (<code>--run-workers</code>, default 4): parallel across sessions, serial per session. Enqueue calls <code>AppState::notify_work()</code> (<code>notify_waiters + notify_one</code>) so workers wake immediately instead of waiting the 100 ms tick.</li>
+            <li><strong>Human-first batches + preemption</strong>: pending human messages are claimed as their own batch (approval decisions ride along); an in-flight run checks <code>has_pending_human_message</code> at every step boundary and aborts with a resume event. Worst-case delay = one model call.</li>
+            <li><strong>SQLite tuning</strong>: WAL, <code>synchronous=NORMAL</code>, <code>BEGIN IMMEDIATE</code>, 16 MB page cache per connection, 256 MB read-only mmap, targeted indexes.</li>
+            <li><strong>Non-blocking logs</strong>: <code>tracing-appender::non_blocking</code> writer.</li>
+            <li><strong>SSE</strong>: <code>broadcast</code> bus (capacity 1024); handler emits <code>resync</code> on connect/lag and per-kind <code>id/event/data</code> frames; the UI keeps one EventSource per tab and refetches on matching events.</li>
+          </ul>
+        </div></div>
+      </div>
+
+      <div class="tabbody" id="d6">
+        <div class="panel"><div class="ph"><span class="t">HTTP API (24 routes) · SSE event kinds</span></div><div class="pb">
+<pre>GET  /api/health                       GET  /api/sessions · POST /api/sessions · GET /api/sessions/{id}
+POST /api/sessions/{id}/messages       GET  /api/approvals?status=pending · POST /api/approvals/{id}
+GET  /api/outbox                      GET  /api/runs?limit= · GET /api/runs/{id}
+GET  /api/timers · POST · DELETE /{id} GET  /api/memory · GET|PUT /api/memory/file
+GET  /api/memory/versions · /{version} GET  /api/notes · GET|PUT /api/notes/{name}
+GET  /api/events · POST /api/events    GET  /api/reminders · GET /api/metrics
+GET  /api/control · POST /api/control/kill · POST /api/control/clock
+GET  /api/stream  (SSE)</pre>
+<p class="small muted">SSE kinds: <code>resync</code>, <code>session_created</code>, <code>message</code>, <code>event_enqueued</code>, <code>run_started</code>, <code>step</code>, <code>run_finished</code>, <code>approval_created</code>, <code>approval_decided</code>, <code>outbox_pushed</code>, <code>outbox_delivered</code>, <code>timer_changed</code>, <code>memory_changed</code>, <code>note_changed</code>, <code>control_changed</code>. Every request logged with method/path/status/latency; every run logs started / model call / finished with wall time and error.</p>
+</div></div>
+      </div>
+    </section>
+
+    <!-- ============ SECTION 3: PERFORMANCE ============ -->
+    <section id="performance">
+      <h2><span class="num">03</span>Load test evidence</h2>
+      <p>Harness: <code>examples/loadtest.rs</code> (Rust/reqwest, 1000 tasks in flight) driven by <code>scripts/loadtest.sh</code> (fresh SQLite dir + high-budget policy per scenario). Machine: 16-core Apple Silicon MacBook, 64 GB RAM. Reproduce with <code>scripts/loadtest.sh</code>.</p>
+
+      <div class="grid g2">
+        <div class="panel"><div class="ph"><span class="t">1000 concurrent requests · before vs after tuning</span><span class="small muted">mock provider</span></div><div class="pb">
+          <h4>POST /api/sessions/:id/messages ×1000 (wall time, lower is better)</h4>
+          <div class="bar-row"><span>before (1.46 s)</span><div class="bar-track"><div class="bar-fill fill-before" data-w="100"></div></div><span class="bar-val">686 req/s</span></div>
+          <div class="bar-row"><span>after (0.09 s)</span><div class="bar-track"><div class="bar-fill fill-after" data-w="6"></div></div><span class="bar-val">11,640 req/s</span></div>
+          <h4>p50 · p95 · max latency (ms)</h4>
+          <div class="bar-row"><span>before p50</span><div class="bar-track"><div class="bar-fill fill-before" data-w="65" data-max="78"></div></div><span class="bar-val">65 ms</span></div>
+          <div class="bar-row"><span>after p50</span><div class="bar-track"><div class="bar-fill fill-after" data-w="48" data-max="78"></div></div><span class="bar-val">48 ms</span></div>
+          <div class="bar-row"><span>before max</span><div class="bar-track"><div class="bar-fill fill-before" data-w="100"></div></div><span class="bar-val">1448 ms</span></div>
+          <div class="bar-row"><span>after max</span><div class="bar-track"><div class="bar-fill fill-after" data-w="5"></div></div><span class="bar-val">78 ms</span></div>
+          <h4>End-to-end: 1000 messages → 1000 mock runs</h4>
+          <div class="bar-row"><span>before (2.98 s)</span><div class="bar-track"><div class="bar-fill fill-before" data-w="100"></div></div><span class="bar-val">335 runs/s</span></div>
+          <div class="bar-row"><span>after (1.16 s)</span><div class="bar-track"><div class="bar-fill fill-mint" data-w="39"></div></div><span class="bar-val">863 runs/s</span></div>
+          <p class="small muted">Bar widths are relative within each pair. Full numbers: <a href="../perf/2026-12-28-loadtest-report.md">docs/perf report</a>.</p>
+        </div></div>
+
+        <div class="panel"><div class="ph"><span class="t">Scaling &amp; real model</span></div><div class="pb">
+          <h4>Run-worker scaling · 1000 mock runs</h4>
+          <div class="bar-row"><span>1 worker</span><div class="bar-track"><div class="bar-fill fill-sky" data-w="77" data-max="100"></div></div><span class="bar-val">773 runs/s</span></div>
+          <div class="bar-row"><span>4 workers</span><div class="bar-track"><div class="bar-fill fill-sky" data-w="99" data-max="100"></div></div><span class="bar-val">993 runs/s</span></div>
+          <div class="bar-row"><span>8 workers</span><div class="bar-track"><div class="bar-fill fill-sky" data-w="98" data-max="100"></div></div><span class="bar-val">975 runs/s</span></div>
+          <h4>Real DeepSeek-V4.1-flash (Fireworks) · 1000 concurrent, 32 workers</h4>
+          <div class="table-wrap" style="border-radius:10px">
+            <table>
+              <tr><td>sessions / completed</td><td><strong>1000 / 1000</strong> · 0 errors</td></tr>
+              <tr><td>model calls</td><td><strong>1000</strong> · avg <strong>1.00</strong>/run</td></tr>
+              <tr><td>enqueue phase (1000 concurrent POST)</td><td><strong>0.17 s</strong></td></tr>
+              <tr><td>total wall / throughput</td><td><strong>24.67 s</strong> · <strong>41 runs/s</strong></td></tr>
+              <tr><td>message → run complete</td><td>p50 <strong>11.9 s</strong> · p95 <strong>22.9 s</strong> · max 24.7 s</td></tr>
+              <tr><td>implied per-call latency</td><td><strong>0.79 s</strong> (32 × 24.67 ÷ 1000)</td></tr>
+              <tr><td>server RSS</td><td>19 → 103 MB</td></tr>
+            </table>
+          </div>
+          <div class="callout">The 24.7 s is <strong>Fireworks latency × worker concurrency</strong>, not harness overhead: enqueue was 0.17 s; p50/p95 are queueing positions through 32 parallel workers. Raise <code>RUN_WORKERS</code> (64 → ~12 s, 128 → ~6 s) until 429s appear. Web tools were disabled (<code>web_search</code>, <code>web_fetch</code>, <code>fetch_url</code> denied and hidden from the model); <code>SEED=false</code> removes the seeded scan run.</div>
+        </div></div>
+      </div>
+
+      <div class="panel" style="margin-top:14px"><div class="ph"><span class="t">Interactive latency model · what-if calculator</span><span class="small muted">1000 messages, 1 model call each</span></div><div class="pb calc">
+        <div>
+          <div class="slider-row">
+            <label for="w">Run workers <output id="wv">32</output></label>
+            <input id="w" type="range" min="1" max="256" value="32" step="1">
+          </div>
+          <div class="slider-row">
+            <label for="lat">Model call latency <output id="latv">790 ms</output></label>
+            <input id="lat" type="range" min="100" max="3000" value="790" step="10">
+          </div>
+          <div class="slider-row">
+            <label for="c">Messages <output id="cv">1000</output></label>
+            <input id="c" type="range" min="10" max="2000" value="1000" step="10">
+          </div>
+          <div class="callout mint small"><strong>Measured anchor:</strong> 32 workers × 790 ms/call → 24.7 s wall, 41 runs/s, p50 11.9 s. Set the sliders to those values to reproduce your Fireworks run.</div>
+        </div>
+        <div>
+          <div class="calc-out">
+            <div class="calc-cell"><div class="k">estimated wall</div><div class="v t-accent" id="o-wall">24.7 s</div></div>
+            <div class="calc-cell"><div class="k">throughput</div><div class="v t-mint" id="o-rps">41 runs/s</div></div>
+            <div class="calc-cell"><div class="k">p50 completion (queueing)</div><div class="v t-sky" id="o-p50">11.9 s</div></div>
+            <div class="calc-cell"><div class="k">p95 completion</div><div class="v t-violet" id="o-p95">22.9 s</div></div>
+            <div class="calc-cell"><div class="k">max concurrent model calls</div><div class="v" id="o-conc">32</div></div>
+            <div class="calc-cell"><div class="k">mock-harness floor (0.09 s enqueue)</div><div class="v" id="o-floor">0.09 s</div></div>
+          </div>
+          <p class="calc-note">Model: wall ≈ ceil(messages / workers) × latency; throughput = workers / latency; completion percentiles approximate a FIFO worker pool (p50 ≈ half the batch, p95 ≈ 95 % of the batch). Ignores rate-limit backoff and multi-step runs.</p>
+        </div>
+      </div></div>
+    </section>
+
+    <!-- ============ SECTION 4: COMPARISON ============ -->
+    <section id="comparison">
+      <h2><span class="num">04</span>Comparison with a Python / LangChain implementation</h2>
+      <div class="callout rose"><strong>Honesty note.</strong> No Python/LangChain implementation is benchmarked in this repository. Every Rust number above is measured on this machine; any Python number in this section would be fabricated. What follows is (a) architecture-derived expectations, and (b) a protocol to produce a fair head-to-head.</div>
+
+      <div class="grid g2">
+        <div class="panel"><div class="ph"><span class="t">Where stack overhead differs (analysis, not measurement)</span></div><div class="pb scroll-x">
+          <table>
+            <thead><tr><th>Layer</th><th>Keeper (Rust)</th><th>Python + LangGraph / Deep Agents</th></tr></thead>
+            <tbody>
+              <tr><td>HTTP ingest</td><td>axum + hyper on tokio; measured 11.6k msg/s @ 1000 concurrent</td><td>FastAPI/uvicorn (async); multi-process workers scale around the GIL</td></tr>
+              <tr><td>State writes per step</td><td>1 SQLite tx, in-process FIFO write lock, 12-conn WAL pool</td><td>LangGraph checkpointer writes per superstep — typically Postgres (network round-trip per write) unless SQLite saver is used</td></tr>
+              <tr><td>Durable execution</td><td>Own atomic-transaction invariant + resume events</td><td>LangGraph checkpointers + interrupts; LangSmith Agent Server adds queues, schedules, durable runs, streaming, auth</td></tr>
+              <tr><td>Harness features</td><td>~6.5k LOC: loop, context, compaction, tools, policy, memory, web</td><td>Deep Agents (Python/JS) ships planning, subagents, summarisation, filesystem/skills, HITL middleware out of the box</td></tr>
+              <tr><td>Model call latency</td><td colspan="2" style="text-align:center"><strong>Identical external dependency</strong> — with real models the provider dominates (0.6–1.5 s/call here). The harness only controls queueing, parallel sessions, and steps per run.</td></tr>
+              <tr><td>Ops footprint</td><td>1 binary + 1 SQLite file (+ static UI)</td><td>Python env + LangGraph API/Agent Server (+ Postgres/Redis) + LangSmith (SaaS/self-host) for observability</td></tr>
+            </tbody>
+          </table>
+        </div></div>
+        <div class="panel"><div class="ph"><span class="t">Fair head-to-head protocol</span></div><div class="pb">
+          <ol style="margin:0 0 0 18px; padding:0; color:var(--dim); font-size:13px">
+            <li><strong>Same contract</strong>: <code>POST /api/sessions</code>, <code>POST /api/sessions/{id}/messages</code> (enqueue + return), <code>GET /api/sessions/{id}</code>, <code>GET /api/runs</code>, <code>GET /api/stream</code>; durable inbox, one active run per session, workers, outbox.</li>
+            <li><strong>Mock/stub model on both sides</strong> → measures harness only: enqueue req/s &amp; latency, session-read req/s, runs/s for 1000 sessions, RSS.</li>
+            <li><strong>Same real model</strong> (Fireworks <code>deepseek-v4p1-flash-1214</code>), same prompt (“reply ok, no tools”), same <code>MAX_STEPS</code>, matched worker concurrency → compare wall, runs/s, p50/p95/p99, 429 rate, total model calls.</li>
+            <li><strong>Same machine, same 1000 in-flight</strong>, exclude warm-up round, same response sizes, report errors + RSS + storage (SQLite vs Postgres noted).</li>
+            <li><strong>Reuse the harness</strong>: <code>examples/loadtest.rs --base http://127.0.0.1:8000</code> and a <code>BASE</code> override of <code>scripts/loadtest.sh</code> point at any server that implements the contract.</li>
+          </ol>
+          <p class="small muted" style="margin-top:10px">Invocation: <code>scripts/loadtest.sh</code> → <code>PROVIDER=… RUN_WORKERS=… SCENARIOS=e2e scripts/loadtest.sh</code>. The Rust numbers in §3 are the reference targets for that harness.</p>
+        </div></div>
+      </div>
+    </section>
+
+    <!-- ============ SECTION 5: OPTIMIZATIONS ============ -->
+    <section id="optimizations">
+      <h2><span class="num">05</span>Optimizations (what the load test forced)</h2>
+      <div class="panel">
+        <div class="opt"><div class="n">01</div><div><h3>SQLite busy-sleeps eliminated — in-process FIFO write guard</h3><p>Writers queued in SQLite’s busy handler (1–100 ms sleeps on pooled threads); p50 65 ms with a 1.45 s tail and 0.13–1.46 s wall variance. All writes now take a <code>tokio::sync::Mutex</code> write slot; SQLite’s lock is held only for the statements.</p><div class="ev">POST wall 1.46 s → 0.09 s · max latency 1448 ms → 78 ms</div></div></div>
+        <div class="opt"><div class="n">02</div><div><h3>12-connection WAL pool (was 4)</h3><p>Writers need one pooled connection at a time (write guard); the remaining connections serve parallel WAL readers.</p><div class="ev">session reads 9,248 → 10,606 req/s · p95 100 ms → 88 ms</div></div></div>
+        <div class="opt"><div class="n">03</div><div><h3>SQL-side claim selection (was O(pending) row parse per claim)</h3><p>Old <code>claim_batch</code> fetched and JSON-parsed every pending event on every claim → O(N²) over a 1000-message burst. New query selects the best session with indexed <code>GROUP BY … LIMIT 1</code>; the NULL-session group is handled separately.</p><div class="ev">claim O(N²) → indexed; 1000-run e2e 2.98 s → 1.16 s</div></div></div>
+        <div class="opt"><div class="n">04</div><div><h3>Run row created inside the claim transaction</h3><p>Claim and run creation were two steps (two workers could race a session). <code>ClaimedBatch.run_id</code> now guarantees one active run per session across N workers; a failed batch finishes its run so a session can’t be wedged.</p><div class="ev">multi-worker safety · 773 → 993 runs/s from 1 → 4 workers</div></div></div>
+        <div class="opt"><div class="n">05</div><div><h3>Budget guard: hourly <code>model_usage</code> buckets (was COUNT over steps)</h3><p><code>COUNT(*) FROM steps WHERE kind='model' AND created_at ≥ now-1h</code> ran on every model call and scaled with history (all steps in a frozen-clock test). One upsert per model step + O(1) sum over 1–2 buckets.</p><div class="ev">removed a per-round slowdown in repeated 1000-run rounds</div></div></div>
+        <div class="opt"><div class="n">06</div><div><h3>Runs listing: rowid order + indexes</h3><p><code>ORDER BY started_at DESC, rowid DESC</code> forced a full-table sort whenever timestamps tied. <code>ORDER BY rowid DESC LIMIT</code> plus indexes on <code>runs(started_at)</code>, <code>sessions(last_active_at)</code>, <code>approvals(created_at)</code>.</p><div class="ev">O(limit) list queries, no temp B-tree</div></div></div>
+        <div class="opt"><div class="n">07</div><div><h3>SQLite page cache 16 MB/conn + 256 MB read-only mmap</h3><p>Pure-runner benchmark (200 mock runs, 200→800 sessions): 0.85 → 1.24 ms/run with the default 2 MB cache. With the tuning: 0.63 → 0.89 ms/run and load rounds stay flat; RSS plateaus ~190 MB (bounded by 12 × 16 MB cache + arenas).</p><div class="ev">per-run drift cut ~3×</div></div></div>
+        <div class="opt"><div class="n">08</div><div><h3>Dispatcher drains continuously (was 50 rows/tick)</h3><p>Outbox delivery could lag up to 2 s for 1000 replies. The dispatcher loops until empty, like the worker.</p><div class="ev">1000 outbox rows delivered in the same tick window</div></div></div>
+        <div class="opt"><div class="n">09</div><div><h3>Multiple run workers + <code>Notify</code> wake-up</h3><p>Single worker serialized every session’s run (fatal with real model calls). <code>--run-workers</code> (default 4; 32 used for the real-model test) plus <code>notify_waiters + notify_one</code> on enqueue removes the 100 ms poll latency.</p><div class="ev">real-model 1000 runs in 24.7 s with 32 workers (41 runs/s)</div></div></div>
+        <div class="opt"><div class="n">10</div><div><h3>Human-first batches + preemption</h3><p>Human messages form their own batch (approval decisions ride along) and preempt background scans/heartbeats/dreams at the next step boundary (persisted progress → resume event).</p><div class="ev">boot-scan latency no longer blocks replies (25 s → 6.4 s in live test)</div></div></div>
+        <div class="opt"><div class="n">11</div><div><h3>Non-blocking log writer</h3><p><code>tracing-appender::non_blocking</code>; request + run logging at <code>info</code> no longer blocks tokio threads.</p><div class="ev">info logging: 12,444 req/s (no measurable cost)</div></div></div>
+        <div class="opt"><div class="n">12</div><div><h3>Smaller fixes found while tuning</h3><p>memory block 4 queries → 1; SQLite <code>busy_timeout</code> 5 s → 2 s; deadlock in final-reply write-guard scope fixed; CLI kill-switch/worker/pause logging; <code>SEED=false</code> option to skip the seeded scan in real-model tests.</p><div class="ev">106 tests · 0 warnings in load runs</div></div></div>
+      </div>
+    </section>
+
+    <!-- ============ SECTION 6: SOLIDITY ============ -->
+    <section id="solidity">
+      <h2><span class="num">06</span>How solid is this compared with LangChain / Deep Agents out of the box?</h2>
+      <div class="grid g2">
+        <div class="panel"><div class="ph"><span class="t">Maturity scorecard (this repo, v1.0)</span></div><div class="pb">
+          <div class="score-row"><span>Core loop &amp; atomicity</span><div class="meter"><i class="fill-mint" style="width:90%"></i></div><span class="mono">A−</span></div>
+          <div class="score-row"><span>Durability &amp; recovery</span><div class="meter"><i class="fill-mint" style="width:84%"></i></div><span class="mono">B+</span></div>
+          <div class="score-row"><span>Concurrency &amp; tuned perf</span><div class="meter"><i class="fill-mint" style="width:92%"></i></div><span class="mono">A</span></div>
+          <div class="score-row"><span>Governance (policy, budgets, kill)</span><div class="meter"><i class="fill-after" style="width:82%"></i></div><span class="mono">B+</span></div>
+          <div class="score-row"><span>Memory &amp; dreaming</span><div class="meter"><i class="fill-after" style="width:70%"></i></div><span class="mono">B−</span></div>
+          <div class="score-row"><span>Streaming &amp; UX</span><div class="meter"><i class="fill-after" style="width:72%"></i></div><span class="mono">B−</span></div>
+          <div class="score-row"><span>Ecosystem / connectors / MCP</span><div class="meter"><i class="fill-sky" style="width:30%"></i></div><span class="mono">D</span></div>
+          <div class="score-row"><span>Multi-tenant / auth / ops</span><div class="meter"><i class="fill-sky" style="width:22%"></i></div><span class="mono">D</span></div>
+          <div class="score-row"><span>Test suite (106 tests)</span><div class="meter"><i class="fill-after" style="width:86%"></i></div><span class="mono">A−</span></div>
+          <p class="small muted" style="margin-top:10px">Grades are an engineering judgment for <em>this sample’s scope</em>, not a security audit.</p>
+        </div></div>
+        <div class="panel"><div class="ph"><span class="t">Out-of-the-box comparison</span></div><div class="pb scroll-x">
+          <table>
+            <thead><tr><th>Capability</th><th>Keeper (this repo)</th><th>Deep Agents + LangGraph / LangSmith</th></tr></thead>
+            <tbody>
+              <tr><td>Agent loop + context management</td><td>Own (~950 lines runner + context)</td><td>Ships: planning, subagents, summarisation, filesystem middleware</td></tr>
+              <tr><td>Durable runs</td><td>SQLite atomic steps + resume events (at-least-once)</td><td>LangGraph checkpointer + Agent Server durable execution, queues, priority</td></tr>
+              <tr><td>Schedules (dev + self + heartbeat)</td><td>Timers table + cron + agent tools</td><td>Agent Server schedules API, cron, agent-managed</td></tr>
+              <tr><td>Memory</td><td>Versioned markdown + dream curation</td><td>Filesystem memory, user/agent/org scopes, Context Hub, dreaming via schedules</td></tr>
+              <tr><td>Human-in-the-loop</td><td>Deferred tool calls (`ask`) + UI approval cards</td><td>Interrupts/middleware HITL, review UIs, tool gateway approvals</td></tr>
+              <tr><td>Streaming</td><td>SSE invalidation events + resync (no token stream)</td><td>Token + event streaming, reconnect &amp; catch-up</td></tr>
+              <tr><td>Governance</td><td>Policy allow/ask/deny, budgets, kill switch, egress, audit steps</td><td>Agent registry, identities, credential vault/gateway, spend caps, audit logs</td></tr>
+              <tr><td>Ecosystem</td><td>12 tools; web search/fetch; no MCP, no connectors, no sandbox</td><td>MCP, sandboxes, Slack/email channels, connections/OAuth, vector stores</td></tr>
+              <tr><td>Ops</td><td>Single binary + SQLite; 100–190 MB RSS</td><td>Python runtime + Postgres/Redis + platform services/SaaS</td></tr>
+              <tr><td>Performance transparency</td><td>Fully measured here (11.6k req/s mock, 41 runs/s real @32 workers)</td><td>Managed/black-box; benchmark on your own workload</td></tr>
+            </tbody>
+          </table>
+        </div></div>
+      </div>
+      <div class="panel" style="margin-top:14px"><div class="ph"><span class="t">Risk register &amp; gaps</span></div><div class="pb scroll-x">
+        <table>
+          <thead><tr><th>Risk</th><th>Severity</th><th>Current state / mitigation</th></tr></thead>
+          <tbody>
+            <tr><td>At-least-once side effects on crash/resume</td><td><span class="badge partial">Medium</span></td><td>Documented; tool side effects may replay after a crash. Needs idempotency keys / outbox pattern for real external tools.</td></tr>
+            <tr><td>No retry/backoff on provider 429/5xx</td><td><span class="badge partial">Medium</span></td><td>A throttled model call fails the run (<code>provider_error</code>). Mitigate with worker count now; add retry policy next.</td></tr>
+            <tr><td>Single SQLite writer ceiling (~12k writes/s)</td><td><span class="badge partial">Medium</span></td><td>Fine for single-node personal/small-team; move store to Postgres for multi-node.</td></tr>
+            <tr><td>Prompt injection via web content</td><td><span class="badge partial">Medium</span></td><td>Web text marked UNTRUSTED, prompt rule, egress guards, ask-gated external action. No model-based injection classifier.</td></tr>
+            <tr><td>No auth / multi-user identities</td><td><span class="badge out">High for prod</span></td><td>Explicit non-goal: single local user, implicit identity. Required before exposing beyond localhost.</td></tr>
+            <tr><td>SSE bus is in-process (no replay) &amp; per-subscriber serialization</td><td><span class="badge partial">Low–Med</span></td><td>Reconnect refetches snapshots; 200-client fan-out measured slightly slower than baseline. Pre-serialize payloads to <code>Arc&lt;str&gt;</code>; use a broker for multi-node.</td></tr>
+            <tr><td>Memory hygiene depends on the model</td><td><span class="badge partial">Low–Med</span></td><td>Dream job prompts for dedupe/expiry; no salience scoring, no vector retrieval.</td></tr>
+            <tr><td>No token-level streaming</td><td><span class="badge partial">Low</span></td><td>UI shows steps/tool calls live; final text appears when the run finishes.</td></tr>
+            <tr><td>No subagents, skills, sandbox, connectors, MCP</td><td><span class="badge partial">Scope</span></td><td>Single-agent by design; tools are the extension seam (<code>src/tools.rs</code>).</td></tr>
+          </tbody>
+        </table>
+      </div></div>
+      <div class="callout"><strong>Verdict.</strong> Against <em>“what ships out of the box with LangChain Deep Agents / LangGraph”</em>, Keeper is <strong>narrower but deeper on the things it implements</strong>: deterministic code-side governance, an explicit atomicity contract with crash recovery, a tuned single-binary concurrency model, and a fully measured load-test story (11.6k msg/s mock ingest, ~900 runs/s mock, 41 runs/s on the real DeepSeek model at 32 workers, 0 errors). Deep Agents/LangGraph gives you a much broader production ecosystem (subagents, token streaming, HITL, sandbox, channels, identity, managed runtime, observability) that Keeper deliberately leaves out. For a single-node reference implementation, a teaching artifact, or an embeddable Rust core, Keeper is solid with the documented gaps; for a multi-tenant production deployment out of the box, the LangChain stack is the faster path unless you port those services onto this core.</div>
+    </section>
+
+    <!-- ============ ROADMAP ============ -->
+    <section id="roadmap">
+      <h2><span class="num">07</span>Roadmap: from solid reference to production</h2>
+      <div class="grid g3">
+        <div class="panel"><div class="ph"><span class="t">Reliability</span></div><div class="pb"><ul><li>Provider retry/backoff with jitter on 429/5xx + circuit breaker</li><li>Idempotency keys for side-effecting tools; outbox pattern for external actions</li><li>Postgres store adapter behind <code>store::*</code> for multi-writer scaling</li><li>Property tests for claim/defer/recovery state machine</li></ul></div></div>
+        <div class="panel"><div class="ph"><span class="t">Governance &amp; security</span></div><div class="pb"><ul><li>Per-user identities + credential proxy/vault (no secrets in tool env)</li><li>Prompt-injection classifier for web/tool content</li><li>Audit export (OpenTelemetry traces, structured audit log)</li><li>Rate limits per surface, kill switch per agent</li></ul></div></div>
+        <div class="panel"><div class="ph"><span class="t">Capability</span></div><div class="pb"><ul><li>Token streaming over SSE (decoupled from execution)</li><li>MCP client for tools; sandboxed code execution; skills directory</li><li>Subagents for long research; vector retrieval over memory</li><li>Channel adapters (Slack/email) over inbox + outbox</li><li>Delayed outcome attribution for memory (feedback loop)</li></ul></div></div>
+      </div>
+    </section>
+
+    <!-- ============ APPENDIX ============ -->
+    <section id="appendix">
+      <h2><span class="num">A</span>Appendix — repository map &amp; commands</h2>
+      <div class="grid g2">
+        <div class="panel"><div class="ph"><span class="t">Modules (src/)</span></div><div class="pb scroll-x"><table>
+          <thead><tr><th>Path</th><th>Lines</th><th>Responsibility</th></tr></thead>
+          <tbody>
+            <tr><td><code>agent/runner.rs</code></td><td>952</td><td>run lifecycle, loop, policy/defer, preemption, tx persistence, logging</td></tr>
+            <tr><td><code>api/handlers.rs</code></td><td>642</td><td>24 REST routes, SSE stream, control, metrics</td></tr>
+            <tr><td><code>tools.rs</code></td><td>468</td><td>12 tool specs + executor, web tools bridge</td></tr>
+            <tr><td><code>web/search.rs · net.rs · paging.rs</code></td><td>1094</td><td>5-source keyless search, SSRF-safe fetch, HTML→text/excerpt</td></tr>
+            <tr><td><code>store/*.rs</code></td><td>1270</td><td>events, timers, sessions/messages, runs/steps, approvals, outbox, memory, notes, reminders, meta</td></tr>
+            <tr><td><code>runtime/mod.rs</code></td><td>228</td><td>AppState, N workers, scheduler, dispatcher, recovery, kill switch</td></tr>
+            <tr><td><code>model/rig.rs · mock.rs · mod.rs</code></td><td>427</td><td>rig adapter (Fireworks/OpenAI-compatible), scripted + heuristic mocks</td></tr>
+            <tr><td><code>policy.rs · db.rs · config.rs · clock.rs · bus.rs</code></td><td>~500</td><td>governance config, SQLite pool/schema/write guard/indexes, clock, event bus</td></tr>
+            <tr><td><code>seed.rs · main.rs · agent/context.rs · dream.rs</code></td><td>~570</td><td>seeding, CLI (serve), prompt assembly/compaction, dream prompt</td></tr>
+          </tbody>
+        </table></div></div>
+        <div class="panel"><div class="ph"><span class="t">Run it / test it</span></div><div class="pb">
+<pre># run (mock) + console
+cargo run --release -- serve --provider mock --clock-scale 60
+cd ui &amp;&amp; npm install &amp;&amp; npm run dev      # http://localhost:3000
+
+# real model (./.env FIREWORKS_API_KEY=...)
+cargo run --release -- serve --run-workers 4
+
+# tests
+cargo test                                    # 106 tests
+cargo clippy --all-targets -- -D warnings
+scripts/smoke.sh                              # 8-step end-to-end
+N=200 scripts/bench.sh                        # mock throughput
+
+# load test (1000 concurrent)
+scripts/loadtest.sh                           # post · read · e2e · sse (mock)
+PROVIDER=fireworks RUN_WORKERS=32 CONCURRENCY=1000 COUNT=1000 \
+  SCENARIOS=e2e MAX_STEPS=3 SEED=false DEADLINE_SECS=900 scripts/loadtest.sh</pre>
+          <p class="small muted">Docs: <code>README.md</code> · <code>TESTING.md</code> (13 manual scenarios) · <code>docs/perf/2026-12-28-loadtest-report.md</code> · <code>docs/superpowers/specs</code> (design) · <code>docs/superpowers/plans</code> (plan).</p>
+        </div></div>
+      </div>
+      <div class="foot">
+        <p><strong>References.</strong> [1] Anthropic, <em>Building always-on agents</em> — claude.com/resources/articles/building-always-on-agents · [2] LangChain, <em>Building Persistent Agents</em> — langchain.com/blog/building-persistent-agents · [3] LangChain, <em>What we’ve learned building proactive agents</em> — langchain.com/blog/what-weve-learned-building-proactive-agents.</p>
+        <p>Keeper v1.0 · single-file interactive white paper · all figures measured on the repository’s own load-test harness unless labelled as analysis.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  const $ = (s, r) => (r||document).querySelector(s);
+  const $$ = (s, r) => Array.from((r||document).querySelectorAll(s));
+
+  // ---- scroll spy
+  const links = $$('nav.toc a[href^="#"]');
+  const map = new Map(links.map(a => [a.getAttribute("href").slice(1), a]));
+  const obs = new IntersectionObserver((entries) => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        links.forEach(l => l.classList.remove("active"));
+        const a = map.get(e.target.id);
+        if (a) a.classList.add("active");
+      }
+    });
+  }, { rootMargin: "-20% 0px -70% 0px" });
+  $$("main section[id]").forEach(s => obs.observe(s));
+
+  // ---- coverage matrix: expand + filter
+  $$(".cov-row").forEach(row => {
+    row.addEventListener("click", () => {
+      const d = row.nextElementSibling;
+      if (d && d.classList.contains("cov-detail")) d.classList.toggle("open");
+    });
+  });
+  const filters = $$("#cov-filters .filter");
+  filters.forEach(f => f.addEventListener("click", () => {
+    filters.forEach(x => x.classList.remove("active"));
+    f.classList.add("active");
+    const want = f.dataset.f;
+    $$("#cov-table tbody tr.cov-row").forEach(row => {
+      const show = want === "all" || row.dataset.p === want;
+      row.style.display = show ? "" : "none";
+      const d = row.nextElementSibling;
+      if (d && d.classList.contains("cov-detail")) {
+        if (!show) d.classList.remove("open");
+        d.style.display = show ? "" : "none";
+      }
+    });
+  }));
+
+  // ---- design tabs
+  const tabs = $$("#design-tabs .tab");
+  tabs.forEach(t => t.addEventListener("click", () => {
+    tabs.forEach(x => x.classList.remove("active"));
+    t.classList.add("active");
+    $$(".tabbody").forEach(b => b.classList.remove("active"));
+    const body = document.getElementById(t.dataset.t);
+    if (body) body.classList.add("active");
+  }));
+
+  // ---- architecture node details
+  const NODES = {
+    inbox: {
+      title: "Event inbox",
+      file: "src/store/events.rs",
+      points: [
+        "Table <code>events</code>: source, kind, session_id, priority, payload (JSON), dedupe_key UNIQUE, status, attempts, run_id, claimed_at.",
+        "Priorities: human 10 · resume 15 · approval 20 · timer 30 · heartbeat 40 · note/webhook 50.",
+        "<code>enqueue</code> is a single INSERT with <code>ON CONFLICT(dedupe_key) DO NOTHING</code>; the API handler then calls <code>AppState::notify_work()</code>.",
+        "Everything (webhook, note change, human message, timer, approval, resume) enters through this one table."
+      ]
+    },
+    worker: {
+      title: "Run workers + scheduler",
+      file: "src/runtime/mod.rs · worker.rs · scheduler.rs",
+      points: [
+        "N worker tasks (<code>--run-workers</code>, default 4); each wakes on <code>Notify</code> or the 100 ms fallback tick and drains until the inbox is empty.",
+        "<code>claim_batch</code> runs in one <code>BEGIN IMMEDIATE</code> transaction: picks the best free session with SQL-side indexed selection, creates the <code>runs</code> row, claims events (attempts + 1, run_id).",
+        "Kill switch: if <code>&lt;data&gt;/KILL</code> exists the worker claims nothing, logs once, and the UI shows a banner.",
+        "Scheduler polls <code>timers</code> every tick, enqueues a deduped <code>timer:&lt;id&gt;:&lt;fire_at&gt;</code> event and reschedules/completes the timer in the same transaction."
+      ]
+    },
+    runner: {
+      title: "Agent loop (runner)",
+      file: "src/agent/runner.rs · context.rs",
+      points: [
+        "Context: system prompt (goal, rules, web-untrusted rule, efficiency rule) + memory block (1 query) + last 40 messages + compaction summary (24k chars → summarize older).",
+        "Loop bounded by <code>max_steps_per_run</code>; checks kill switch, newer human message (preemption), hourly budget, step cap before each model call.",
+        "Atomic tx: assistant message + all tool results + steps, or assistant message + deferral state (approval, pending_tool, deferred step).",
+        "Final reply: non-empty text → outbox row (<code>messaged</code>); empty → <code>quiet</code>; dream never writes outbox.",
+        "Terminal failures push an outbox notice; kill/preempt queue a <code>resume</code> event instead."
+      ]
+    },
+    tools: {
+      title: "Tools, policy, web",
+      file: "src/tools.rs · policy.rs · web/*",
+      points: [
+        "12 tools; JSON-schema specs sent to the model; denied tools are filtered out of the advertised list and refused by the executor.",
+        "Policy <code>allow | ask | deny</code> from <code>policy.toml</code>; <code>send_reminder</code> is ask by default → deferred approval → resume.",
+        "Web: keyless multi-source search (web/github/arxiv/wikipedia/hn, per-source pacing), SSRF-safe fetch (public IPs only, 80/443, DNS-pinned, blocked paste/webhook hosts, 2 MB cap), results marked UNTRUSTED WEB CONTENT.",
+        "Bad args / unknown tool → tool-error result; the run continues."
+      ]
+    },
+    model: {
+      title: "Provider (rig)",
+      file: "src/model/rig.rs · mock.rs",
+      points: [
+        "<code>rig</code> 0.48 OpenAI-compatible Chat wire: <code>OpenAIConfig::new(key).with_base_url(base).client().chat(model)</code> → normalized <code>CompletionResponse</code>.",
+        "Default target: Fireworks <code>accounts/fireworks/models/deepseek-v4p1-flash-1214</code> at <code>https://api.fireworks.ai/inference/v1</code>; <code>--provider auto|fireworks|openai|mock</code>.",
+        "<code>MockProvider::heuristic</code> for demos/tests; <code>MockProvider::scripted</code> for deterministic tests.",
+        "No retry on 429/5xx (documented gap)."
+      ]
+    },
+    outbox: {
+      title: "Outbox + dispatcher",
+      file: "src/store/outbox.rs · runtime/dispatcher.rs",
+      points: [
+        "Only the agent’s non-empty final reply (or a failure notice) creates a row.",
+        "Dispatcher drains pending rows back-to-back and publishes <code>outbox_delivered</code> on the bus.",
+        "Feed UI shows delivered rows; quiet runs leave nothing."
+      ]
+    },
+    memory: {
+      title: "Memory + versions + dream",
+      file: "src/store/memory.rs · agent/dream.rs · agent/context.rs",
+      points: [
+        "Markdown files with append-only <code>memory_versions</code>; path validation (no traversal, .md only, ≤200 chars).",
+        "Loaded every wake-up: instructions.md, HEARTBEAT.md, notes.md, MEMORY.md; tasks/*.md on demand via read_memory.",
+        "Dream run (nightly schedule): memory-only tools + activity digest since previous completed dream; never messages the user.",
+        "User edits via UI create versions with updated_by_run = null."
+      ]
+    },
+    sqlite: {
+      title: "SQLite (WAL) · stores",
+      file: "src/db.rs · src/store/*",
+      points: [
+        "14 tables, WAL, synchronous=NORMAL, foreign keys, busy_timeout 2 s, 16 MB page cache / connection, 256 MB mmap.",
+        "Process-wide FIFO write lock (<code>write_guard</code>) in front of every write store call and runner transaction; readers use the 12-connection pool.",
+        "Indexes on events(status, session_id, priority), messages(session_id, id), runs(session_id, status), runs(started_at), steps(run_id, seq), steps(kind, created_at), outbox(status, id), timers(status, fire_at), approvals(session_id, status), sessions(last_active_at)."
+      ]
+    },
+    api: {
+      title: "HTTP API + SSE",
+      file: "src/api/mod.rs · handlers.rs · bus.rs",
+      points: [
+        "24 REST routes: sessions, messages, approvals, outbox, runs, timers, memory, notes, events, reminders, control, metrics.",
+        "SSE <code>/api/stream</code>: broadcast bus capacity 1024, <code>resync</code> on connect/lag, id/event/data frames, keep-alive; disconnect only drops the receiver.",
+        "Request logging middleware: method, path, status, latency_ms; mutations logged (message accepted, approval decided, kill switch…)."
+      ]
+    },
+    ui: {
+      title: "Next.js console",
+      file: "ui/app/* · ui/lib/*",
+      points: [
+        "Tabs: Threads, Feed, Runs (+ trace), Timers, Memory, World, Control; dark ops-console theme.",
+        "One shared EventSource (<code>LiveProvider</code>); <code>useResource</code> refetches on matching events + <code>resync</code>, retries failed fetches with backoff (300 ms → 2 s) and on <code>online</code> — first-load/restart races self-heal without reload.",
+        "Optimistic user bubble + “preempting” notice; approval cards; kill-switch banner with release button."
+      ]
+    }
+  };
+  function selectNode(id) {
+    $$("svg.arch .node").forEach(n => n.classList.toggle("sel", n.dataset.node === id));
+    const d = NODES[id];
+    if (!d) return;
+    $("#node-file").textContent = d.file;
+    $("#node-body").innerHTML = "<h4>" + d.title + "</h4><ul>" + d.points.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+  }
+  $$("svg.arch .node").forEach(n => n.addEventListener("click", () => selectNode(n.dataset.node)));
+  selectNode("runner");
+
+  // ---- animate bars on view
+  const bars = $$(".bar-fill");
+  bars.forEach(b => {
+    const w = b.dataset.w || "0";
+    const max = Number(b.dataset.max || 100);
+    b.dataset.final = Math.min(100, (Number(w) / max) * 100).toFixed(1) + "%";
+  });
+  const barObs = new IntersectionObserver((entries) => {
+    entries.forEach(e => {
+      if (e.isIntersecting) { e.target.style.width = e.target.dataset.final; barObs.unobserve(e.target); }
+    });
+  }, { threshold: 0.2 });
+  bars.forEach(b => barObs.observe(b));
+
+  // ---- interactive calculator
+  const W = $("#w"), LAT = $("#lat"), C = $("#c");
+  function calc() {
+    const w = Number(W.value), lat = Number(LAT.value), c = Number(C.value);
+    $("#wv").textContent = w;
+    $("#latv").textContent = lat + " ms";
+    $("#cv").textContent = c;
+    const wall = Math.ceil(c / w) * lat / 1000;
+    const rps = w / (lat / 1000);
+    const p50 = (c / 2) / rps;
+    const p95 = (c * 0.95) / rps;
+    $("#o-wall").textContent = wall >= 60 ? (wall / 60).toFixed(1) + " min" : wall.toFixed(1) + " s";
+    $("#o-rps").textContent = rps >= 10 ? Math.round(rps) + " runs/s" : rps.toFixed(1) + " runs/s";
+    $("#o-p50").textContent = p50 >= 60 ? (p50 / 60).toFixed(1) + " min" : p50.toFixed(1) + " s";
+    $("#o-p95").textContent = p95 >= 60 ? (p95 / 60).toFixed(1) + " min" : p95.toFixed(1) + " s";
+    $("#o-conc").textContent = Math.min(w, c);
+    $("#o-floor").textContent = "0.09 s";
+  }
+  [W, LAT, C].forEach(el => el.addEventListener("input", calc));
+  calc();
+
+  // ---- copy buttons for pre blocks
+  $$("pre").forEach(pre => {
+    const wrap = document.createElement("div");
+    wrap.style.position = "relative";
+    pre.parentNode.insertBefore(wrap, pre);
+    wrap.appendChild(pre);
+    const btn = document.createElement("button");
+    btn.className = "btn btn-small copy";
+    btn.type = "button";
+    btn.textContent = "copy";
+    btn.style.position = "absolute";
+    btn.style.top = "8px";
+    btn.style.right = "8px";
+    btn.style.opacity = ".75";
+    btn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(pre.innerText);
+        btn.textContent = "copied ✓";
+        btn.classList.add("copied");
+        setTimeout(() => { btn.textContent = "copy"; btn.classList.remove("copied"); }, 1400);
+      } catch (e) { btn.textContent = "select & copy"; }
+    });
+    wrap.appendChild(btn);
+  });
+})();
+</script>
+</body>
+</html>
