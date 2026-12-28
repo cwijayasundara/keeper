@@ -1,2 +1,163 @@
 pub mod dispatcher;
 pub mod scheduler;
+pub mod worker;
+
+use crate::bus::EventBus;
+use crate::clock::Clock;
+use crate::config::{Config, ProviderKind};
+use crate::db::{self, Db};
+use crate::model::Provider;
+use crate::model::mock::MockProvider;
+use crate::model::rig::RigProvider;
+use crate::policy::Policy;
+use crate::store::events::{self, NewEvent, PRIORITY_RESUME};
+use crate::store::runs;
+use serde_json::json;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::task::JoinHandle;
+
+pub struct AppState {
+    pub db: Db,
+    pub clock: Clock,
+    pub provider: Arc<dyn Provider>,
+    pub policy: Arc<Policy>,
+    pub config: Arc<Config>,
+    pub bus: EventBus,
+}
+
+pub struct Runtime {
+    pub state: Arc<AppState>,
+    handles: Vec<JoinHandle<()>>,
+}
+
+pub fn kill_path(config: &Config) -> PathBuf {
+    config.data_dir.join("KILL")
+}
+
+pub fn kill_switch_enabled(config: &Config) -> bool {
+    kill_path(config).exists()
+}
+
+impl Runtime {
+    pub async fn start(config: Config) -> anyhow::Result<Runtime> {
+        std::fs::create_dir_all(&config.data_dir).ok();
+        let clock = Clock::scaled(config.clock_start, config.clock_scale);
+        let db = db::connect(&config.data_dir.join("keeper.db")).await?;
+        db::migrate(&db).await?;
+        let policy = Arc::new(Policy::load(&config.data_dir)?);
+        let provider: Arc<dyn Provider> = match config.provider {
+            ProviderKind::Mock => Arc::new(MockProvider::heuristic()),
+            ProviderKind::Fireworks | ProviderKind::OpenAi => Arc::new(
+                RigProvider::openai_compatible(
+                    &config.base_url,
+                    &config.api_key,
+                    &config.model,
+                    config.provider.name(),
+                ),
+            ),
+        };
+        let config = Arc::new(config);
+        let state = Arc::new(AppState {
+            db,
+            clock,
+            provider,
+            policy,
+            config: config.clone(),
+            bus: EventBus::new(1024),
+        });
+
+        if config.seed {
+            crate::seed::seed(&state.db, &state.clock, &config.data_dir).await?;
+        }
+        recover(&state).await?;
+
+        let tick = Duration::from_millis(config.tick_ms.max(1));
+        let mut handles = Vec::new();
+
+        {
+            let state = state.clone();
+            handles.push(tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(tick).await;
+                    if let Err(e) = worker::worker_tick(&state).await {
+                        tracing::warn!("worker tick failed: {e}");
+                    }
+                }
+            }));
+        }
+        {
+            let state = state.clone();
+            handles.push(tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(tick).await;
+                    let now = state.clock.now_ms();
+                    if let Err(e) = scheduler::fire_due(&state.db, &state.bus, now).await {
+                        tracing::warn!("scheduler tick failed: {e}");
+                    }
+                }
+            }));
+        }
+        {
+            let state = state.clone();
+            handles.push(tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(tick).await;
+                    let now = state.clock.now_ms();
+                    if let Err(e) = dispatcher::dispatch_pending(&state.db, &state.bus, now).await {
+                        tracing::warn!("dispatcher tick failed: {e}");
+                    }
+                }
+            }));
+        }
+
+        Ok(Runtime { state, handles })
+    }
+
+    pub async fn shutdown(self) {
+        for h in self.handles {
+            h.abort();
+        }
+    }
+}
+
+/// Recover runs left `running` by a crash/kill: mark them interrupted, consume their
+/// claimed events, and enqueue a `resume` event so the work continues from persisted history.
+pub async fn recover(state: &AppState) -> anyhow::Result<usize> {
+    let now = state.clock.now_ms();
+    let running = runs::interrupted(&state.db).await?;
+    let mut recovered = 0;
+    for run in running {
+        runs::finish(
+            &state.db,
+            &run.id,
+            "interrupted",
+            Some("failed"),
+            Some("recovered"),
+            now,
+        )
+        .await?;
+        events::mark_done_for_session(&state.db, &run.session_id).await?;
+        let ev_id = events::enqueue(
+            &state.db,
+            NewEvent {
+                source: "system".into(),
+                kind: "resume".into(),
+                session_id: Some(run.session_id.clone()),
+                priority: PRIORITY_RESUME,
+                payload: json!({"reason": "recovered"}),
+                dedupe_key: Some(format!("resume:{}", run.id)),
+            },
+            now,
+        )
+        .await?;
+        if let Some(id) = ev_id {
+            state
+                .bus
+                .publish("event_enqueued", json!({"event_id": id, "kind": "resume"}));
+        }
+        recovered += 1;
+    }
+    Ok(recovered)
+}
