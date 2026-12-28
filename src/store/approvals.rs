@@ -12,6 +12,7 @@ pub struct Approval {
     pub args: Value,
     pub status: String,
     pub decided_at: Option<i64>,
+    pub decided_by: Option<String>,
     pub created_at: i64,
 }
 
@@ -24,6 +25,7 @@ struct ApprovalRow {
     args: String,
     status: String,
     decided_at: Option<i64>,
+    decided_by: Option<String>,
     created_at: i64,
 }
 
@@ -38,12 +40,13 @@ impl ApprovalRow {
             args,
             status: self.status,
             decided_at: self.decided_at,
+            decided_by: self.decided_by,
             created_at: self.created_at,
         })
     }
 }
 
-const COLS: &str = "id, session_id, run_id, tool, args, status, decided_at, created_at";
+const COLS: &str = "id, session_id, run_id, tool, args, status, decided_at, decided_by, created_at";
 
 pub async fn create(
     db: &Db,
@@ -75,13 +78,14 @@ pub async fn create(
         args: args.clone(),
         status: "pending".into(),
         decided_at: None,
+        decided_by: None,
         created_at: now,
     })
 }
 
 pub async fn get(db: &Db, id: &str) -> anyhow::Result<Option<Approval>> {
     let row = sqlx::query_as::<_, ApprovalRow>(
-        "SELECT id, session_id, run_id, tool, args, status, decided_at, created_at FROM approvals WHERE id=?",
+        "SELECT id, session_id, run_id, tool, args, status, decided_at, decided_by, created_at FROM approvals WHERE id=?",
     )
     .bind(id)
     .fetch_optional(db)
@@ -94,7 +98,7 @@ pub async fn get(db: &Db, id: &str) -> anyhow::Result<Option<Approval>> {
 
 pub async fn pending(db: &Db) -> anyhow::Result<Vec<Approval>> {
     let rows = sqlx::query_as::<_, ApprovalRow>(
-        "SELECT id, session_id, run_id, tool, args, status, decided_at, created_at FROM approvals WHERE status='pending' ORDER BY created_at ASC, id ASC",
+        "SELECT id, session_id, run_id, tool, args, status, decided_at, decided_by, created_at FROM approvals WHERE status='pending' ORDER BY created_at ASC, id ASC",
     )
     .fetch_all(db)
     .await?;
@@ -103,7 +107,7 @@ pub async fn pending(db: &Db) -> anyhow::Result<Vec<Approval>> {
 
 pub async fn list_all(db: &Db, limit: i64) -> anyhow::Result<Vec<Approval>> {
     let rows = sqlx::query_as::<_, ApprovalRow>(
-        "SELECT id, session_id, run_id, tool, args, status, decided_at, created_at FROM approvals ORDER BY created_at DESC, id DESC LIMIT ?",
+        "SELECT id, session_id, run_id, tool, args, status, decided_at, decided_by, created_at FROM approvals ORDER BY created_at DESC, id DESC LIMIT ?",
     )
     .bind(limit)
     .fetch_all(db)
@@ -113,7 +117,7 @@ pub async fn list_all(db: &Db, limit: i64) -> anyhow::Result<Vec<Approval>> {
 
 pub async fn pending_for_session(db: &Db, session_id: &str) -> anyhow::Result<Option<Approval>> {
     let row = sqlx::query_as::<_, ApprovalRow>(
-        "SELECT id, session_id, run_id, tool, args, status, decided_at, created_at FROM approvals WHERE session_id=? AND status='pending' ORDER BY created_at ASC, id ASC LIMIT 1",
+        "SELECT id, session_id, run_id, tool, args, status, decided_at, decided_by, created_at FROM approvals WHERE session_id=? AND status='pending' ORDER BY created_at ASC, id ASC LIMIT 1",
     )
     .bind(session_id)
     .fetch_optional(db)
@@ -125,17 +129,30 @@ pub async fn pending_for_session(db: &Db, session_id: &str) -> anyhow::Result<Op
 }
 
 pub async fn decide(db: &Db, id: &str, decision: &str, now: i64) -> anyhow::Result<Approval> {
+    decide_by(db, id, decision, None, now).await
+}
+
+/// Decide an approval, recording who made the decision (actor identity for the audit trail).
+pub async fn decide_by(
+    db: &Db,
+    id: &str,
+    decision: &str,
+    decided_by: Option<&str>,
+    now: i64,
+) -> anyhow::Result<Approval> {
     let _w = crate::db::write_guard().await;
     if decision != "approved" && decision != "denied" {
         anyhow::bail!("invalid decision: {decision}");
     }
-    let res =
-        sqlx::query("UPDATE approvals SET status=?, decided_at=? WHERE id=? AND status='pending'")
-            .bind(decision)
-            .bind(now)
-            .bind(id)
-            .execute(db)
-            .await?;
+    let res = sqlx::query(
+        "UPDATE approvals SET status=?, decided_at=?, decided_by=? WHERE id=? AND status='pending'",
+    )
+    .bind(decision)
+    .bind(now)
+    .bind(decided_by)
+    .bind(id)
+    .execute(db)
+    .await?;
     if res.rows_affected() == 0 {
         anyhow::bail!("approval {id} is not pending");
     }

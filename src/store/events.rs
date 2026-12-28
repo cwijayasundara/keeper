@@ -381,3 +381,18 @@ pub async fn has_pending_human_message(db: &Db, session_id: &str) -> anyhow::Res
     .await?;
     Ok(found != 0)
 }
+
+/// Requeue a failed (dead-lettered) event for another attempt. Returns false when the event is
+/// missing or is not in the `failed` state.
+pub async fn requeue_failed(db: &Db, id: i64, now: i64) -> anyhow::Result<bool> {
+    let _w = crate::db::write_guard().await;
+    let res = sqlx::query(
+        "UPDATE events SET status='pending', attempts=0, claimed_at=NULL, run_id=NULL, created_at=?
+         WHERE id=? AND status='failed'",
+    )
+    .bind(now)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}

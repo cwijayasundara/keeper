@@ -8,6 +8,34 @@ use rig::completion::{CompletionRequest as RigRequest, ToolDefinition};
 use rig::providers::openai::OpenAIConfig;
 use rig::providers::openai::wire::Chat;
 
+fn map_rig_error(e: impl std::fmt::Display) -> ProviderError {
+    let msg = format!("rig: {e}");
+    let lower = msg.to_lowercase();
+    let retryable = [
+        "timeout",
+        "timed out",
+        "429",
+        "rate limit",
+        "too many requests",
+        "500",
+        "502",
+        "503",
+        "504",
+        "overloaded",
+        "service unavailable",
+        "connection",
+        "reset",
+        "temporarily",
+    ]
+    .iter()
+    .any(|k| lower.contains(k));
+    if retryable {
+        ProviderError::Retryable(msg)
+    } else {
+        ProviderError::Other(msg)
+    }
+}
+
 pub struct RigProvider {
     model: rig::driver::Model<Chat>,
     name: String,
@@ -125,11 +153,7 @@ fn to_rig_request(req: &CompletionRequest) -> Result<RigRequest, ProviderError> 
 impl Provider for RigProvider {
     async fn complete(&self, req: &CompletionRequest) -> Result<CompletionResponse, ProviderError> {
         let rig_req = to_rig_request(req)?;
-        let resp = self
-            .model
-            .call(rig_req)
-            .await
-            .map_err(|e| ProviderError::Other(format!("rig: {e}")))?;
+        let resp = self.model.call(rig_req).await.map_err(map_rig_error)?;
 
         let text = AssistantContent::concat_text(&resp.choice);
         let tool_calls: Vec<ToolCall> = resp
@@ -146,7 +170,7 @@ impl Provider for RigProvider {
         if let Some(error) = &resp.error
             && tool_calls.is_empty()
         {
-            return Err(ProviderError::Other(format!("rig: turn failed: {error}")));
+            return Err(map_rig_error(format!("turn failed: {error}")));
         }
         if resp.choice.is_empty() && tool_calls.is_empty() && text.is_empty() {
             return Ok(CompletionResponse::silent());

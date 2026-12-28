@@ -23,6 +23,7 @@ pub struct LoopDeps<'a> {
     pub bus: &'a EventBus,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum Flow {
     Continue,
     Finished(Run),
@@ -149,6 +150,21 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
                 now,
             )
             .await;
+        }
+        if deps.policy.budgets.max_cost_usd_per_day > 0.0 {
+            let spent = crate::policy::cost_last_24h(deps.db, now).await?;
+            if spent >= deps.policy.budgets.max_cost_usd_per_day {
+                return terminal_failure(
+                    deps,
+                    &run,
+                    &session_id,
+                    &event_ids,
+                    "aborted",
+                    "budget_exceeded_daily",
+                    now,
+                )
+                .await;
+            }
         }
         if steps_taken >= deps.policy.budgets.max_steps_per_run as i64 {
             return terminal_failure(
@@ -396,7 +412,16 @@ async fn handle_calls(
         )
         .await?;
         tx_mark_events_done(&mut tx, event_ids).await?;
-        tx_finish(&mut tx, &run.id, "deferred", Some("deferred"), None, now).await?;
+        tx_finish(
+            &mut tx,
+            &run.id,
+            "deferred",
+            Some("deferred"),
+            None,
+            now,
+            &deps.policy.pricing,
+        )
+        .await?;
         tx.commit().await?;
         if persist_assistant {
             history.push(assistant_msg);
@@ -558,7 +583,16 @@ async fn resolve_pending(
         )
         .await?;
         tx_mark_events_done(&mut tx, event_ids).await?;
-        tx_finish(&mut tx, &run.id, "deferred", Some("deferred"), None, now).await?;
+        tx_finish(
+            &mut tx,
+            &run.id,
+            "deferred",
+            Some("deferred"),
+            None,
+            now,
+            &deps.policy.pricing,
+        )
+        .await?;
         tx.commit().await?;
         for out in prefix_out.iter().chain(suffix_prefix.iter()) {
             history.push(out.msg.clone());
@@ -667,7 +701,16 @@ async fn finish_ok(
     let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
     tx_mark_events_done(&mut tx, event_ids).await?;
     tx_touch_session(&mut tx, session_id, now).await?;
-    tx_finish(&mut tx, &run.id, "done", Some(outcome), None, now).await?;
+    tx_finish(
+        &mut tx,
+        &run.id,
+        "done",
+        Some(outcome),
+        None,
+        now,
+        &deps.policy.pricing,
+    )
+    .await?;
     tx.commit().await?;
     deps.bus.publish(
         "run_finished",
@@ -693,7 +736,16 @@ async fn terminal_failure(
     let mut tx = deps.db.begin_with("BEGIN IMMEDIATE").await?;
     tx_mark_events_done(&mut tx, event_ids).await?;
     let outbox_id = tx_push_outbox(&mut tx, Some(&run.id), session_id, &body, now).await?;
-    tx_finish(&mut tx, &run.id, status, Some("failed"), Some(error), now).await?;
+    tx_finish(
+        &mut tx,
+        &run.id,
+        status,
+        Some("failed"),
+        Some(error),
+        now,
+        &deps.policy.pricing,
+    )
+    .await?;
     tx.commit().await?;
     deps.bus.publish(
         "outbox_pushed",
@@ -727,6 +779,7 @@ async fn abort_with_resume(
         Some("failed"),
         Some(reason),
         now,
+        &deps.policy.pricing,
     )
     .await?;
     let event_id = tx_enqueue_event(
@@ -923,6 +976,7 @@ async fn tx_finish(
     outcome: Option<&str>,
     error: Option<&str>,
     now: i64,
+    pricing: &crate::policy::Pricing,
 ) -> anyhow::Result<()> {
     let steps_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM steps WHERE run_id=?")
         .bind(run_id)
@@ -933,8 +987,25 @@ async fn tx_finish(
             .bind(run_id)
             .fetch_one(&mut *db)
             .await?;
+    // Token totals and cost come from the model steps' recorded usage.
+    let outputs: Vec<String> = sqlx::query_scalar(
+        "SELECT COALESCE(output, '') FROM steps WHERE run_id=? AND kind='model'",
+    )
+    .bind(run_id)
+    .fetch_all(&mut *db)
+    .await?;
+    let (mut input_tokens, mut output_tokens) = (0i64, 0i64);
+    for raw in &outputs {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw)
+            && let Some(u) = v.get("usage")
+        {
+            input_tokens += u.get("input_tokens").and_then(|x| x.as_u64()).unwrap_or(0) as i64;
+            output_tokens += u.get("output_tokens").and_then(|x| x.as_u64()).unwrap_or(0) as i64;
+        }
+    }
+    let cost_usd = crate::policy::call_cost(pricing, input_tokens, output_tokens);
     sqlx::query(
-        "UPDATE runs SET status=?, outcome=?, error=?, ended_at=?, steps_count=?, model_calls=? WHERE id=?",
+        "UPDATE runs SET status=?, outcome=?, error=?, ended_at=?, steps_count=?, model_calls=?, input_tokens=?, output_tokens=?, cost_usd=? WHERE id=?",
     )
     .bind(status)
     .bind(outcome)
@@ -942,6 +1013,9 @@ async fn tx_finish(
     .bind(now)
     .bind(steps_count)
     .bind(model_calls)
+    .bind(input_tokens)
+    .bind(output_tokens)
+    .bind(cost_usd)
     .bind(run_id)
     .execute(&mut *db)
     .await?;

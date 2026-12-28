@@ -14,6 +14,9 @@ pub struct Run {
     pub model_calls: i64,
     pub steps_count: i64,
     pub error: Option<String>,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cost_usd: f64,
 }
 
 #[derive(Clone, Debug, Serialize, FromRow)]
@@ -63,12 +66,15 @@ pub async fn create(db: &Db, session_id: &str, trigger: &str, now: i64) -> anyho
         model_calls: 0,
         steps_count: 0,
         error: None,
+        input_tokens: 0,
+        output_tokens: 0,
+        cost_usd: 0.0,
     })
 }
 
 pub async fn get(db: &Db, id: &str) -> anyhow::Result<Option<Run>> {
     let r = sqlx::query_as::<_, Run>(
-        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error FROM runs WHERE id=?",
+        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error, input_tokens, output_tokens, cost_usd FROM runs WHERE id=?",
     )
     .bind(id)
     .fetch_optional(db)
@@ -80,7 +86,7 @@ pub async fn list(db: &Db, limit: i64) -> anyhow::Result<Vec<Run>> {
     let rows = sqlx::query_as::<_, Run>(
         // Newest first by insertion order: O(limit) with the rowid index even when many runs
         // share the same simulated timestamp (no full-table sort).
-        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error FROM runs ORDER BY rowid DESC LIMIT ?",
+        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error, input_tokens, output_tokens, cost_usd FROM runs ORDER BY rowid DESC LIMIT ?",
     )
     .bind(limit)
     .fetch_all(db)
@@ -189,7 +195,7 @@ pub async fn model_step_count(db: &Db, run_id: &str) -> anyhow::Result<i64> {
 
 pub async fn interrupted(db: &Db) -> anyhow::Result<Vec<Run>> {
     let rows = sqlx::query_as::<_, Run>(
-        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error FROM runs WHERE status='running'",
+        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error, input_tokens, output_tokens, cost_usd FROM runs WHERE status='running'",
     )
     .fetch_all(db)
     .await?;
@@ -198,7 +204,7 @@ pub async fn interrupted(db: &Db) -> anyhow::Result<Vec<Run>> {
 
 pub async fn running_for_session(db: &Db, session_id: &str) -> anyhow::Result<Option<Run>> {
     let r = sqlx::query_as::<_, Run>(
-        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error FROM runs WHERE session_id=? AND status='running' LIMIT 1",
+        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error, input_tokens, output_tokens, cost_usd FROM runs WHERE session_id=? AND status='running' LIMIT 1",
     )
     .bind(session_id)
     .fetch_optional(db)

@@ -10,6 +10,8 @@ It implements the primitives those pieces describe — **event inbox, timers (fo
 
 The scenario is a commitment watcher: the agent's goal is *"nothing I've committed to slips"*. It wakes on events, timers and heartbeats, keeps markdown memory about the user and open commitments, schedules its own follow-ups, asks for approval before external nudges, and stays silent unless something matters.
 
+**Production readiness (Phase 0 shipped): [`docs/production-readiness.md`](docs/production-readiness.md)** — auth/roles/actors/audit, provider retry+breaker, idempotent side effects, DLQ replay, cost budgets & pricing, per-actor rate limits, credential-proxy secrets, Prometheus `/metrics` + `/healthz` + `/readyz`, JSON logs, online backup, and the OpenShell vs Firecracker decision.
+
 **Interactive white paper (open in a browser, printable to PDF): [`docs/whitepaper/index.html`](docs/whitepaper/index.html)** — maps the three papers to what is implemented, low-level Rust design, load-test evidence, optimizations, and a solidity assessment vs LangChain/Deep Agents.
 
 Design: `docs/superpowers/specs/2026-12-28-keeper-persistent-agent-design.md`

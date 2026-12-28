@@ -1,0 +1,165 @@
+# Keeper — Production readiness
+
+Status of Phase 0 hardening, configuration reference, remaining gaps, and the Phase 1 sandbox decision
+(OpenShell vs Firecracker). Companion to the white paper (`docs/whitepaper/index.html`) and the load-test
+report (`docs/perf/2026-12-28-loadtest-report.md`).
+
+## Phase 0 — what shipped
+
+### 1. Authentication, roles, actors, audit
+- **Bearer tokens** from `--auth-tokens` / `KEEPER_AUTH_TOKENS`: `token:actor:role,...` with roles
+  `viewer < operator < admin`. Empty = dev mode: every caller is actor `local` (admin) and a WARN is logged.
+  - `viewer`: GETs (sessions, runs, memory, events, `/metrics`, stream).
+  - `operator`: mutations — messages, approvals, memory/notes, timers, event injection.
+  - `admin`: `/api/control/*`, `/api/audit`, `/api/events/{id}/retry`.
+- SSE accepts `?token=` (EventSource cannot set headers); logged query strings redact `token=`.
+- Every request gets an `x-request-id` (incoming header reused or generated), echoed in the response and
+  written to logs and audit rows.
+- **Audit log** (`audit_log` table) records actor, action, target, detail JSON, request id, timestamp for:
+  `message.posted`, `approval.decided` (also stored on `approvals.decided_by`), `memory.written`,
+  `note.updated`, `timer.created/cancelled`, `event.posted`, `event.retried`, `control.kill`,
+  `control.clock`. Admin endpoint: `GET /api/audit?limit=`.
+- Console: sign-in card when the API reports `auth_required`; token stored in localStorage; sent as
+  `Authorization: Bearer` (and `?token=` for SSE); header "sign out" control. When auth is disabled
+  the gate is invisible (existing dev flow unchanged).
+
+### 2. Delivery semantics
+- **Provider reliability**: `RetryingProvider` decorator around `rig`/mock:
+  - error classification in the rig adapter (`Retryable` for timeout / 429 / 5xx / connection errors),
+  - per-call timeout (`--provider-timeout-secs`, default 60),
+  - bounded retries (`--provider-retries`, default 3) with exponential backoff ×2 + jitter
+    (`--retry-base-ms`, default 250),
+  - **circuit breaker**: opens after `--breaker-failures` (5) consecutive failed calls for
+    `--breaker-open-secs` (30), half-opens to probe, closes on success; fast-fails while open.
+- **Idempotent side effects**: `tool_effects` table keyed by `(run_id, tool_call_id)`. `send_reminder`
+  executes effect + reminder row + recorded result in one transaction; a replay after crash/resume returns
+  the recorded result instead of sending twice.
+- **Dead-letter queue**: events fail after 3 attempts (`status='failed'`); `POST /api/events/{id}/retry`
+  (admin) requeues with attempts reset. `GET /events?status=failed` lists them.
+- **Atomicity/recovery** unchanged from the core design (atomic step transactions, startup recovery via
+  `resume` events, kill switch with resume).
+
+### 3. Cost & rate controls
+- `policy.toml` additions:
+  ```toml
+  [budgets]
+  max_cost_usd_per_day = 0.0            # 0 = disabled
+  max_messages_per_min_per_actor = 0    # 0 = disabled
+  [pricing]
+  input_per_mtok = 0.0
+  output_per_mtok = 0.0
+  ```
+- Runs now persist `input_tokens`, `output_tokens`, `cost_usd` (summed from model-step usage in the
+  finishing transaction). The runner checks the trailing-24 h spend before each model call and aborts with
+  `budget_exceeded_daily` (+ outbox notice) when exceeded.
+- Per-actor sliding-window message rate limit → `429` with `Retry-After` (HTTP API), independent per actor.
+- Metrics expose token totals and spend (total + 24 h).
+
+### 4. Secrets / credential proxy foundation
+- `<data>/secrets.toml` or `--secrets-file` / `KEEPER_SECRETS_FILE`:
+  ```toml
+  [hosts."api.example.com"]
+  "Authorization" = "Bearer ${EXAMPLE_API_KEY}"
+  ```
+  Values are env-expanded at startup; only exact-host matches get headers; headers are injected in the
+  egress layer (`fetch_url`, `web_fetch`) so the model, tools, logs and (future) sandboxes never see them.
+  Tool output and web text are passed through `secrets.redact()` before reaching the model. Missing env var
+  or malformed file fails startup (fail fast, no silent empty credential).
+- Provider API keys remain process-env only and are never exposed to tools.
+
+### 5. Observability
+- `GET /healthz` (liveness), `GET /readyz` (DB ping + schema version), `GET /metrics` (Prometheus text):
+  `keeper_http_requests_total`, `keeper_http_4xx_total`, `keeper_http_5xx_total`, `keeper_runs_started_total`,
+  `keeper_runs_finished_total`, `keeper_model_calls_total`, `keeper_provider_retries_total`,
+  `keeper_provider_errors_total`, `keeper_sse_clients`, `keeper_events_pending`, `keeper_events_failed`,
+  `keeper_runs_running`, `keeper_approvals_pending`, `keeper_outbox_pending`, `keeper_timers_active`,
+  `keeper_tokens_input_total`, `keeper_tokens_output_total`, `keeper_cost_usd_total`, `keeper_cost_usd_24h`.
+- Structured logs: `--log-format json` / `KEEPER_LOG_FORMAT=json` (non-blocking writer).
+- Request logging with request id; run lifecycle logs include model call latency, provider errors/retries.
+- Trace record remains the `runs`/`steps` tables (per-run, per-tool JSON) — export to OpenTelemetry OTLP is
+  the remaining Phase 0 item (see gaps).
+
+### 6. Storage & migrations
+- Versioned idempotent migration (`schema_version` in `meta`, `ensure_column` for existing DBs) upgrading
+  v1 data dirs in place (new runs/approvals columns, `tool_effects`, `audit_log`).
+- `keeper backup --data-dir ./data --out backup.db` writes a consistent online snapshot (`VACUUM INTO`);
+  refuses to overwrite. Restore = point `--data-dir` at a directory containing the snapshot as `keeper.db`.
+- For single-node production: Litestream continuous replication of `keeper.db` (WAL) to object storage or a
+  periodic `keeper backup` cron; verified restore drill.
+
+## Phase 0 configuration quick reference
+```bash
+KEEPER_AUTH_TOKENS='tok-alice:alice:admin,tok-bob:bob:operator,tok-view:viewer:viewer' \
+KEEPER_LOG_FORMAT=json \
+cargo run --release -- serve --data-dir ./data --run-workers 4 \
+  --provider-timeout-secs 60 --provider-retries 3 --retry-base-ms 250 \
+  --breaker-failures 5 --breaker-open-secs 30
+```
+
+## Remaining gaps after Phase 0 (honest list)
+| Area | Gap | Next step |
+|---|---|---|
+| Storage | SQLite single-writer; no Postgres adapter yet; no automated restore drill | Postgres backend behind `store::*` (sqlx supports both), `sqlx` migrations, PITR; split API/worker processes + leader election or advisory-lock claim |
+| Observability | No OpenTelemetry OTLP *export* (traces/metrics are local: steps + Prometheus); no dashboards/alerts shipped | `tracing-opentelemetry` + OTLP collector config, Grafana dashboard JSON, alert rules on lag/error/spend |
+| Provider | Retry/breaker only; no request-level spend cap per call; no model fallback chain; prompt caching left to provider | cost-aware router (cheap model for heartbeat, strong for reasoning), per-run token cap, fallback provider |
+| Auth | Static env tokens (no rotation endpoint), single tenant, no per-user sessions/memory; SSE token in query (redacted in logs) | OIDC login for console + short-lived tokens; `tenant_id`/`actor` on rows; per-user memory & permissions |
+| Secrets | File-based proxy headers; no OAuth flow, no vault, no per-user credentials | HashiCorp/Vault or cloud secret manager; OAuth connections (per-user), credential broker |
+| Delivery | Outbox sink is in-DB (UI feed); no external channels with delivery retries | channel adapters (Slack/email/webhook) as outbox consumers with retry + DLQ |
+| Rate limits | Messages per minute per actor only | per-tool, per-user token budgets, egress rate limits |
+| Sandbox | Not built | See next section |
+
+## Phase 1 decision: OpenShell vs Firecracker
+
+**Recommendation: use OpenShell as the sandbox runtime for Phase 1, behind a `Sandbox` trait so the driver
+can be swapped (Firecracker later if you need microVM isolation at cloud scale on Linux).**
+
+What [OpenShell](https://github.com/ai-openshell/openshell) is (Apache-2.0, Rust, CNCF, ~22k stars, v0.1.x):
+an agent-oriented sandbox runtime for fleets of autonomous agents.
+- **Kernel-level enforcement** per sandbox: filesystem, syscalls, and every network connection checked
+  against a policy before leaving the sandbox.
+- **Policy as code + formal verification** of policy changes (flags risky new host/method/credential grants
+  for human review before applying).
+- **Credential providers / inference routing**: agents never see real credentials; they are added only on
+  requests to approved endpoints — the same model Keeper's Phase-0 secrets proxy implements, one layer up.
+- **Gateways + Kubernetes (Helm)**, CLI + local gateway; runs on Linux and Apple Silicon macOS via
+  Docker/Podman/host virtualization.
+
+Firecracker is a **microVM isolation primitive** (KVM, Linux-only, no macOS dev): tiny VMs with fast boot
+and snapshot/restore. It gives strong hardware-level isolation, but you build everything around it:
+image/tooling, orchestration, filesystem mounts, network/egress policy, credential injection, and lifecycle.
+It is the right building block for a cloud fleet of untrusted multi-tenant code where you already own that
+control-plane stack — not a turnkey agent sandbox.
+
+Why OpenShell fits Keeper better now:
+1. **It solves what Keeper still lacks** (egress policy, per-sandbox filesystem/process policy, credential
+   injection) instead of only providing the VM boundary; our Phase-0 secrets proxy maps directly onto
+   OpenShell providers, and its egress rules complement `web::net`'s SSRF guard.
+2. **Local parity**: runs on the Mac dev machine (Docker/host virtualization) and on K8s, so the same
+   sandbox setup is testable locally and deployable.
+3. **Agent-native policy UX**: policy files + change verification align with Keeper's code-side policy
+   (`policy.toml`, allow/ask/deny) and give a natural place to ask for approval on new egress targets.
+4. **Less code for Keeper**: the "split brain from hands" boundary becomes: runner (brain, ours) → sandbox
+   tool (OpenShell) for code/browser/file work; sandbox crash never touches Keeper's durable state.
+
+Risks / when to switch or add Firecracker:
+- OpenShell is young (0.1.x) — pin versions, treat its gateway as infrastructure, and keep the
+  `Sandbox` trait boundary (`create`, `exec`, `read_file`, `write_file`, `destroy`, policy sync) so a
+  Firecracker/Kata/gVisor driver can be added without touching the agent loop.
+- Firecracker wins when: you must run **untrusted, multi-tenant** code with hardware-level isolation on a
+  Linux/KVM fleet, or need VM snapshot/restore for long-lived sandboxes. In that case OpenShell can stay as
+  the policy/credential/control plane and you add a Firecracker compute driver (OpenShell's compute drivers
+  are extensible) — or run gVisor/Kata via OpenShell in the interim.
+
+Integration sketch for Keeper Phase 1:
+- `tools`: add `sandbox_exec`, `sandbox_read`, `sandbox_write` (and later `browser`) that call the OpenShell
+  gateway for the run's sandbox id; record a `tool_effects` entry per action for idempotency; egress through
+  OpenShell policy + our `secrets` provider for configured hosts.
+- Runner: one sandbox per session (or per run) created lazily, snapshotted/slept when idle; kill switch and
+  `tool_effects` still apply; nothing inside the sandbox holds provider keys or memory files (mount only the
+  run's workspace, read-only where possible).
+- Governance: every new egress host/method granted to a sandbox policy is `ask`-gated (OpenShell's advisor /
+  prover output can feed the approval card).
+
+**Bottom line**: Firecracker is an isolation primitive; OpenShell is an agent sandbox runtime with policy
+and credential handling. For Keeper's next phase, adopt OpenShell, keep the sandbox driver behind a trait,
+and revisit Firecracker only for cloud-scale untrusted multi-tenant isolation.

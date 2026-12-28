@@ -17,6 +17,9 @@ const RETRY_MS = [300, 600, 1200, 2000];
 function describeError(e: unknown): string {
   const raw = e instanceof Error ? e.message : String(e);
   const origin = typeof window !== "undefined" ? window.location.origin : "";
+  if (/authentication required|forbidden/i.test(raw)) {
+    return `${raw} — sign in with an API token (or check your role)`;
+  }
   const unreachable = /failed to fetch|networkerror|load failed|fetch|connection/i.test(raw);
   if (unreachable) {
     return `Cannot reach Keeper API at ${API_BASE} — retrying… (this page is on ${origin}; the server must allow it as --ui-origin)`;

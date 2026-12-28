@@ -2,14 +2,18 @@ pub mod dispatcher;
 pub mod scheduler;
 pub mod worker;
 
+use crate::auth::Auth;
 use crate::bus::EventBus;
 use crate::clock::Clock;
 use crate::config::{Config, ProviderKind};
 use crate::db::{self, Db};
+use crate::metrics::Metrics;
 use crate::model::Provider;
 use crate::model::mock::MockProvider;
+use crate::model::retry::{RetryConfig, RetryingProvider};
 use crate::model::rig::RigProvider;
 use crate::policy::Policy;
+use crate::rate_limit::RateLimiter;
 use crate::store::events::{self, NewEvent, PRIORITY_RESUME};
 use crate::store::runs;
 use serde_json::json;
@@ -27,6 +31,9 @@ pub struct AppState {
     pub bus: EventBus,
     /// Wakes the worker immediately when new work is enqueued (no waiting for the poll tick).
     pub wake: Arc<tokio::sync::Notify>,
+    pub metrics: Arc<Metrics>,
+    pub rate: Arc<RateLimiter>,
+    pub auth: Arc<Auth>,
 }
 
 impl AppState {
@@ -57,7 +64,8 @@ impl Runtime {
         let db = db::connect(&config.data_dir.join("keeper.db")).await?;
         db::migrate(&db).await?;
         let policy = Arc::new(Policy::load(&config.data_dir)?);
-        let provider: Arc<dyn Provider> = match config.provider {
+        let metrics = Arc::new(Metrics::default());
+        let inner: Arc<dyn Provider> = match config.provider {
             ProviderKind::Mock => Arc::new(MockProvider::heuristic()),
             ProviderKind::Fireworks | ProviderKind::OpenAi => {
                 Arc::new(RigProvider::openai_compatible(
@@ -68,6 +76,30 @@ impl Runtime {
                 ))
             }
         };
+        let retry_cfg = RetryConfig {
+            max_attempts: config.retry_max_attempts,
+            base_delay: Duration::from_millis(config.retry_base_ms),
+            timeout: Duration::from_secs(config.provider_timeout_secs.max(1)),
+            breaker_failures: config.breaker_failures,
+            breaker_open: Duration::from_secs(config.breaker_open_secs),
+        };
+        let provider: Arc<dyn Provider> =
+            Arc::new(RetryingProvider::new(inner, retry_cfg, metrics.clone()));
+        let auth = Arc::new(Auth::parse(&config.auth_tokens)?);
+        if !auth.enabled() {
+            tracing::warn!(
+                "authentication DISABLED (no --auth-tokens/KEEPER_AUTH_TOKENS): every caller is treated as actor 'local' with admin role"
+            );
+        }
+        let secrets_path = config
+            .secrets_file
+            .clone()
+            .unwrap_or_else(|| config.data_dir.join("secrets.toml"));
+        if secrets_path.exists() {
+            let secrets = crate::secrets::Secrets::load(&secrets_path)?;
+            tracing::info!(path = %secrets_path.display(), "credential proxy secrets loaded (values never logged)");
+            crate::secrets::init(secrets);
+        }
         let config = Arc::new(config);
         let state = Arc::new(AppState {
             db,
@@ -77,6 +109,9 @@ impl Runtime {
             config: config.clone(),
             bus: EventBus::new(1024),
             wake: Arc::new(tokio::sync::Notify::new()),
+            metrics,
+            rate: Arc::new(RateLimiter::default()),
+            auth,
         });
 
         if config.seed {

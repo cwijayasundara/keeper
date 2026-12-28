@@ -15,6 +15,7 @@ pub async fn worker_tick(state: &AppState) -> anyhow::Result<bool> {
     };
     let ids: Vec<i64> = batch.events.iter().map(|e| e.id).collect();
     let run_id = batch.run_id.clone();
+    state.metrics.run_started();
     tracing::info!(
         session = %batch.session_id,
         events = batch.events.len(),
@@ -32,7 +33,10 @@ pub async fn worker_tick(state: &AppState) -> anyhow::Result<bool> {
     };
     let started = std::time::Instant::now();
     match run_batch(&deps, batch).await {
-        Ok(run) => crate::agent::runner::log_run_finished(&run, started.elapsed().as_millis()),
+        Ok(run) => {
+            state.metrics.run_finished();
+            crate::agent::runner::log_run_finished(&run, started.elapsed().as_millis())
+        }
         Err(e) => {
             tracing::warn!(run_id = %run_id, "run_batch failed for events {ids:?}: {e}");
             events::release_retry_or_fail(&state.db, &ids, state.clock.now_ms()).await?;

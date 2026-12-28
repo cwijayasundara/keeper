@@ -277,6 +277,15 @@ fn short_err(e: reqwest::Error) -> FetchError {
 /// GET a public page. Never reaches a private, loopback, link-local, blocked or tunneled address,
 /// at any hop. Non-text responses are refused; bodies are capped at `MAX_BYTES`.
 pub async fn fetch(url: &str) -> Result<Page, FetchError> {
+    fetch_with_headers(url, &[]).await
+}
+
+/// Like `fetch`, attaching extra request headers (e.g. credentials injected by the egress proxy
+/// for an allowlisted host). Headers never appear in the returned page or error text.
+pub async fn fetch_with_headers(
+    url: &str,
+    extra_headers: &[(String, String)],
+) -> Result<Page, FetchError> {
     let mut target = parse_url(url)?;
     let mut hops: u8 = 0;
     loop {
@@ -292,9 +301,19 @@ pub async fn fetch(url: &str) -> Result<Page, FetchError> {
             )));
         }
         // Pin the connection to the addresses just checked so a second DNS answer cannot redirect us.
+        let mut default_headers = reqwest::header::HeaderMap::new();
+        for (name, value) in extra_headers {
+            if let (Ok(n), Ok(v)) = (
+                reqwest::header::HeaderName::from_bytes(name.as_bytes()),
+                reqwest::header::HeaderValue::from_str(value),
+            ) {
+                default_headers.insert(n, v);
+            }
+        }
         let client = reqwest::Client::builder()
             .timeout(TIMEOUT)
             .user_agent("Mozilla/5.0")
+            .default_headers(default_headers)
             .redirect(Policy::none())
             .no_proxy()
             .resolve_to_addrs(&host, &addrs)

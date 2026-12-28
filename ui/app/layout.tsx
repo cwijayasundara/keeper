@@ -5,6 +5,7 @@ import { LiveProvider } from "@/lib/live";
 import { ClockChip } from "@/components/ClockChip";
 import { Nav } from "@/components/Nav";
 import { KillBanner } from "@/components/KillBanner";
+import { AuthGate, SignOut } from "@/components/AuthGate";
 
 export const metadata: Metadata = {
   title: "Keeper — always-on agent console",
@@ -15,7 +16,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className="h-full">
       <body className="min-h-full">
-        <LiveProvider>
+        <AuthGate>
+          <LiveProvider>
           <header className="sticky top-0 z-20 border-b border-line/70 bg-ink-950/80 backdrop-blur-xl">
             <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3">
               <Link href="/" className="flex items-center gap-2.5">
@@ -30,6 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 </span>
               </Link>
               <Nav />
+              <SignOut />
               <ClockChip />
             </div>
           </header>
@@ -37,7 +40,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <KillBanner />
             {children}
           </main>
-        </LiveProvider>
+          </LiveProvider>
+        </AuthGate>
       </body>
     </html>
   );

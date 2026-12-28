@@ -1,12 +1,16 @@
 pub mod agent;
 pub mod api;
+pub mod auth;
 pub mod bus;
 pub mod clock;
 pub mod config;
 pub mod db;
+pub mod metrics;
 pub mod model;
 pub mod policy;
+pub mod rate_limit;
 pub mod runtime;
+pub mod secrets;
 pub mod seed;
 pub mod store;
 pub mod tools;

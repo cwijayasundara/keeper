@@ -17,9 +17,17 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)]
 enum Cmd {
     /// Run the agent runtime and HTTP API (with SSE stream)
     Serve(ServeArgs),
+    /// Write a consistent online snapshot of the SQLite database (VACUUM INTO)
+    Backup {
+        #[arg(long, default_value = "./data")]
+        data_dir: std::path::PathBuf,
+        #[arg(long)]
+        out: std::path::PathBuf,
+    },
 }
 
 #[derive(clap::Args)]
@@ -48,24 +56,59 @@ struct ServeArgs {
     /// Concurrent run workers (one run at a time per session; different sessions run in parallel)
     #[arg(long, env = "KEEPER_RUN_WORKERS", default_value_t = 4)]
     run_workers: usize,
+    /// Bearer tokens as `token:actor:role,...` (roles: viewer|operator|admin). Empty = auth disabled (dev only).
+    #[arg(long, env = "KEEPER_AUTH_TOKENS", default_value = "")]
+    auth_tokens: String,
+    /// TOML file with per-host headers injected by the egress credential proxy.
+    #[arg(long, env = "KEEPER_SECRETS_FILE")]
+    secrets_file: Option<std::path::PathBuf>,
+    /// Log format: text | json
+    #[arg(long, env = "KEEPER_LOG_FORMAT", default_value = "text")]
+    log_format: String,
+    #[arg(long, default_value_t = 3)]
+    provider_retries: u32,
+    #[arg(long, default_value_t = 250)]
+    retry_base_ms: u64,
+    #[arg(long, default_value_t = 60)]
+    provider_timeout_secs: u64,
+    #[arg(long, default_value_t = 5)]
+    breaker_failures: u32,
+    #[arg(long, default_value_t = 30)]
+    breaker_open_secs: u64,
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+    let want_json = matches!(&cli.cmd, Cmd::Serve(a) if a.log_format.eq_ignore_ascii_case("json"));
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     // Non-blocking writer: request/run logging never blocks a tokio worker on stdout.
     let (log_writer, _log_guard) = tracing_appender::non_blocking(std::io::stdout());
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
-        .with_writer(log_writer)
-        .init();
-
-    let cli = Cli::parse();
+    if want_json {
+        tracing_subscriber::fmt()
+            .json()
+            .with_env_filter(filter)
+            .with_target(false)
+            .with_writer(log_writer)
+            .init();
+    } else {
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_target(false)
+            .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
+            .with_writer(log_writer)
+            .init();
+    }
     match cli.cmd {
         Cmd::Serve(args) => serve(args).await,
+        Cmd::Backup { data_dir, out } => {
+            let db = keeper::db::connect(&data_dir.join("keeper.db")).await?;
+            keeper::db::migrate(&db).await?;
+            keeper::db::backup(&db, &out).await?;
+            println!("backup written to {}", out.display());
+            Ok(())
+        }
     }
 }
 
@@ -101,6 +144,14 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     config.model = resolved.model;
     config.seed = args.seed;
     config.run_workers = args.run_workers.max(1);
+    config.auth_tokens = args.auth_tokens;
+    config.secrets_file = args.secrets_file;
+    config.log_format = args.log_format;
+    config.retry_max_attempts = args.provider_retries;
+    config.retry_base_ms = args.retry_base_ms;
+    config.provider_timeout_secs = args.provider_timeout_secs;
+    config.breaker_failures = args.breaker_failures;
+    config.breaker_open_secs = args.breaker_open_secs;
 
     tracing::info!(
         provider = config.provider.name(),

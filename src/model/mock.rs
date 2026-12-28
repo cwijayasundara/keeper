@@ -9,6 +9,7 @@ use std::sync::Mutex;
 pub enum ScriptedItem {
     Response(CompletionResponse),
     Error(String),
+    RetryableError(String),
 }
 
 impl From<CompletionResponse> for ScriptedItem {
@@ -102,6 +103,7 @@ impl Provider for MockProvider {
                 match items.remove(0) {
                     ScriptedItem::Response(r) => Ok(r),
                     ScriptedItem::Error(e) => Err(ProviderError::Other(e)),
+                    ScriptedItem::RetryableError(e) => Err(ProviderError::Retryable(e)),
                 }
             }
         }

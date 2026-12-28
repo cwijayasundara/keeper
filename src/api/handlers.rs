@@ -1,12 +1,16 @@
+use crate::api::RequestId;
+use crate::auth::Actor;
 use crate::db::Db;
+use crate::metrics::Metrics;
 use crate::model::{ChatMessage, Role};
 use crate::runtime::{AppState, kill_switch_enabled};
 use crate::store::events::{self, NewEvent};
 use crate::store::runs;
-use crate::store::{approvals, memory, notes, outbox, reminders, sessions, timers};
+use crate::store::{approvals, audit, memory, notes, outbox, reminders, sessions, timers};
+use axum::Extension;
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderName, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use chrono::Duration;
@@ -14,7 +18,9 @@ use futures_util::stream;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::convert::Infallible;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
@@ -22,6 +28,7 @@ use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 pub struct ApiError {
     status: StatusCode,
     message: String,
+    retry_after: Option<u64>,
 }
 
 impl ApiError {
@@ -29,18 +36,28 @@ impl ApiError {
         ApiError {
             status: StatusCode::BAD_REQUEST,
             message: msg.into(),
+            retry_after: None,
         }
     }
     fn not_found(msg: impl Into<String>) -> ApiError {
         ApiError {
             status: StatusCode::NOT_FOUND,
             message: msg.into(),
+            retry_after: None,
         }
     }
     fn conflict(msg: impl Into<String>) -> ApiError {
         ApiError {
             status: StatusCode::CONFLICT,
             message: msg.into(),
+            retry_after: None,
+        }
+    }
+    fn too_many(msg: impl Into<String>, retry_after_secs: u64) -> ApiError {
+        ApiError {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            message: msg.into(),
+            retry_after: Some(retry_after_secs.max(1)),
         }
     }
 }
@@ -50,13 +67,21 @@ impl From<anyhow::Error> for ApiError {
         ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: e.to_string(),
+            retry_after: None,
         }
     }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(json!({"error": self.message}))).into_response()
+        let mut resp = (self.status, Json(json!({"error": self.message}))).into_response();
+        if let Some(secs) = self.retry_after {
+            resp.headers_mut().insert(
+                header::RETRY_AFTER,
+                HeaderValue::from_str(&secs.to_string()).unwrap_or(HeaderValue::from_static("1")),
+            );
+        }
+        resp
     }
 }
 
@@ -67,7 +92,65 @@ async fn count(db: &Db, sql: &'static str) -> anyhow::Result<i64> {
 }
 
 pub async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(json!({"ok": true, "now": state.clock.now_ms()}))
+    Json(json!({"ok": true, "now": state.clock.now_ms(), "auth_required": state.auth.enabled()}))
+}
+
+pub async fn healthz() -> Json<Value> {
+    Json(json!({"ok": true}))
+}
+
+pub async fn readyz(State(state): State<Arc<AppState>>) -> Response {
+    let ready: anyhow::Result<i64> = async {
+        sqlx::query_scalar::<_, i64>("SELECT 1")
+            .fetch_one(&state.db)
+            .await?;
+        let version: Option<String> =
+            sqlx::query_scalar("SELECT value FROM meta WHERE key='schema_version'")
+                .fetch_optional(&state.db)
+                .await?;
+        Ok(version.and_then(|v| v.parse().ok()).unwrap_or(0))
+    }
+    .await;
+    match ready {
+        Ok(version) if version >= crate::db::SCHEMA_VERSION => (
+            StatusCode::OK,
+            Json(json!({"ok": true, "schema_version": version})),
+        )
+            .into_response(),
+        Ok(version) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"ok": false, "error": format!("schema not migrated (v{version})")})),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"ok": false, "error": format!("database unavailable: {e}")})),
+        )
+            .into_response(),
+    }
+}
+
+async fn audit_log(
+    state: &AppState,
+    actor: &Actor,
+    request_id: &RequestId,
+    action: &str,
+    target: &str,
+    detail: Value,
+) {
+    if let Err(e) = audit::record(
+        &state.db,
+        &actor.name,
+        action,
+        target,
+        detail,
+        Some(&request_id.0),
+        state.clock.now_ms(),
+    )
+    .await
+    {
+        tracing::warn!(error = %e, action, "failed to write audit log entry");
+    }
 }
 
 pub async fn sessions_list(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
@@ -118,6 +201,8 @@ pub struct MessageBody {
 
 pub async fn post_message(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
     Path(id): Path<String>,
     Json(body): Json<MessageBody>,
 ) -> Result<Json<Value>, ApiError> {
@@ -126,6 +211,18 @@ pub async fn post_message(
     }
     if sessions::get(&state.db, &id).await?.is_none() {
         return Err(ApiError::not_found(format!("session not found: {id}")));
+    }
+    if let Err(retry_after) = state.rate.check(
+        &actor.name,
+        state.policy.budgets.max_messages_per_min_per_actor,
+    ) {
+        return Err(ApiError::too_many(
+            format!(
+                "rate limit exceeded for actor '{}'; retry in {retry_after}s",
+                actor.name
+            ),
+            retry_after,
+        ));
     }
     let now = state.clock.now_ms();
     let event_id = events::enqueue(
@@ -147,7 +244,16 @@ pub async fn post_message(
             json!({"event_id": ev_id, "kind": "message", "session_id": id}),
         );
     }
-    tracing::info!(session = %id, event_id = ?event_id, "message accepted into inbox");
+    tracing::info!(session = %id, event_id = ?event_id, actor = %actor.name, "message accepted into inbox");
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "message.posted",
+        &id,
+        json!({"event_id": event_id}),
+    )
+    .await;
     state.notify_work();
     Ok(Json(json!({"event_id": event_id})))
 }
@@ -170,6 +276,8 @@ pub struct DecisionBody {
 
 pub async fn approval_decide(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
     Path(id): Path<String>,
     Json(body): Json<DecisionBody>,
 ) -> Result<Json<Value>, ApiError> {
@@ -180,10 +288,20 @@ pub async fn approval_decide(
         return Err(ApiError::bad("decision must be 'approved' or 'denied'"));
     }
     let now = state.clock.now_ms();
-    let approval = match approvals::decide(&state.db, &id, &body.decision, now).await {
-        Ok(a) => a,
-        Err(e) => return Err(ApiError::conflict(e.to_string())),
-    };
+    let approval =
+        match approvals::decide_by(&state.db, &id, &body.decision, Some(&actor.name), now).await {
+            Ok(a) => a,
+            Err(e) => return Err(ApiError::conflict(e.to_string())),
+        };
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "approval.decided",
+        &id,
+        json!({"decision": body.decision, "tool": approval.tool}),
+    )
+    .await;
     let event_id = events::enqueue(
         &state.db,
         NewEvent {
@@ -266,6 +384,8 @@ pub struct TimerBody {
 
 pub async fn timer_create(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
     Json(body): Json<TimerBody>,
 ) -> Result<Json<Value>, ApiError> {
     let now = state.clock.now_ms();
@@ -306,6 +426,15 @@ pub async fn timer_create(
         }
     };
     let t = timers::create(&state.db, new_timer, now).await?;
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "timer.created",
+        &t.id,
+        json!({"kind": t.kind, "action": t.action}),
+    )
+    .await;
     state.bus.publish(
         "timer_changed",
         json!({"timer_id": t.id, "status": "created"}),
@@ -315,9 +444,20 @@ pub async fn timer_create(
 
 pub async fn timer_cancel(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let cancelled = timers::cancel(&state.db, &id).await?;
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "timer.cancelled",
+        &id,
+        json!({"cancelled": cancelled}),
+    )
+    .await;
     if cancelled {
         state.bus.publish(
             "timer_changed",
@@ -357,6 +497,8 @@ pub struct MemoryPutBody {
 
 pub async fn memory_file_put(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
     Json(body): Json<MemoryPutBody>,
 ) -> Result<Json<Value>, ApiError> {
     if !memory::valid_path(&body.path) {
@@ -370,6 +512,15 @@ pub async fn memory_file_put(
         state.clock.now_ms(),
     )
     .await?;
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "memory.written",
+        &f.path,
+        json!({"version": f.version}),
+    )
+    .await;
     state.bus.publish("memory_changed", json!({"path": f.path}));
     Ok(Json(json!(f)))
 }
@@ -431,6 +582,8 @@ pub struct NotePutBody {
 
 pub async fn note_put(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
     Path(name): Path<String>,
     Json(body): Json<NotePutBody>,
 ) -> Result<Json<Value>, ApiError> {
@@ -463,6 +616,7 @@ pub async fn note_put(
                 json!({"event_id": id, "kind": "note_changed", "session_id": "main"}),
             );
         }
+        audit_log(&state, &actor, &rid, "note.updated", &name, json!({})).await;
         state.notify_work();
     }
     Ok(Json(json!({"changed": changed})))
@@ -495,6 +649,8 @@ pub struct EventBody {
 
 pub async fn events_post(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
     Json(body): Json<EventBody>,
 ) -> Result<Json<Value>, ApiError> {
     let payload = body
@@ -521,6 +677,15 @@ pub async fn events_post(
             .publish("event_enqueued", json!({"event_id": id, "kind": kind}));
     }
     tracing::info!(kind = %kind, event_id = ?event_id, deduped = event_id.is_none(), "event accepted via api");
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "event.posted",
+        &kind,
+        json!({"event_id": event_id, "deduped": event_id.is_none()}),
+    )
+    .await;
     state.notify_work();
     Ok(Json(
         json!({"event_id": event_id, "deduped": event_id.is_none()}),
@@ -556,6 +721,8 @@ pub struct KillBody {
 
 pub async fn control_kill(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
     Json(body): Json<KillBody>,
 ) -> Result<Json<Value>, ApiError> {
     let path = crate::runtime::kill_path(&state.config);
@@ -568,6 +735,15 @@ pub async fn control_kill(
     state
         .bus
         .publish("control_changed", json!({"kill_switch": enabled}));
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "control.kill",
+        "kill_switch",
+        json!({"enabled": enabled}),
+    )
+    .await;
     if !enabled {
         state.notify_work();
     }
@@ -582,6 +758,8 @@ pub struct ClockBody {
 
 pub async fn control_clock(
     State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
     Json(body): Json<ClockBody>,
 ) -> Result<Json<Value>, ApiError> {
     if let Some(scale) = body.scale {
@@ -590,6 +768,15 @@ pub async fn control_clock(
     if let Some(ms) = body.advance_ms {
         state.clock.advance(Duration::milliseconds(ms));
     }
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "control.clock",
+        "clock",
+        json!({"scale": body.scale, "advance_ms": body.advance_ms}),
+    )
+    .await;
     state.bus.publish("control_changed", json!({"clock": true}));
     Ok(Json(
         json!({"now_ms": state.clock.now_ms(), "scale": state.clock.scale()}),
@@ -614,6 +801,235 @@ pub async fn metrics(State(state): State<Arc<AppState>>) -> Result<Json<Value>, 
     })))
 }
 
+pub async fn audit_list(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let limit = q
+        .get("limit")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(100);
+    Ok(Json(json!(audit::list(&state.db, limit).await?)))
+}
+
+pub async fn event_retry(
+    State(state): State<Arc<AppState>>,
+    Extension(actor): Extension<Actor>,
+    Extension(rid): Extension<RequestId>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let now = state.clock.now_ms();
+    let requeued = events::requeue_failed(&state.db, id, now).await?;
+    if !requeued {
+        return Err(ApiError::bad(format!(
+            "event {id} not found or not in 'failed' state"
+        )));
+    }
+    audit_log(
+        &state,
+        &actor,
+        &rid,
+        "event.retried",
+        &id.to_string(),
+        json!({}),
+    )
+    .await;
+    state.bus.publish(
+        "event_enqueued",
+        json!({"event_id": id, "kind": "requeued"}),
+    );
+    state.notify_work();
+    Ok(Json(json!({"requeued": true, "event_id": id})))
+}
+
+fn prom_line(out: &mut String, name: &str, help: &str, kind: &str, value: impl std::fmt::Display) {
+    out.push_str(&format!(
+        "# HELP {name} {help}\n# TYPE {name} {kind}\n{name} {value}\n"
+    ));
+}
+
+/// Prometheus text exposition (process counters + database gauges).
+pub async fn prometheus_metrics(State(state): State<Arc<AppState>>) -> Result<Response, ApiError> {
+    let db = &state.db;
+    let m = &state.metrics;
+    let mut out = String::new();
+    out.push_str("# HELP keeper_build_info Build information\n# TYPE keeper_build_info gauge\n");
+    out.push_str(&format!(
+        "keeper_build_info{{version=\"{}\"}} 1\n",
+        env!("CARGO_PKG_VERSION")
+    ));
+    prom_line(
+        &mut out,
+        "keeper_http_requests_total",
+        "HTTP requests handled",
+        "counter",
+        m.get(&m.http_total),
+    );
+    prom_line(
+        &mut out,
+        "keeper_http_4xx_total",
+        "HTTP 4xx responses",
+        "counter",
+        m.get(&m.http_4xx),
+    );
+    prom_line(
+        &mut out,
+        "keeper_http_5xx_total",
+        "HTTP 5xx responses",
+        "counter",
+        m.get(&m.http_5xx),
+    );
+    prom_line(
+        &mut out,
+        "keeper_runs_started_total",
+        "Runs claimed",
+        "counter",
+        m.get(&m.runs_started),
+    );
+    prom_line(
+        &mut out,
+        "keeper_runs_finished_total",
+        "Runs finished",
+        "counter",
+        m.get(&m.runs_finished),
+    );
+    prom_line(
+        &mut out,
+        "keeper_model_calls_total",
+        "Model calls completed",
+        "counter",
+        m.get(&m.model_calls),
+    );
+    prom_line(
+        &mut out,
+        "keeper_provider_retries_total",
+        "Provider call retries",
+        "counter",
+        m.get(&m.provider_retries),
+    );
+    prom_line(
+        &mut out,
+        "keeper_provider_errors_total",
+        "Provider call failures",
+        "counter",
+        m.get(&m.provider_errors),
+    );
+    prom_line(
+        &mut out,
+        "keeper_sse_clients",
+        "Connected SSE clients",
+        "gauge",
+        m.sse_count(),
+    );
+    let now = state.clock.now_ms();
+    let events_pending = count(db, "SELECT COUNT(*) FROM events WHERE status='pending'").await?;
+    let events_failed = count(db, "SELECT COUNT(*) FROM events WHERE status='failed'").await?;
+    let runs_running = count(db, "SELECT COUNT(*) FROM runs WHERE status='running'").await?;
+    let approvals_pending =
+        count(db, "SELECT COUNT(*) FROM approvals WHERE status='pending'").await?;
+    let outbox_pending = count(db, "SELECT COUNT(*) FROM outbox WHERE status='pending'").await?;
+    let timers_active = count(db, "SELECT COUNT(*) FROM timers WHERE status='active'").await?;
+    let (tokens_in, tokens_out, cost_total): (i64, i64, f64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COALESCE(SUM(cost_usd),0.0) FROM runs",
+    )
+    .fetch_one(db)
+    .await
+    .map_err(anyhow::Error::new)?;
+    let cost_24h = crate::policy::cost_last_24h(db, now).await?;
+    prom_line(
+        &mut out,
+        "keeper_events_pending",
+        "Pending inbox events",
+        "gauge",
+        events_pending,
+    );
+    prom_line(
+        &mut out,
+        "keeper_events_failed",
+        "Dead-lettered inbox events",
+        "gauge",
+        events_failed,
+    );
+    prom_line(
+        &mut out,
+        "keeper_runs_running",
+        "Runs currently executing",
+        "gauge",
+        runs_running,
+    );
+    prom_line(
+        &mut out,
+        "keeper_approvals_pending",
+        "Approvals awaiting a decision",
+        "gauge",
+        approvals_pending,
+    );
+    prom_line(
+        &mut out,
+        "keeper_outbox_pending",
+        "Outbox rows awaiting delivery",
+        "gauge",
+        outbox_pending,
+    );
+    prom_line(
+        &mut out,
+        "keeper_timers_active",
+        "Active timers",
+        "gauge",
+        timers_active,
+    );
+    prom_line(
+        &mut out,
+        "keeper_tokens_input_total",
+        "Input tokens used by runs",
+        "counter",
+        tokens_in,
+    );
+    prom_line(
+        &mut out,
+        "keeper_tokens_output_total",
+        "Output tokens used by runs",
+        "counter",
+        tokens_out,
+    );
+    prom_line(
+        &mut out,
+        "keeper_cost_usd_total",
+        "Estimated model cost of runs (USD)",
+        "counter",
+        format!("{cost_total:.6}"),
+    );
+    prom_line(
+        &mut out,
+        "keeper_cost_usd_24h",
+        "Estimated model cost in the last 24h (USD)",
+        "gauge",
+        format!("{cost_24h:.6}"),
+    );
+    Ok(([(header::CONTENT_TYPE, "text/plain; version=0.0.4")], out).into_response())
+}
+
+struct SseStream {
+    inner: Pin<Box<dyn futures_util::Stream<Item = Result<Event, Infallible>> + Send>>,
+    metrics: Arc<Metrics>,
+}
+
+impl futures_util::Stream for SseStream {
+    type Item = Result<Event, Infallible>;
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.inner.as_mut().poll_next(cx)
+    }
+}
+
+impl Drop for SseStream {
+    fn drop(&mut self) {
+        self.metrics.sse_disconnect();
+    }
+}
+
+#[allow(dead_code)]
+fn _types2(_: Role, _: ChatMessage, _: events::Event, _: sessions::Session, _: Db) {}
+
 pub async fn stream(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let rx = state.bus.subscribe();
     let initial = stream::once(async {
@@ -629,12 +1045,17 @@ pub async fn stream(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         }
     });
     let stream = initial.chain(mapped);
+    state.metrics.sse_connect();
+    let guarded = SseStream {
+        inner: Box::pin(stream),
+        metrics: state.metrics.clone(),
+    };
     (
         [
             (header::CACHE_CONTROL, "no-cache"),
             (HeaderName::from_static("x-accel-buffering"), "no"),
         ],
-        Sse::new(stream).keep_alive(KeepAlive::default()),
+        Sse::new(guarded).keep_alive(KeepAlive::default()),
     )
 }
 

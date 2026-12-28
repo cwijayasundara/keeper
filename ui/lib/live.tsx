@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { API_BASE } from "./api";
+import { API_BASE, getToken } from "./api";
 
 export type LiveEvent = { seq: number; kind: string; payload: unknown };
 export type LiveStatus = "connecting" | "live" | "reconnecting";
@@ -54,7 +54,10 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const listeners = useRef<Set<Listener>>(new Set());
 
   useEffect(() => {
-    const es = new EventSource(`${API_BASE}/api/stream`);
+    // EventSource cannot set headers; the server also accepts ?token= for the SSE route.
+    const token = getToken();
+    const streamUrl = `${API_BASE}/api/stream${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+    const es = new EventSource(streamUrl);
     const dispatch = (kind: string) => (raw: Event) => {
       const msg = raw as MessageEvent<string>;
       const seq = Number(msg.lastEventId || 0);

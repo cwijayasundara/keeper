@@ -1,4 +1,5 @@
 pub mod approvals;
+pub mod audit;
 pub mod events;
 pub mod memory;
 pub mod meta;

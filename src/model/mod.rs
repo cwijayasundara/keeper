@@ -1,4 +1,5 @@
 pub mod mock;
+pub mod retry;
 pub mod rig;
 
 use async_trait::async_trait;
@@ -133,8 +134,17 @@ impl CompletionResponse {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProviderError {
+    /// Transient provider failure (timeout, 429, 5xx, connection reset): safe to retry.
+    #[error("{0}")]
+    Retryable(String),
     #[error("{0}")]
     Other(String),
+}
+
+impl ProviderError {
+    pub fn is_retryable(&self) -> bool {
+        matches!(self, ProviderError::Retryable(_))
+    }
 }
 
 #[async_trait]

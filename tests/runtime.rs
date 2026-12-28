@@ -32,6 +32,9 @@ async fn test_state(provider: Arc<dyn Provider>, dir: &std::path::Path) -> Arc<A
         config: Arc::new(cfg),
         bus: EventBus::new(1024),
         wake: std::sync::Arc::new(tokio::sync::Notify::new()),
+        metrics: std::sync::Arc::new(keeper::metrics::Metrics::default()),
+        rate: std::sync::Arc::new(keeper::rate_limit::RateLimiter::default()),
+        auth: std::sync::Arc::new(keeper::auth::Auth::default()),
     })
 }
 

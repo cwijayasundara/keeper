@@ -2,7 +2,7 @@ use crate::clock::Clock;
 use crate::db::Db;
 use crate::model::{ToolCall, ToolSpec};
 use crate::policy::Policy;
-use crate::store::{memory, notes, reminders, timers};
+use crate::store::{memory, notes, timers};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -358,13 +358,56 @@ pub async fn execute(ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            match reminders::record(ctx.db, &args.commitment, &args.note, ctx.clock.now_ms()).await
+            // Exactly-once side effect: the effect key is (run_id, tool_call_id), so a replay
+            // after a crash/resume returns the recorded result instead of sending twice.
+            let key = format!("{}:{}", ctx.run_id, call.id);
+            let now = ctx.clock.now_ms();
+            let content = format!("reminder sent for commitment: {}", args.commitment);
+            let _w = crate::db::write_guard().await;
+            let mut tx = match ctx.db.begin_with("BEGIN IMMEDIATE").await {
+                Ok(tx) => tx,
+                Err(e) => return ToolResult::err(e.to_string()),
+            };
+            let inserted = match sqlx::query(
+                "INSERT INTO tool_effects(key, tool, run_id, call_id, result, created_at) VALUES(?,?,?,?,?,?)
+                 ON CONFLICT(key) DO NOTHING",
+            )
+            .bind(&key)
+            .bind("send_reminder")
+            .bind(ctx.run_id)
+            .bind(&call.id)
+            .bind(&content)
+            .bind(now)
+            .execute(&mut *tx)
+            .await
             {
-                Ok(_) => {
-                    ToolResult::ok(format!("reminder sent for commitment: {}", args.commitment))
-                }
-                Err(e) => ToolResult::err(e.to_string()),
+                Ok(r) => r,
+                Err(e) => return ToolResult::err(e.to_string()),
+            };
+            if inserted.rows_affected() == 0 {
+                let existing: Option<String> =
+                    sqlx::query_scalar("SELECT result FROM tool_effects WHERE key=?")
+                        .bind(&key)
+                        .fetch_optional(&mut *tx)
+                        .await
+                        .ok()
+                        .flatten();
+                return ToolResult::ok(existing.unwrap_or(content));
             }
+            let record =
+                sqlx::query("INSERT INTO sent_reminders(commitment, note, sent_at) VALUES(?,?,?)")
+                    .bind(&args.commitment)
+                    .bind(&args.note)
+                    .bind(now)
+                    .execute(&mut *tx)
+                    .await;
+            if let Err(e) = record {
+                return ToolResult::err(e.to_string());
+            }
+            if let Err(e) = tx.commit().await {
+                return ToolResult::err(e.to_string());
+            }
+            ToolResult::ok(content)
         }
         "fetch_url" => {
             let args: FetchArgs = match parse_args("fetch_url", &call.args) {
@@ -390,7 +433,13 @@ pub async fn execute(ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
                 Ok(c) => c,
                 Err(e) => return ToolResult::err(e.to_string()),
             };
-            match client.get(url).send().await {
+            // Credentials are attached by the egress proxy layer for configured hosts only, and
+            // never appear in tool output or logs.
+            let mut request = client.get(url);
+            for (name, value) in crate::secrets::headers_for_url(&args.url) {
+                request = request.header(&name, value);
+            }
+            match request.send().await {
                 Ok(resp) => {
                     let status = resp.status();
                     if !status.is_success() {
@@ -400,7 +449,10 @@ pub async fn execute(ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
                         ));
                     }
                     match resp.text().await {
-                        Ok(body) => ToolResult::ok(body.chars().take(8000).collect::<String>()),
+                        Ok(body) => {
+                            let body = crate::secrets::global().redact(&body);
+                            ToolResult::ok(body.chars().take(8000).collect::<String>())
+                        }
                         Err(e) => ToolResult::err(e.to_string()),
                     }
                 }
@@ -427,7 +479,8 @@ pub async fn execute(ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            match crate::web::net::fetch(&args.url).await {
+            let extra = crate::secrets::headers_for_url(&args.url);
+            match crate::web::net::fetch_with_headers(&args.url, &extra).await {
                 Ok(page) => {
                     if page.status != 200 {
                         return ToolResult::err(format!("FETCH FAILED: HTTP {}", page.status));
@@ -445,6 +498,7 @@ pub async fn execute(ctx: &ToolContext<'_>, call: &ToolCall) -> ToolResult {
                     };
                     let text =
                         crate::web::paging::excerpt(&text, args.find.as_deref().unwrap_or(""));
+                    let text = crate::secrets::global().redact(&text);
                     let note = if cut || page.cut {
                         "\n[the page was too large to read whole]"
                     } else {

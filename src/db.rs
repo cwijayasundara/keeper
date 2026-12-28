@@ -23,9 +23,9 @@ CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, source T
 CREATE TABLE IF NOT EXISTS timers(id TEXT PRIMARY KEY, kind TEXT NOT NULL, action TEXT NOT NULL, prompt TEXT NOT NULL, session_id TEXT, fire_at INTEGER NOT NULL, cron TEXT, status TEXT NOT NULL DEFAULT 'active', seeded INTEGER NOT NULL DEFAULT 0, created_by_run TEXT, created_at INTEGER NOT NULL, last_fired_at INTEGER);
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL, last_active_at INTEGER NOT NULL, summary TEXT, pending_tool TEXT);
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, run_id TEXT, role TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, trigger TEXT NOT NULL, status TEXT NOT NULL, outcome TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, model_calls INTEGER NOT NULL DEFAULT 0, steps_count INTEGER NOT NULL DEFAULT 0, error TEXT);
+CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, trigger TEXT NOT NULL, status TEXT NOT NULL, outcome TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, model_calls INTEGER NOT NULL DEFAULT 0, steps_count INTEGER NOT NULL DEFAULT 0, error TEXT, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cost_usd REAL NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS steps(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, input TEXT, output TEXT, outcome TEXT, duration_ms INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, run_id TEXT NOT NULL, tool TEXT NOT NULL, args TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', decided_at INTEGER, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, run_id TEXT NOT NULL, tool TEXT NOT NULL, args TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', decided_at INTEGER, created_at INTEGER NOT NULL, decided_by TEXT);
 CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, session_id TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, delivered_at INTEGER);
 CREATE TABLE IF NOT EXISTS memory_files(path TEXT PRIMARY KEY, content TEXT NOT NULL, version INTEGER NOT NULL, updated_at INTEGER NOT NULL, updated_by_run TEXT);
 CREATE TABLE IF NOT EXISTS memory_versions(path TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, run_id TEXT, created_at INTEGER NOT NULL, PRIMARY KEY(path, version));
@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS workspace_notes(name TEXT PRIMARY KEY, content TEXT N
 CREATE TABLE IF NOT EXISTS sent_reminders(id INTEGER PRIMARY KEY AUTOINCREMENT, commitment TEXT NOT NULL, note TEXT NOT NULL, sent_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS model_usage(hour INTEGER PRIMARY KEY, calls INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS tool_effects(key TEXT PRIMARY KEY, tool TEXT NOT NULL, run_id TEXT, call_id TEXT, result TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, detail TEXT, request_id TEXT);
 CREATE INDEX IF NOT EXISTS idx_events_status_session ON events(status, session_id, priority);
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
 CREATE INDEX IF NOT EXISTS idx_runs_session_status ON runs(session_id, status);
@@ -68,7 +70,51 @@ pub async fn connect(path: &Path) -> anyhow::Result<Db> {
         .with_context(|| format!("connect sqlite at {}", path.display()))
 }
 
+pub const SCHEMA_VERSION: i64 = 2;
+
+async fn ensure_column(db: &Db, table: &str, column: &str, decl: &str) -> anyhow::Result<()> {
+    // table/column/decl are compile-time constants from migrate(); values are never user input.
+    let sql = format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = '{column}'");
+    let present: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(db)
+        .await?;
+    if present == 0 {
+        let alter = format!("ALTER TABLE {table} ADD COLUMN {column} {decl}");
+        sqlx::query(sqlx::AssertSqlSafe(alter)).execute(db).await?;
+    }
+    Ok(())
+}
+
+/// Idempotent schema migration: creates missing tables/indexes, adds columns introduced after
+/// v1 (for existing data dirs), and records the schema version.
 pub async fn migrate(db: &Db) -> anyhow::Result<()> {
     sqlx::raw_sql(DDL).execute(db).await?;
+    ensure_column(db, "runs", "input_tokens", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column(db, "runs", "output_tokens", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column(db, "runs", "cost_usd", "REAL NOT NULL DEFAULT 0").await?;
+    ensure_column(db, "approvals", "decided_by", "TEXT").await?;
+    let _w = write_guard().await;
+    sqlx::query(
+        "INSERT INTO meta(key, value) VALUES('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    )
+    .bind(SCHEMA_VERSION.to_string())
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Online consistent snapshot of the SQLite database (`VACUUM INTO`).
+pub async fn backup(db: &Db, dest: &Path) -> anyhow::Result<()> {
+    if dest.exists() {
+        anyhow::bail!("backup destination already exists: {}", dest.display());
+    }
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    let _w = write_guard().await;
+    let escaped = dest.display().to_string().replace('\'', "''");
+    sqlx::query(sqlx::AssertSqlSafe(format!("VACUUM INTO '{escaped}'")))
+        .execute(db)
+        .await?;
     Ok(())
 }

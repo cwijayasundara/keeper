@@ -105,6 +105,17 @@ pub struct Config {
     pub model: String,
     pub seed: bool,
     pub run_workers: usize,
+    /// `token:actor:role,...`; empty disables auth (dev mode, every caller is local/admin).
+    pub auth_tokens: String,
+    /// Optional TOML file with host → headers injected on egress for configured hosts.
+    pub secrets_file: Option<PathBuf>,
+    /// text | json
+    pub log_format: String,
+    pub retry_max_attempts: u32,
+    pub retry_base_ms: u64,
+    pub provider_timeout_secs: u64,
+    pub breaker_failures: u32,
+    pub breaker_open_secs: u64,
 }
 
 impl Config {
@@ -122,6 +133,14 @@ impl Config {
             model: String::new(),
             seed: true,
             run_workers: 4,
+            auth_tokens: String::new(),
+            secrets_file: None,
+            log_format: "text".into(),
+            retry_max_attempts: 3,
+            retry_base_ms: 250,
+            provider_timeout_secs: 60,
+            breaker_failures: 5,
+            breaker_open_secs: 30,
         }
     }
 }
