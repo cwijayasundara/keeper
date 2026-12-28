@@ -295,3 +295,23 @@ and revisit Firecracker only for cloud-scale untrusted multi-tenant isolation.
 - Still open (unchanged): multi-instance/Postgres + fan-out SSE, OIDC login,
   per-user read state, JS-rendered site support (headless browser adapter),
   semantic search over items, DST-aware schedules (fixed offset today).
+
+
+## Framework extraction (core vs applications)
+
+- The workspace is now split into `keeper-core` (generic always-on agent framework:
+  events/runs/approvals/outbox/timers/memory/model/policy/auth/audit/SSE/webhooks/API +
+  `App`/`Job`/`Tool` extension traits), `keeper-web` (optional SSRF-safe URL fetch/search
+  pack and web tools — the only crate with URL/DNS/SSRF logic), `keeper-news` (the website
+  watcher app) and `keeper-assistant` (legacy commitments/goals/dream/sandbox app), with the
+  root `keeper` crate as CLI + compatibility facade.
+- Core `db::migrate` creates only core tables; apps own their tables, migrations, seeding,
+  routes, background jobs, tools, prompt blocks, trigger overrides, feedback hooks, eval
+  checks and summary fields. Core `Config` has no news/profile/sandbox fields; `Runtime::start`
+  takes an `AppRegistry` and knows nothing about specific apps.
+- `tests/framework_extension.rs` proves a custom app runs alone and that no news/assistant
+  tables, routes or web/assistant tools exist in a core-only runtime; the bundled apps keep
+  all 173+ existing tests, UI, smoke and 7-check eval suite green.
+- Still open (next hardening track): multi-instance/Postgres storage + external scheduling,
+  OIDC/multi-tenant auth, OTLP export, packaged releases, parser/fetch security audit,
+  per-crate API stability/versioning.

@@ -27,6 +27,26 @@ original assistant/GTM demo remains available behind `--profile assistant`.
   kill switch, audit tail). Live updates over SSE; bearer-token auth/roles;
   Prometheus metrics; `/healthz`, `/readyz`.
 
+## Framework & applications
+
+Keeper is also a reusable framework. The workspace is split so other projects can depend on
+the engine without pulling in the news watcher or any URL logic:
+
+- `crates/keeper-core` — the framework: durable event inbox, worker/scheduler/dispatcher,
+  model provider layer (rig + retries), policy/approvals, memory files, outbox delivery,
+  audit/auth/metrics, SSE + replay, signed webhooks, core API and the `App` / `Job` / `Tool`
+  extension traits. **No news, no URL checking, no assistant concepts.**
+- `crates/keeper-web` — optional capability pack: SSRF-safe URL fetching, keyless web search
+  and the `fetch_url` / `web_search` / `web_fetch` tools (the only crate with URL logic).
+- `crates/keeper-news` — the news watcher app (sources, poller, items, daily HTML brief).
+- `crates/keeper-assistant` — the legacy commitments/goals/dream/sandbox app.
+- root `keeper` — CLI binary (`--profile news|assistant`) + compatibility facade.
+
+See **[docs/framework.md](docs/framework.md)** for a minimal custom-app example, the full
+`App` trait surface, core API/schema/config reference and the cleanliness guarantees
+(`tests/framework_extension.rs` boots a custom app alone and asserts no news/web/assistant
+tables, routes or tools leak into core).
+
 ## Quickstart
 
 ```bash
@@ -215,20 +235,20 @@ plus the legacy kinds.
 
 ## Data layout (SQLite schema v6)
 
-`<data-dir>/keeper.db` (WAL) with news tables:
-`sources`, `news_items` (unique canonical `url`), `digests` (unique
-`digest_date`), `digest_items`, plus settings in `meta` (`news.settings`).
-Legacy/runtime tables remain: `events`, `timers`, `sessions`, `messages`,
-`runs`, `steps`, `approvals`, `outbox`, `memory_files`, `memory_versions`,
-`workspace_notes`, `sent_reminders`, `model_usage`, `tool_effects`, `audit_log`,
-`goals`, `goal_snapshots`, `feedback`, `meta`. Digest files live in
-`<data-dir>/digests/`. `keeper backup --data-dir ./data --out snap.db` takes a
-consistent online snapshot (`VACUUM INTO`).
+`<data-dir>/keeper.db` (WAL). Core tables (`crates/keeper-core`): `events`,
+`timers`, `sessions`, `messages`, `runs`, `steps`, `approvals`, `outbox`,
+`memory_files`, `memory_versions`, `model_usage`, `tool_effects`, `audit_log`,
+`meta`. News app tables (`crates/keeper-news`): `sources`, `news_items` (unique
+canonical `url`), `digests` (unique `digest_date`), `digest_items`, settings in
+`meta` (`news.settings`). Assistant app tables (`crates/keeper-assistant`):
+`goals`, `goal_snapshots`, `feedback`, `workspace_notes`, `sent_reminders`.
+Digest files live in `<data-dir>/digests/`. `keeper backup --data-dir ./data --out
+snap.db` takes a consistent online snapshot (`VACUUM INTO`).
 
 ## Testing and verification
 
 ```bash
-cargo test                                   # full unit + integration suite (news parsing/poller/digest/api/runtime + all existing runtime tests)
+cargo test --workspace                       # full suite incl. framework extension/cleanliness test (news + runtime + tools + framework)
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 cd ui && npm run build                       # TypeScript + production build

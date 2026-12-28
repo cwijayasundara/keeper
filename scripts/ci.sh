@@ -7,10 +7,10 @@ echo "==> cargo fmt --check"
 cargo fmt --all -- --check
 
 echo "==> cargo clippy (deny warnings)"
-cargo clippy --all-targets -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
 
 echo "==> cargo test"
-cargo test --all-targets
+cargo test --workspace --all-targets
 
 echo "==> cargo build"
 cargo build --bin keeper

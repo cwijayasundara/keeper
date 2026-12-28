@@ -254,3 +254,29 @@ async fn existing_news_dir_does_not_reseed_deleted_sources() {
         Some("1")
     );
 }
+
+#[tokio::test]
+async fn existing_assistant_dir_does_not_reseed_deleted_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = connect(&dir.path().join("t.db")).await.unwrap();
+    migrate(&db).await.unwrap();
+    let clock = Clock::manual(t0());
+    assert!(seed_assistant(&db, &clock, dir.path()).await.unwrap());
+    assert_eq!(notes::list(&db).await.unwrap().len(), 3);
+    // user deletes a note (raw store helper) and the DB comes from an older binary
+    sqlx::query("DELETE FROM workspace_notes WHERE name='call-with-sam.md'")
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM meta WHERE key='seeded:assistant'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(!seed_assistant(&db, &clock, dir.path()).await.unwrap());
+    assert_eq!(
+        notes::list(&db).await.unwrap().len(),
+        2,
+        "deleted note must not come back"
+    );
+    assert_eq!(events::list(&db, None, 10).await.unwrap().len(), 1);
+}
