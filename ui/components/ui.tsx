@@ -76,9 +76,18 @@ export function PageHeader({ title, subtitle, meta }: { title: string; subtitle?
 
 export function InlineError({ children }: { children: ReactNode }) {
   if (!children) return null;
+  const text = typeof children === "string" ? children : "";
+  const retrying = /retrying/i.test(text);
   return (
-    <div className="rounded-lg border border-rose/40 bg-rose/10 px-3 py-2 text-xs text-rose">
-      {children}
+    <div
+      className={
+        retrying
+          ? "inline-flex items-center gap-2 rounded-lg border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-accent"
+          : "rounded-lg border border-rose/40 bg-rose/10 px-3 py-2 text-xs text-rose"
+      }
+    >
+      {retrying ? <span className="pulse-dot text-accent" /> : null}
+      <span>{children}</span>
     </div>
   );
 }

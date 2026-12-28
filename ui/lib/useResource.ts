@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { API_BASE } from "./api";
 import { useLive } from "./live";
 
 export interface Resource<T> {
@@ -10,13 +11,25 @@ export interface Resource<T> {
   refresh: () => void;
 }
 
-const RETRY_MS = [500, 1000, 2000, 4000, 8000];
+// Fast initial retries, then every 2 s until the API answers again.
+const RETRY_MS = [300, 600, 1200, 2000];
+
+function describeError(e: unknown): string {
+  const raw = e instanceof Error ? e.message : String(e);
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const unreachable = /failed to fetch|networkerror|load failed|fetch|connection/i.test(raw);
+  if (unreachable) {
+    return `Cannot reach Keeper API at ${API_BASE} — retrying… (this page is on ${origin}; the server must allow it as --ui-origin)`;
+  }
+  return `${raw} — retrying…`;
+}
 
 /**
  * Fetch `fetcher` on mount / when `deps` change, then refetch (debounced 50 ms) whenever a
  * matching SSE invalidation event arrives — or a `resync` (sent on every SSE connect/reconnect)
- * arrives. A failed fetch is retried with backoff, so starting the UI before the API, or
- * restarting the API, recovers without a manual page reload. No polling timers.
+ * arrives. A failed fetch is retried with backoff and on the browser `online` event, so starting
+ * the UI before the API, or restarting the API, recovers without a manual page reload.
+ * No polling timers while healthy.
  */
 export function useResource<T>(
   fetcher: () => Promise<T>,
@@ -33,6 +46,7 @@ export function useResource<T>(
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryCount = useRef(0);
   const mounted = useRef(true);
+  const loadRef = useRef<() => void>(() => {});
 
   const scheduleRetry = useCallback(() => {
     if (!mounted.current || retry.current) return;
@@ -62,7 +76,7 @@ export function useResource<T>(
       })
       .catch((e: unknown) => {
         if (id === reqId.current) {
-          setError(e instanceof Error ? e.message : String(e));
+          setError(describeError(e));
           scheduleRetry();
         }
       })
@@ -70,8 +84,6 @@ export function useResource<T>(
         if (id === reqId.current) setLoading(false);
       });
   }, [scheduleRetry]);
-
-  const loadRef = useRef(load);
   loadRef.current = load;
 
   useEffect(() => {
@@ -94,8 +106,11 @@ export function useResource<T>(
 
   useEffect(() => {
     mounted.current = true;
+    const onOnline = () => loadRef.current();
+    window.addEventListener("online", onOnline);
     return () => {
       mounted.current = false;
+      window.removeEventListener("online", onOnline);
       if (debounce.current) clearTimeout(debounce.current);
       if (retry.current) clearTimeout(retry.current);
       reqId.current++;
