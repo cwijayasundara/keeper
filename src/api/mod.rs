@@ -226,6 +226,29 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/goals/{id}", get(handlers::goal_get))
         .route("/api/goals/{id}/status", post(handlers::goal_status))
         .route("/api/goals/{id}/snapshot", post(handlers::goal_snapshot))
+        .route(
+            "/api/sources",
+            get(handlers::sources_list).post(handlers::source_create),
+        )
+        .route(
+            "/api/sources/{id}",
+            get(handlers::source_get)
+                .put(handlers::source_update)
+                .delete(handlers::source_delete),
+        )
+        .route("/api/sources/{id}/poll", post(handlers::source_poll))
+        .route("/api/news/items", get(handlers::news_items_list))
+        .route("/api/news/items/{id}/read", post(handlers::news_item_read))
+        .route("/api/news/read-all", post(handlers::news_read_all))
+        .route(
+            "/api/news/settings",
+            get(handlers::news_settings_get).put(handlers::news_settings_put),
+        )
+        .route("/api/news/digest/run", post(handlers::digest_run))
+        .route("/api/digests", get(handlers::digests_list))
+        .route("/api/digests/latest", get(handlers::digest_latest))
+        .route("/api/digests/{date}", get(handlers::digest_get))
+        .route("/api/digests/{date}/html", get(handlers::digest_html))
         .route("/api/stream", get(handlers::stream))
         .layer(middleware::from_fn_with_state(state.clone(), auth_mw))
         .layer(middleware::from_fn_with_state(state.clone(), log_requests))
