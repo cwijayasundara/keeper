@@ -2,10 +2,37 @@ pub mod handlers;
 
 use crate::runtime::AppState;
 use axum::Router;
+use axum::extract::{Request, State};
 use axum::http::HeaderValue;
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{delete, get, post};
 use std::sync::Arc;
+use std::time::Instant;
 use tower_http::cors::{Any, CorsLayer};
+
+/// Log every HTTP request (except health checks) with method, path, status and duration.
+async fn log_requests(State(_state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
+    let method = req.method().clone();
+    let path = req.uri().path().to_string();
+    let query = req
+        .uri()
+        .query()
+        .map(|q| format!("?{q}"))
+        .unwrap_or_default();
+    let started = Instant::now();
+    let response = next.run(req).await;
+    let status = response.status().as_u16();
+    let latency_ms = started.elapsed().as_millis();
+    if method == axum::http::Method::OPTIONS || path == "/api/health" {
+        tracing::debug!(%method, %path, status, latency_ms, "request");
+    } else if path == "/api/stream" {
+        tracing::info!(%method, %path, status, "sse client connected");
+    } else {
+        tracing::info!(%method, %path, query = %query, status, latency_ms, "http request");
+    }
+    response
+}
 
 pub fn router(state: Arc<AppState>) -> Router {
     let origin: HeaderValue = state
@@ -60,6 +87,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/control/clock", post(handlers::control_clock))
         .route("/api/metrics", get(handlers::metrics))
         .route("/api/stream", get(handlers::stream))
+        .layer(middleware::from_fn_with_state(state.clone(), log_requests))
         .layer(cors)
         .with_state(state)
 }

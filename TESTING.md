@@ -143,10 +143,35 @@ curl -N localhost:8787/api/stream            # SSE: resync on connect, then live
 
 ---
 
-## 5. Troubleshooting
+## 5. Reading the server logs
+
+`keeper serve` logs to stdout. Default level is `info`; override with `RUST_LOG` (e.g. `RUST_LOG=debug` for per-request health/preflight lines, or `RUST_LOG=keeper::agent=trace`).
+
+```
+INFO starting keeper provider="fireworks" model=accounts/fireworks/models/deepseek-v4p1-flash-1214 ...
+INFO api listening on http://127.0.0.1:8787 (sse at /api/stream)
+INFO press Ctrl+C to stop
+INFO http request method=POST path=/api/sessions/main/messages query= status=200 latency_ms=2
+INFO message accepted into inbox session=main event_id=Some(12)
+INFO claimed inbox batch session=main events=1 event_ids=[12] kinds=["message"]
+INFO run started run_id=… session=main trigger="event" events=1
+INFO model call finished run_id=… provider="fireworks" latency_ms=1840 tool_calls=2
+INFO run finished run_id=… session=main trigger=event status=done outcome=Some("messaged") model_calls=3 steps=7 wall_ms=9320
+INFO outbox delivered delivered=1
+```
+
+What to look for when "nothing happens after Send":
+- **No `http request` line** → the browser never reached the API (wrong port / CORS / server not running; check the UI header chip and `curl localhost:8787/api/health`).
+- **`message accepted into inbox` but no `claimed inbox batch`** → the worker is paused: look for `KILL SWITCH IS ENGAGED` / `worker paused: kill switch engaged` in the log (release it on Control or via the banner in the UI), or the session has an undecided approval (claim only takes its decision event).
+- **`run started` but slow / no `run finished`** → the model call is in flight (Fireworks latency); watch `model call finished` lines.
+- **`run finished abnormally`** → `error` field explains it (`provider_error: rig: …`, `max_steps`, `budget_exceeded`, `kill_switch`).
+- SSE connections log as `sse client connected` when the console opens `/api/stream`.
+
+## 6. Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|
+| Pressed **Send**, nothing happens | Check the red **Kill switch engaged** banner above the page and the server log. If `data/KILL` exists (left over from a Control-page test), release it from the banner/Control, or delete `data/KILL` while the server is stopped. Also check for an undecided approval card in that thread — new messages wait until it is decided. |
 | UI shows **Failed to fetch** or sits at **reconnecting** | API not running on the expected port, or the page's origin isn't allowed. UI on `http://localhost:3000` matches the default `--ui-origin`. Different UI port → restart API with `--ui-origin http://localhost:<port>`. Different API port → set `NEXT_PUBLIC_API_BASE` in `ui/.env.local` and restart the UI. |
 | Timers never fire | Clock is frozen (`×0`) or scale 0 — click **+1 min / +1 h / +1 day** on Control, or start with `--clock-scale 60`. |
 | A run failed with `provider_error: rig: …` | Check the API key/model/base URL shown on **Control**, and that `.env` sits in the working directory you launched from. |

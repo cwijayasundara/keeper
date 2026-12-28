@@ -4,6 +4,7 @@ import "./globals.css";
 import { LiveProvider } from "@/lib/live";
 import { ClockChip } from "@/components/ClockChip";
 import { Nav } from "@/components/Nav";
+import { KillBanner } from "@/components/KillBanner";
 
 export const metadata: Metadata = {
   title: "Keeper — always-on agent console",
@@ -32,7 +33,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <ClockChip />
             </div>
           </header>
-          <main className="mx-auto max-w-7xl px-5 py-7">{children}</main>
+          <main className="mx-auto max-w-7xl px-5 py-7">
+            <KillBanner />
+            {children}
+          </main>
         </LiveProvider>
       </body>
     </html>

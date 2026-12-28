@@ -150,6 +150,10 @@ All JSON, `snake_case`, timestamps = simulated-clock unix ms, CORS origin = `--u
 
 SQLite tables: `events`, `timers`, `sessions`, `messages`, `runs`, `steps`, `approvals`, `outbox`, `memory_files`, `memory_versions`, `workspace_notes`, `sent_reminders`, `meta`. Memory is DB-backed (source of truth) with append-only versions; files are markdown.
 
+## Logging
+
+`keeper serve` logs HTTP requests, inbox claims, run lifecycle (started / model call / finished with status, outcome, model calls, wall time), timers fired, outbox deliveries, approvals, and kill-switch transitions to stdout (`RUST_LOG` default `info`). The console shows a red banner whenever the kill switch is engaged, so queued-but-unprocessed messages are never silent. See [TESTING.md](TESTING.md#5-reading-the-server-logs) for annotated examples.
+
 ## Testing and verification
 
 **How to test the app by hand (step-by-step scenarios for every feature): see [TESTING.md](TESTING.md).**

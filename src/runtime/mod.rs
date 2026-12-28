@@ -71,7 +71,19 @@ impl Runtime {
         if config.seed {
             crate::seed::seed(&state.db, &state.clock, &config.data_dir).await?;
         }
-        recover(&state).await?;
+        if kill_switch_enabled(&config) {
+            tracing::warn!(
+                path = %kill_path(&config).display(),
+                "KILL SWITCH IS ENGAGED: the worker will not process inbox events until it is released (Control page or delete the KILL file). Queued messages will wait."
+            );
+        }
+        let recovered = recover(&state).await?;
+        if recovered > 0 {
+            tracing::warn!(
+                runs = recovered,
+                "recovered interrupted runs; resume events enqueued"
+            );
+        }
 
         let tick = Duration::from_millis(config.tick_ms.max(1));
         let mut handles = Vec::new();

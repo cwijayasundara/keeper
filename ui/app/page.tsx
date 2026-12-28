@@ -49,6 +49,7 @@ export default function ThreadsPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [queued, setQueued] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -70,14 +71,33 @@ export default function ThreadsPage() {
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length]);
 
+  // Clear the "queued" hint once the run has persisted the new messages.
+  useEffect(() => {
+    if (queued !== null && messages.length >= queued) setQueued(null);
+  }, [messages.length, queued]);
+  useEffect(() => {
+    setQueued(null);
+  }, [selected]);
+  useEffect(() => {
+    if (queued === null) return;
+    const t = setTimeout(() => setQueued(null), 15000);
+    return () => clearTimeout(t);
+  }, [queued]);
+
   async function send() {
-    if (!selected || !text.trim()) return;
+    if (!selected) {
+      setActionError("Select or create a thread first.");
+      return;
+    }
+    if (!text.trim()) return;
     setSending(true);
     setActionError(null);
     try {
       await postMessage(selected, text.trim());
       setText("");
+      setQueued(messages.length + 1);
       detail.refresh();
+      sessions.refresh();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -283,6 +303,12 @@ export default function ThreadsPage() {
           ) : null}
 
           <div className="border-t border-line/70 p-4">
+            {queued !== null ? (
+              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-xs text-accent">
+                <span className="pulse-dot text-accent" />
+                Message queued — waiting for Keeper to wake and process it…
+              </div>
+            ) : null}
             {messages.length === 0 ? (
               <div className="mb-3 flex flex-wrap gap-2">
                 {SUGGESTIONS.map((s) => (

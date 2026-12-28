@@ -147,6 +147,7 @@ pub async fn post_message(
             json!({"event_id": ev_id, "kind": "message", "session_id": id}),
         );
     }
+    tracing::info!(session = %id, event_id = ?event_id, "message accepted into inbox");
     Ok(Json(json!({"event_id": event_id})))
 }
 
@@ -195,6 +196,7 @@ pub async fn approval_decide(
         now,
     )
     .await?;
+    tracing::info!(approval_id = %id, decision = %body.decision, "approval decided");
     state.bus.publish(
         "approval_decided",
         json!({"approval_id": id, "decision": body.decision}),

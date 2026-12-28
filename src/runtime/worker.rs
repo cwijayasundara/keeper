@@ -14,6 +14,13 @@ pub async fn worker_tick(state: &AppState) -> anyhow::Result<bool> {
         return Ok(false);
     };
     let ids: Vec<i64> = batch.events.iter().map(|e| e.id).collect();
+    tracing::info!(
+        session = %batch.session_id,
+        events = batch.events.len(),
+        event_ids = ?ids,
+        kinds = ?batch.events.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
+        "claimed inbox batch"
+    );
     let deps = LoopDeps {
         db: &state.db,
         clock: &state.clock,
@@ -22,12 +29,16 @@ pub async fn worker_tick(state: &AppState) -> anyhow::Result<bool> {
         kill_path: &kill,
         bus: &state.bus,
     };
-    if let Err(e) = run_batch(&deps, batch).await {
-        tracing::warn!("run_batch failed: {e}");
-        events::release_retry_or_fail(&state.db, &ids).await?;
-        state
-            .bus
-            .publish("event_enqueued", json!({"kind": "retry"}));
+    let started = std::time::Instant::now();
+    match run_batch(&deps, batch).await {
+        Ok(run) => crate::agent::runner::log_run_finished(&run, started.elapsed().as_millis()),
+        Err(e) => {
+            tracing::warn!("run_batch failed for events {ids:?}: {e}");
+            events::release_retry_or_fail(&state.db, &ids).await?;
+            state
+                .bus
+                .publish("event_enqueued", json!({"kind": "retry"}));
+        }
     }
     Ok(true)
 }

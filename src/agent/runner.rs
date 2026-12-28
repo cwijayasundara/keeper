@@ -47,6 +47,13 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
     };
 
     let run = runs::create(deps.db, &session_id, trigger, now).await?;
+    tracing::info!(
+        run_id = %run.id,
+        session = %session_id,
+        trigger,
+        events = event_ids.len(),
+        "run started"
+    );
     deps.bus.publish(
         "run_started",
         json!({"run_id": run.id, "session_id": session_id, "trigger": trigger}),
@@ -180,6 +187,13 @@ pub async fn run_batch(deps: &LoopDeps<'_>, batch: ClaimedBatch) -> anyhow::Resu
         )
         .await?;
         steps_taken += 1;
+        tracing::info!(
+            run_id = %run.id,
+            provider = deps.provider.name(),
+            latency_ms = dur,
+            tool_calls = resp.tool_calls.len(),
+            "model call finished"
+        );
         deps.bus.publish("step", json!({"run_id": run.id}));
 
         if resp.tool_calls.is_empty() {
@@ -576,6 +590,35 @@ async fn resolve_pending(
             .publish("memory_changed", json!({"run_id": run.id}));
     }
     Ok(Flow::Continue)
+}
+
+pub(crate) fn log_run_finished(done: &Run, wall_ms: u128) {
+    if done.status == "done" || done.status == "deferred" {
+        tracing::info!(
+            run_id = %done.id,
+            session = %done.session_id,
+            trigger = %done.trigger,
+            status = %done.status,
+            outcome = ?done.outcome,
+            model_calls = done.model_calls,
+            steps = done.steps_count,
+            wall_ms = wall_ms as u64,
+            "run finished"
+        );
+    } else {
+        tracing::warn!(
+            run_id = %done.id,
+            session = %done.session_id,
+            trigger = %done.trigger,
+            status = %done.status,
+            outcome = ?done.outcome,
+            error = ?done.error,
+            model_calls = done.model_calls,
+            steps = done.steps_count,
+            wall_ms = wall_ms as u64,
+            "run finished abnormally"
+        );
+    }
 }
 
 async fn finish_ok(
