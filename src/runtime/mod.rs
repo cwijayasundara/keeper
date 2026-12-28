@@ -268,6 +268,9 @@ impl Runtime {
                         .await
                         {
                             Ok(Some(_)) => {
+                                if crate::news::digest::is_generating() {
+                                    continue;
+                                }
                                 let st = state.clone();
                                 tokio::spawn(async move {
                                     match crate::news::digest::run_due_digest(&st, now).await {

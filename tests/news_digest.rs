@@ -458,3 +458,70 @@ async fn run_due_digest_catches_up_once_and_serializes() {
     assert!(run_due_digest(state, at + 1000).await.unwrap().is_none());
     assert_eq!(digests::list(&state.db, 10).await.unwrap().len(), 1);
 }
+
+struct SlowProvider;
+
+#[async_trait::async_trait]
+impl keeper::model::Provider for SlowProvider {
+    async fn complete(
+        &self,
+        _req: &keeper::model::CompletionRequest,
+    ) -> Result<CompletionResponse, keeper::model::ProviderError> {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        Ok(CompletionResponse::text("not json"))
+    }
+
+    fn name(&self) -> &str {
+        "slow-mock"
+    }
+}
+
+#[tokio::test]
+async fn digest_reports_work_in_progress_while_generating() {
+    let dir = tempfile::tempdir().unwrap();
+    let db: Db = connect(&dir.path().join("t.db")).await.unwrap();
+    migrate(&db).await.unwrap();
+    let now = t0().timestamp_millis();
+    let cfg = Config {
+        data_dir: dir.path().to_path_buf(),
+        ..Config::for_data_dir(dir.path())
+    };
+    let state = Arc::new(AppState {
+        db,
+        clock: Clock::manual(t0()),
+        provider: Arc::new(SlowProvider),
+        policy: Arc::new(Policy::default()),
+        config: Arc::new(cfg),
+        bus: EventBus::new(128),
+        wake: Arc::new(tokio::sync::Notify::new()),
+        metrics: Arc::new(Metrics::default()),
+        rate: Arc::new(RateLimiter::default()),
+        auth: Arc::new(Auth::default()),
+    });
+    let src = add_source(&state, "Lab", "https://lab.example/").await;
+    add_item(
+        &state,
+        &src,
+        "https://lab.example/one",
+        "First story",
+        None,
+        now - 1000,
+    )
+    .await;
+    let st = state.clone();
+    let handle = tokio::spawn(async move { generate_digest(&st, "2026-12-28", now).await });
+    let mut seen = false;
+    for _ in 0..100 {
+        if keeper::news::digest::is_generating() {
+            seen = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(
+        seen,
+        "is_generating should be true while a digest is being generated"
+    );
+    let digest = handle.await.unwrap().unwrap();
+    assert_eq!(digest.generated_by, "fallback");
+}
