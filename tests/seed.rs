@@ -200,3 +200,59 @@ url = "https://www.anthropic.com/engineering"
     assert!(keeper::store::sources::list(&db2).await.unwrap().is_empty());
     let _ = seed; // wrapper delegates to News/true
 }
+
+#[tokio::test]
+async fn legacy_data_dir_upgrades_to_news_sources_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = connect(&dir.path().join("t.db")).await.unwrap();
+    migrate(&db).await.unwrap();
+    let clock = Clock::manual(t0());
+    assert!(
+        seed_profile(Profile::Assistant, false, &db, &clock, dir.path())
+            .await
+            .unwrap()
+    );
+    assert!(keeper::store::sources::list(&db).await.unwrap().is_empty());
+    assert_eq!(
+        keeper::store::meta::get(&db, "profile")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("assistant")
+    );
+
+    // first start with the news profile imports the default sources without touching old data
+    assert!(
+        !seed_profile(Profile::News, true, &db, &clock, dir.path())
+            .await
+            .unwrap()
+    );
+    let list = keeper::store::sources::list(&db).await.unwrap();
+    assert_eq!(
+        list.len(),
+        5,
+        "{:?}",
+        list.iter().map(|s| &s.url).collect::<Vec<_>>()
+    );
+    assert!(list.iter().all(|s| s.seeded == 1));
+    assert_eq!(
+        keeper::store::meta::get(&db, "profile")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("news")
+    );
+    assert_eq!(notes::list(&db).await.unwrap().len(), 3);
+    assert_eq!(keeper::store::goals::list(&db).await.unwrap().len(), 3);
+    let settings = keeper::news::settings::load_settings(&db).await.unwrap();
+    assert_eq!(settings.digest_time, "08:00");
+    assert_eq!(settings.tz_offset_minutes, 0);
+
+    // second start is a no-op (no duplicates)
+    assert!(
+        !seed_profile(Profile::News, true, &db, &clock, dir.path())
+            .await
+            .unwrap()
+    );
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 5);
+}

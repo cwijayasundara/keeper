@@ -76,6 +76,11 @@ A fresh `news` data dir seeds (marked `seeded=1`, editable/deletable in **Source
 - OpenAI Engineering — https://openai.com/news/engineering/
 - Google DeepMind — https://blog.google/innovation-and-ai/models-and-research/google-deepmind/
 
+Existing data directories from the legacy `assistant` profile are upgraded on the
+first start with the news profile: the default sources are imported once and the
+old assistant tables are left in place (hidden from the news UI). A data dir
+already running the news profile is never re-seeded.
+
 You can also drop a `<data-dir>/sources.toml` before first start:
 
 ```toml

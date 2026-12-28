@@ -90,10 +90,21 @@ pub async fn seed_profile(
     clock: &Clock,
     data_dir: &Path,
 ) -> anyhow::Result<bool> {
+    let now = clock.now_ms();
     if meta::get(db, "seeded").await?.as_deref() == Some("1") {
+        // Upgrade path: an existing data dir seeded by an older profile (no `profile` key yet)
+        // gets the news defaults + sources.toml once when first opened with the news profile.
+        let existing_profile = meta::get(db, "profile").await?;
+        if profile == Profile::News && existing_profile.as_deref() != Some(Profile::News.name()) {
+            if meta::get(db, SETTINGS_KEY).await?.is_none() {
+                save_settings(db, &NewsSettings::default()).await?;
+            }
+            seed_news_sources(seed_default_sources, db, data_dir, now).await?;
+            meta::set(db, "profile", profile.name()).await?;
+            tracing::info!("upgraded existing data dir to the news profile");
+        }
         return Ok(false);
     }
-    let now = clock.now_ms();
 
     let policy_path = data_dir.join("policy.toml");
     if !policy_path.exists() {
@@ -121,6 +132,16 @@ async fn seed_news(
     if meta::get(db, SETTINGS_KEY).await?.is_none() {
         save_settings(db, &NewsSettings::default()).await?;
     }
+    seed_news_sources(seed_default_sources, db, data_dir, now).await?;
+    Ok(())
+}
+
+async fn seed_news_sources(
+    seed_default_sources: bool,
+    db: &Db,
+    data_dir: &Path,
+    now: i64,
+) -> anyhow::Result<()> {
     if seed_default_sources {
         for (name, url, category) in DEFAULT_NEWS_SOURCES {
             if sources::get_by_url(db, url).await?.is_some() {
