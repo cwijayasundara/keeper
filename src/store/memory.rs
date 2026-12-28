@@ -1,7 +1,7 @@
 use crate::db::Db;
 use sqlx::FromRow;
 
-#[derive(Clone, Debug, FromRow)]
+#[derive(Clone, Debug, serde::Serialize, sqlx::FromRow)]
 pub struct MemoryFile {
     pub path: String,
     pub content: String,
@@ -10,7 +10,7 @@ pub struct MemoryFile {
     pub updated_by_run: Option<String>,
 }
 
-#[derive(Clone, Debug, FromRow)]
+#[derive(Clone, Debug, serde::Serialize, sqlx::FromRow)]
 pub struct MemoryMeta {
     pub path: String,
     pub version: i64,
@@ -18,7 +18,7 @@ pub struct MemoryMeta {
     pub bytes: i64,
 }
 
-#[derive(Clone, Debug, FromRow)]
+#[derive(Clone, Debug, serde::Serialize, sqlx::FromRow)]
 pub struct MemoryVersion {
     pub path: String,
     pub version: i64,

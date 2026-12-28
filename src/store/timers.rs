@@ -5,7 +5,7 @@ use croner::Cron;
 use sqlx::FromRow;
 use std::str::FromStr;
 
-#[derive(Clone, Debug, FromRow)]
+#[derive(Clone, Debug, serde::Serialize, sqlx::FromRow)]
 pub struct Timer {
     pub id: String,
     pub kind: String,

@@ -1,7 +1,7 @@
 use crate::db::Db;
 use sqlx::FromRow;
 
-#[derive(Clone, Debug, FromRow)]
+#[derive(Clone, Debug, serde::Serialize, sqlx::FromRow)]
 pub struct SentReminder {
     pub id: i64,
     pub commitment: String,

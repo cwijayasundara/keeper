@@ -1,7 +1,7 @@
 use crate::db::Db;
 use sqlx::FromRow;
 
-#[derive(Clone, Debug, FromRow)]
+#[derive(Clone, Debug, serde::Serialize, sqlx::FromRow)]
 pub struct NoteMeta {
     pub name: String,
     pub updated_at: i64,
