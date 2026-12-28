@@ -1,0 +1,43 @@
+{
+ "batchcomplete": "",
+ "continue": {
+  "sroffset": 3,
+  "continue": "-||"
+ },
+ "query": {
+  "searchinfo": {
+   "totalhits": 4125,
+   "suggestion": "model content protocol",
+   "suggestionsnippet": "model content protocol"
+  },
+  "search": [
+   {
+    "ns": 0,
+    "title": "Model Context Protocol",
+    "pageid": 79706999,
+    "size": 20138,
+    "wordcount": 1868,
+    "snippet": "The <span class=\"searchmatch\">Model</span> <span class=\"searchmatch\">Context</span> <span class=\"searchmatch\">Protocol</span> (MCP) is an open standard and open-source framework introduced by Anthropic in November 2024 to standardize the way artificial",
+    "timestamp": "2026-12-21T10:02:41Z"
+   },
+   {
+    "ns": 0,
+    "title": "Agent harness",
+    "pageid": 83636670,
+    "size": 9957,
+    "wordcount": 976,
+    "snippet": "when the <span class=\"searchmatch\">model</span> fabricates an action or reports a task as finished when it is not. AI agent List of large language <span class=\"searchmatch\">models</span> <span class=\"searchmatch\">Model</span> <span class=\"searchmatch\">Context</span> <span class=\"searchmatch\">Protocol</span> Prompt engineering",
+    "timestamp": "2026-12-21T18:39:26Z"
+   },
+   {
+    "ns": 0,
+    "title": "Agent2Agent",
+    "pageid": 82508394,
+    "size": 5515,
+    "wordcount": 439,
+    "snippet": "(JWTs), and OpenID Connect. A2A is often discussed alongside the <span class=\"searchmatch\">Model</span> <span class=\"searchmatch\">Context</span> <span class=\"searchmatch\">Protocol</span> (MCP). MCP focuses on connecting agents to tools and data sources",
+    "timestamp": "2026-08-04T23:40:34Z"
+   }
+  ]
+ }
+}

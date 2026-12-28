@@ -3358,6 +3358,7 @@ dependencies = [
  "clap",
  "croner",
  "futures-util",
+ "regex",
  "reqwest 0.13.5",
  "rig",
  "serde",

@@ -1,0 +1,59 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<feed xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns="http://www.w3.org/2005/Atom">
+  <id>https://arxiv.org/api/YJ30IWHOwuCZ4vWuiWKWg+V02HA</id>
+  <title>arXiv Query: search_query=all:agent AND all:control&amp;id_list=&amp;start=0&amp;max_results=2</title>
+  <updated>2026-12-24T11:47:46Z</updated>
+  <link href="https://arxiv.org/api/query?search_query=all:agent+AND+all:control&amp;start=0&amp;max_results=2&amp;id_list=" type="application/atom+xml"/>
+  <opensearch:itemsPerPage>2</opensearch:itemsPerPage>
+  <opensearch:totalResults>24906</opensearch:totalResults>
+  <opensearch:startIndex>0</opensearch:startIndex>
+  <entry>
+    <id>http://arxiv.org/abs/2601.21753v2</id>
+    <title>Semi-discrete Optimal Transport for Time-Varying Multi-Agent Coverage Control</title>
+    <updated>2026-09-08T18:12:55Z</updated>
+    <link href="https://arxiv.org/abs/2601.21753v2" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2601.21753v2" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Coverage control algorithms have traditionally focused on static target densities, where agents optimally cover a fixed spatial distribution. However, many applications, such as environmental monitoring, surveillance, and adaptive sensing, involve time-varying densities. While time-varying coverage has been studied in Voronoi-based frameworks, extending recent optimal transport formulations of static coverage control to time-varying target densities remains an open problem. This paper presents a semi-discrete optimal transport framework for time-varying coverage control, in which agents track the first-order optimality conditions associated with minimizing the instantaneous Wasserstein distance from an evolving target density. The proposed approach is based on a coupled system of differential equations governing agent positions and the dual variables defining Laguerre regions. The resulting optimality residuals converge exponentially to zero, with global convergence established for one-dimensional domains. We also derive decentralized approximations and numerical simulations demonstrate improved tracking performance over quasi-static and Voronoi-based methods.</summary>
+    <category term="eess.SY" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="math.OC" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2026-01-29T14:07:03Z</published>
+    <arxiv:comment>Keywords: Optimal Transport; Multi-Agent Systems; Coverage Control; Wasserstein Distance; Time-Varying Density; Autonomous Systems; Distributed Control</arxiv:comment>
+    <arxiv:primary_category term="eess.SY"/>
+    <author>
+      <name>Italo Napolitano</name>
+    </author>
+    <author>
+      <name>Mario di Bernardo</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2409.00432v2</id>
+    <title>Online Learning of Interaction Dynamics with Dual Model Predictive Control for Multi-Agent Systems Using Gaussian Processes</title>
+    <updated>2025-06-19T14:57:38Z</updated>
+    <link href="https://arxiv.org/abs/2409.00432v2" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2409.00432v2" rel="related" type="application/pdf" title="pdf"/>
+    <summary>The control of a single agent in complex and uncertain multi-agent environments requires careful consideration of the interactions between the agents. In this context, this paper proposes a dual model predictive control (MPC) method using Gaussian process (GP) models for multi-agent systems. While Gaussian process MPC (GP-MPC) has been shown to be effective in predicting the dynamics of other agents, current methods do not consider the influence of the control input on the covariance of the predictions, and hence lack the dual control effect. Therefore, we propose a dual MPC that directly optimizes the actions of the ego agent, and the belief of the other agents by jointly optimizing their state trajectories as well as the associated covariance while considering their interactions through a GP. We demonstrate our GP-MPC method in a simulation study on autonomous driving, showing improved prediction quality compared to a baseline stochastic MPC. The results show that GP-MPC can learn the interactions between the agents online, demonstrating the potential of GPs for dual MPC in uncertain and unseen scenarios.</summary>
+    <category term="math.OC" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2024-08-31T12:06:56Z</published>
+    <arxiv:comment>6 pages, 2 figures. Accepted for American Control Conference 2025</arxiv:comment>
+    <arxiv:primary_category term="math.OC"/>
+    <arxiv:journal_ref>2025 American Control Conference (ACC)</arxiv:journal_ref>
+    <author>
+      <name>T. M. J. T. Baltussen</name>
+    </author>
+    <author>
+      <name>A. Katriniok</name>
+    </author>
+    <author>
+      <name>E. Lefeber</name>
+    </author>
+    <author>
+      <name>R. Tóth</name>
+    </author>
+    <author>
+      <name>W. P. M. H. Heemels</name>
+    </author>
+    <arxiv:doi>10.23919/ACC63710.2025.11107883</arxiv:doi>
+    <link rel="related" href="https://doi.org/10.23919/ACC63710.2025.11107883" title="doi"/>
+  </entry>
+</feed>

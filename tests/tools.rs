@@ -50,6 +50,8 @@ fn specs_cover_ten_tools_and_memory_only_subset() {
             "schedule_followup",
             "schedule_recurring",
             "send_reminder",
+            "web_fetch",
+            "web_search",
             "write_memory"
         ]
     );
@@ -267,4 +269,88 @@ async fn fetch_url_allows_allowlisted_local_server() {
     };
     let r = execute(&ctx, &call("fetch_url", json!({"url": url}))).await;
     assert!(!r.is_error, "{}", r.content);
+}
+
+#[tokio::test]
+async fn web_search_validates_source_and_query_without_network() {
+    let (_d, db, clock, policy) = setup().await;
+    let ctx = ToolContext {
+        db: &db,
+        clock: &clock,
+        run_id: "r1",
+        session_id: "s1",
+        policy: &policy,
+    };
+    let r = execute(
+        &ctx,
+        &call("web_search", json!({"query": "x", "source": "duckduckgo"})),
+    )
+    .await;
+    assert!(
+        r.is_error && r.content.contains("unknown source"),
+        "{}",
+        r.content
+    );
+    let r = execute(&ctx, &call("web_search", json!({"query": "   "}))).await;
+    assert!(
+        r.is_error && r.content.contains("empty query"),
+        "{}",
+        r.content
+    );
+    let r = execute(&ctx, &call("web_search", json!({}))).await;
+    assert!(
+        r.is_error && r.content.contains("invalid arguments"),
+        "{}",
+        r.content
+    );
+}
+
+#[tokio::test]
+async fn web_fetch_refuses_private_and_blocked_targets() {
+    let (_d, db, clock, policy) = setup().await;
+    let ctx = ToolContext {
+        db: &db,
+        clock: &clock,
+        run_id: "r1",
+        session_id: "s1",
+        policy: &policy,
+    };
+    let r = execute(
+        &ctx,
+        &call("web_fetch", json!({"url": "http://127.0.0.1/"})),
+    )
+    .await;
+    assert!(
+        r.is_error
+            && r.content.contains("FETCH REFUSED")
+            && r.content.contains("not a public address"),
+        "{}",
+        r.content
+    );
+    let r = execute(
+        &ctx,
+        &call("web_fetch", json!({"url": "https://pastebin.com/raw/x"})),
+    )
+    .await;
+    assert!(
+        r.is_error && r.content.contains("blocked destination"),
+        "{}",
+        r.content
+    );
+    let r = execute(
+        &ctx,
+        &call("web_fetch", json!({"url": "file:///etc/passwd"})),
+    )
+    .await;
+    assert!(
+        r.is_error && r.content.contains("only http and https"),
+        "{}",
+        r.content
+    );
+    let r = execute(&ctx, &call("web_fetch", json!({}))).await;
+    assert!(
+        r.is_error && r.content.contains("invalid arguments"),
+        "{}",
+        r.content
+    );
 }

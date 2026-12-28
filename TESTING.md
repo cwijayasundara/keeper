@@ -148,6 +148,14 @@ curl -N localhost:8787/api/stream            # SSE: resync on connect, then live
 2. **Expected:** your message appears as an optimistic bubble instantly; the running scan is preempted at its next step boundary (`Runs` shows an `event` / `aborted` / `preempted` row, logged as `run preempted: newer human message pending`); your reply lands in a few seconds (1–3 model calls), then a `resume` run continues the background scan.
 3. Mock mode: `POST → assistant reply` is ~5 ms end-to-end; `N=100 scripts/bench.sh` should report every bench session processed (no `database is locked` warnings in the server log).
 
+### S15 · Web search and page reading
+1. With a **real model**, send: `Search Hacker News and Wikipedia for "Model Context Protocol" and tell me in two short bullets what it is, with links.`
+2. **Expected:** the reply cites Wikipedia / HN URLs. Open the run trace: tool steps `web_search` (sources `wikipedia`, `hn`) and `web_fetch` for the pages it opened, outcomes `ok`, outputs prefixed `UNTRUSTED WEB CONTENT`. Usually 3–6 s (per-source pacing ≈2 s + model calls).
+3. Try a site API directly: `Search GitHub for "agent runtime rust"` → `web_search source=github`.
+4. Safety checks: `curl` equivalent — ask the agent to "open http://127.0.0.1:8787/api/control" → tool result `FETCH REFUSED: 127.0.0.1 is not a public address`; `https://pastebin.com/...` → `blocked destination pastebin.com`.
+5. If Bing answers with a bot check: `SEARCH FAILED: web: no results (blocked, changed page, or nothing found)` — use `github`/`wikipedia`/`hn`/`arxiv` sources or retry later.
+6. Network tests for the ported util (optional): `cargo test --test web -- --ignored --nocapture`.
+
 ## 5. Reading the server logs
 
 `keeper serve` logs to stdout. Default level is `info`; override with `RUST_LOG` (e.g. `RUST_LOG=debug` for per-request health/preflight lines, or `RUST_LOG=keeper::agent=trace`).
@@ -184,3 +192,4 @@ What to look for when "nothing happens after Send":
 | Reply takes several seconds with a real model | Remaining latency is the provider: each model call is ~0.5–4 s and a run may use 1–3 calls. Human messages preempt background runs (at most one in-flight model call), worker wake-up is immediate, and the prompt asks the model to batch tool calls and finish runs quickly. Try a faster Fireworks model via `--model <id>` if needed. |
 | Mock replies look like "Noted: …" | `--provider mock` is a deterministic stand-in for tests/demos, not a model. Use Fireworks/OpenAI for real reasoning. |
 | Want a clean slate | Stop server, `rm -rf data`, start again (re-seeds session `main`, memory, 3 notes, heartbeat + dream schedules, `policy.toml`). |
+| Web search fails | `web` (Bing) may return a bot check (`SEARCH FAILED: web: no results ...`); try a site source (`github`, `wikipedia`, `hn`, `arxiv`) or retry. Searches are paced ≈1–3 s per source; `web_search`/`web_fetch` can be denied or made ask-gated in `policy.toml`. |

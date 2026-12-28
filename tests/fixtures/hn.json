@@ -1,0 +1,19 @@
+{
+ "hits": [
+  {
+   "title": "OpenShell \u2013 A safe, private runtime for fleets of autonomous AI agents",
+   "url": "https://github.com/NVIDIA/OpenShell",
+   "objectID": "50198675"
+  },
+  {
+   "title": "Open-Shell: A collection of utilities bringing back classic features to Windows",
+   "url": "https://github.com/Open-Shell/Open-Shell-Menu",
+   "objectID": "40143704"
+  },
+  {
+   "title": "What we have learned at OpenShell applying formal methods to control AI agents",
+   "url": "https://nvidia.github.io/OpenShell-Research/dev-notes/posts/2026-09-10-learning-formal-methods-agent-policy-prover/",
+   "objectID": "49713261"
+  }
+ ]
+}

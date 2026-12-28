@@ -10,3 +10,4 @@ pub mod runtime;
 pub mod seed;
 pub mod store;
 pub mod tools;
+pub mod web;
