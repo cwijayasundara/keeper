@@ -12,7 +12,7 @@ original assistant/GTM demo remains available behind `--profile assistant`.
   sources (Anthropic Engineering/Research, Claude Dev, OpenAI Engineering,
   Google DeepMind), fully editable/deletable.
 - **Deterministic ingestion** — polling runs in Rust with no model involved:
-  SSRF-safe fetch (`src/web/net.rs`), feed parsing (`feed-rs`), HTML extraction
+  SSRF-safe fetch (`crates/keeper-web/src/net.rs`), feed parsing (`feed-rs`), HTML extraction
   (`scraper`), canonical-URL dedupe (tracking params stripped).
 - **Daily Brief** — once a day (default **08:00 GMT/UTC**, configurable time +
   offset) one model call turns the last 24h of new items into a strict JSON plan
@@ -47,20 +47,150 @@ See **[docs/framework.md](docs/framework.md)** for a minimal custom-app example,
 (`tests/framework_extension.rs` boots a custom app alone and asserts no news/web/assistant
 tables, routes or tools leak into core).
 
-## Quickstart
+## How to run
+
+### Prerequisites
+
+- **Rust 1.85+** (edition 2024) with Cargo — builds the workspace (`keeper-core`, `keeper-web`,
+  `keeper-news`, `keeper-assistant` + the `keeper` binary).
+- **Node.js 20+** and npm — only for the Next.js console in `ui/`.
+- Optional: a **Fireworks AI** (or OpenAI/OpenAI-compatible) API key for AI-written briefs and
+  the legacy assistant agent. Without a key Keeper uses the deterministic `mock` provider and
+  writes fallback editions — everything still runs offline.
+- `curl` for the health/API checks below.
+
+### 1) Configure the model (optional but recommended)
+
+Create `./.env` in the repository root (it is gitignored) with your key:
 
 ```bash
-# Terminal 1 — API + news poller/digest loops on http://127.0.0.1:8787 (SSE at /api/stream)
-cargo run --release -- serve                # profile=news, provider=auto (.env -> fireworks, else mock)
-# offline / deterministic demo (no key, no real-site polling):
-cargo run --release -- serve --provider mock --clock-scale 0 --news-seed-default-sources false
-
-# Terminal 2 — console on http://localhost:3000
-cd ui && npm install && npm run dev         # or: npm run build && npm run start
+echo 'FIREWORKS_API_KEY=fw_your_key_here' > .env
 ```
 
-Open http://localhost:3000 → **Today**, then **Sources** to add/edit sites.
-`keeper serve` auto-loads `./.env` from the working directory.
+`keeper serve` reads `./.env` automatically from the working directory — no `set -a; source .env`
+needed. With `--provider auto` (default): Fireworks if `FIREWORKS_API_KEY` is present, else OpenAI
+if `OPENAI_API_KEY` is present, else the mock provider. Explicit override:
+`--provider mock|fireworks|openai` and optionally `--model ... --base-url ...`.
+
+### 2) Start the API + runtime (Terminal 1)
+
+```bash
+# From the repository root. First run compiles the workspace (a few minutes); later runs are quick.
+cargo run --release -- serve
+```
+
+This starts `keeper serve` on **http://127.0.0.1:8787** (SSE stream at `/api/stream`) with the
+default `news` profile: it creates `./data/keeper.db`, seeds the five default sources (Anthropic
+Engineering/Research, Claude Dev, OpenAI Engineering, Google DeepMind), and starts polling +
+the daily-brief schedule (default 08:00 GMT/UTC).
+
+Want a deterministic offline demo instead (no API key, no real-site polling)?
+
+```bash
+cargo run --release -- serve --provider mock --clock-scale 0 --news-seed-default-sources false
+```
+
+Prefer a compiled binary rather than `cargo run`?
+
+```bash
+cargo build --release --bin keeper
+./target/release/keeper serve                     # add the same flags as above
+```
+
+### 3) Start the console (Terminal 2)
+
+```bash
+cd ui
+npm install                 # first time only
+npm run dev                 # development server on http://localhost:3000
+# or a production build:
+# npm run build && npm run start
+```
+
+Open **http://localhost:3000**:
+- **Today** — the daily HTML brief (falls back to `Run digest now` until the first scheduled brief
+  exists); **Sources** — add/edit/pause/delete sites or press **Poll now**; **Items** — search,
+  filter and mark read; **Runs** — digest/agent traces; **Settings** — digest time, timezone,
+  interests, kill switch and audit log.
+
+The UI talks to `http://localhost:8787` by default. If the API runs elsewhere or the console is on
+a different origin, set both sides:
+
+```bash
+# Terminal 1: allow the console origin
+keeper serve --ui-origin http://localhost:3000
+
+# ui/.env.local: point the browser at a different API
+NEXT_PUBLIC_API_BASE=http://localhost:8787
+```
+
+### 4) Verify it is running
+
+```bash
+curl -s http://127.0.0.1:8787/api/health        # {"ok":true,...}
+curl -s http://127.0.0.1:8787/readyz            # {"ok":true,"schema_version":6}
+curl -s http://127.0.0.1:8787/api/news/settings # digest_time "08:00", tz_offset_minutes 0, top_n 8
+curl -s http://127.0.0.1:8787/api/sources       # seeded sources with last_status/last_error
+curl -s http://127.0.0.1:8787/api/news/items?limit=5
+curl -s -X POST http://127.0.0.1:8787/api/news/digest/run   # write today's brief now
+curl -s http://127.0.0.1:8787/api/digests/latest
+curl -s -D - http://127.0.0.1:8787/api/digests/YYYY-MM-DD/html -o /tmp/brief.html   # standalone HTML
+```
+
+The first poll happens within a tick of startup and may take a few seconds per source (real
+network); watch progress in `GET /api/sources` (`last_status`, `last_error`) or the **Sources**
+page. The digest can take several seconds with a real model.
+
+### 5) Stop, restart, reset
+
+- Stop the API with **Ctrl+C** (handles SIGINT/SIGTERM cleanly even with open SSE clients) and the
+  UI with Ctrl+C in Terminal 2.
+- State lives in `./data/` (SQLite `keeper.db`, `policy.toml`, `digests/*.html`). **Reset
+  everything:** stop the server and `rm -rf data` — the next start re-seeds (including the five
+  default sources, or none with `--news-seed-default-sources false`).
+- Upgrading an existing `./data` from the older assistant profile: just start the news profile
+  once — it imports the default sources once and leaves the old hidden tables untouched. Data
+  directories already on the news profile are never re-seeded (deleted sources stay deleted).
+- After pulling new code or rebuilding: restart both `keeper serve` and the UI dev server.
+
+### 6) Running with auth tokens (optional)
+
+By default every local caller is admin (`local`). To require bearer tokens:
+
+```bash
+keeper serve --auth-tokens 'tok-admin:alice:admin,tok-op:bob:operator,tok-view:carol:viewer'
+```
+
+The console shows a sign-in gate; enter one of the tokens. Roles: `viewer` (read-only), `operator`
+(source CRUD, poll, settings, digest run), `admin` (kill switch, clock, audit, DLQ retry).
+
+### 7) Other CLI subcommands
+
+```bash
+# Online backup of the SQLite database (VACUUM INTO)
+keeper backup --data-dir ./data --out ./backup-$(date +%F).db
+
+# Live 7-check eval gate against a running server (health, metrics, SSE, settings, sources, digest HTML, items)
+keeper eval --base http://127.0.0.1:8787
+# exit code 1 if any check fails; --out writes JSON; --token for auth-enabled servers
+
+# Export recorded runs + steps as JSONL "golden cards" for offline regression checks
+keeper eval-export --base http://127.0.0.1:8787 --limit 50 --out cases.jsonl 
+```
+
+### 8) Using Keeper as a framework in another project
+
+The workspace crates are independent; a new project depends on `keeper-core` (and optionally
+`keeper-web`) and implements `keeper_core::app::App`. Full guide with a minimal custom-app example:
+**[docs/framework.md](docs/framework.md)**. Quick check that the framework is clean
+(no news/URL logic in core) and everything still builds:
+
+```bash
+cargo test --workspace          # includes tests/framework_extension.rs (custom app alone, no leaks)
+scripts/ci.sh                   # fmt + clippy + tests + UI build + smoke + eval gate + export
+```
+
+## Provider configuration
 
 ### Using a real model (Fireworks / OpenAI)
 
