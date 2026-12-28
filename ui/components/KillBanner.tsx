@@ -3,14 +3,15 @@
 import { useState } from "react";
 import { friendlyError, getControl, setKill } from "@/lib/api";
 import { useResource } from "@/lib/useResource";
-import { btnSuccess } from "./ui";
+import { IconAlert } from "./Icons";
+import { btnPrimary } from "./ui";
 
 /**
  * Global banner shown whenever the kill switch is engaged, so "nothing happens"
  * after sending a message is never a mystery.
  */
 export function KillBanner() {
-  const control = useResource(getControl, ["control_changed", "run_finished", "event_enqueued"]);
+  const control = useResource(getControl, ["control_changed", "run_finished", "event_enqueued"], [], "control");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,17 +31,19 @@ export function KillBanner() {
   }
 
   return (
-    <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-rose/50 bg-rose/10 px-4 py-3">
-      <span className="pulse-dot text-rose" />
+    <div className="rise mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-red/20 bg-red-soft px-4 py-3">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red/10 text-red">
+        <IconAlert size={18} />
+      </span>
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-semibold text-rose">Kill switch engaged — the agent is paused</div>
-        <p className="mt-0.5 text-xs text-mist-dim">
-          Messages you send are accepted into the inbox and queued, but Keeper will not process any
-          events until the kill switch is released (Control page or the button on the right).
+        <div className="text-sm font-semibold text-red">Kill switch engaged — the watcher is paused</div>
+        <p className="mt-0.5 text-xs leading-relaxed text-ink-2/80">
+          Polling and digest generation are paused until you release the kill switch. The API stays
+          up and settings remain editable.
         </p>
       </div>
-      {error ? <span className="text-xs text-rose">{error}</span> : null}
-      <button onClick={release} disabled={busy} className={btnSuccess}>
+      {error ? <span className="text-xs text-red">{error}</span> : null}
+      <button onClick={release} disabled={busy} className={btnPrimary}>
         {busy ? "Releasing…" : "Release kill switch"}
       </button>
     </div>

@@ -293,7 +293,7 @@ integration tests.
   no duplicates, ≤ `top_n`, non-empty sections/blurbs, lengths capped. The model
   never writes HTML.
 - **Render**: Rust builds the Markdown (outbox/webhook payload) and a
-  self-contained HTML document (inline CSS, dark/print styles, all dynamic text
+  self-contained HTML document (inline CSS, light editorial styling + print styles, all dynamic text
   HTML-escaped, non-http(s) URLs rendered inert, `target="_blank"
   rel="noopener noreferrer"`). With a plan: ranked section cards + an “Also new”
   list of the remaining items. Without a plan: deterministic edition grouped by
@@ -309,10 +309,18 @@ integration tests.
 
 ## Console (`ui/`)
 
-- **Today** (`/`) — date header, status badges (sources/unread/edition type),
-  embedded HTML brief (`iframe` with `srcDoc`), **Open HTML** / **Download .html**
+A light, Apple News–inspired editorial console: warm-off-white canvas, white cards with
+hairline borders and a news-red accent, persistent left sidebar (brand, icon nav, live SSE
+status + simulated clock), SF-style typography and updated standalone brief template.
+Navigation is cached in memory (stale-while-revalidate, invalidated by SSE events) with
+skeleton loaders and optimistic read-state toggles so pages feel instant; no extra
+dependencies were added.
+
+- **Today** (`/`) — editorial date header, status badges (sources/unread/edition type),
+  embedded HTML brief (`iframe` with `srcDoc` + CSP/sandbox), **Open HTML** / **Download**
   (standalone file `keeper-brief-YYYY-MM-DD.html`) / **Run digest now**; fallback
-  reason when applicable; latest items list; source health.
+  reason when applicable; "Latest stories" feed with source monograms; coverage stats and
+  source health rail.
 - **Sources** (`/sources`) — add/edit form (name, URL, category, type, poll
   interval, max items, advanced CSS selector + URL filter, enabled), per-source
   status/error/last-polled/counts, Poll now, Pause/Enable, Edit, Delete.
@@ -323,8 +331,8 @@ integration tests.
 - **Settings** (`/settings`) — digest time, timezone (GMT/UK default + common
   offsets/custom), top N, interests; System card (provider, schema version,
   kill switch, model calls/hour, metrics/health links) and audit log tail.
-- Auth gate (bearer token), red kill-switch banner, live SSE status chip and
-  simulated clock chip are shared across pages.
+- Auth gate (bearer token), kill-switch banner, live SSE status and simulated clock are
+  shared across pages; mobile gets a compact top bar with horizontal nav.
 
 ## HTTP API
 

@@ -7,8 +7,48 @@ import { useLive } from "./live";
 export interface Resource<T> {
   data: T | null;
   error: string | null;
+  /** True only when there is no data to show yet (first load, no cache). */
   loading: boolean;
+  /** True while revalidating in the background (cached data is already on screen). */
+  refreshing: boolean;
   refresh: () => void;
+}
+
+interface CacheEntry {
+  data: unknown;
+  at: number;
+}
+
+// Lightweight SWR cache: instant paint on navigation, background revalidate on mount/SSE.
+const cache = new Map<string, CacheEntry>();
+const listeners = new Map<string, Set<() => void>>();
+export const CACHE_TTL_MS = 30_000;
+
+function notify(key: string) {
+  const set = listeners.get(key);
+  if (set) set.forEach((fn) => fn());
+}
+
+export function getCached<T>(key: string): T | null {
+  const e = cache.get(key);
+  return e ? (e.data as T) : null;
+}
+
+export function setCached<T>(key: string, data: T) {
+  cache.set(key, { data, at: Date.now() });
+}
+
+/** Optimistic cache update (e.g. mark-read) — every mounted resource with this key re-renders. */
+export function mutateCache<T>(key: string, updater: (prev: T | null) => T | null) {
+  const prev = (cache.get(key)?.data as T | undefined) ?? null;
+  const next = updater(prev);
+  if (next === null) cache.delete(key);
+  else cache.set(key, { data: next, at: Date.now() });
+  notify(key);
+}
+
+export function clearCache() {
+  cache.clear();
 }
 
 // Fast initial retries, then every 2 s until the API answers again.
@@ -30,21 +70,29 @@ function describeError(e: unknown): string {
 /**
  * Fetch `fetcher` on mount / when `deps` change, then refetch (debounced 50 ms) whenever a
  * matching SSE invalidation event arrives — or a `resync` (sent on every SSE connect/reconnect)
- * arrives. A failed fetch is retried with backoff and on the browser `online` event, so starting
- * the UI before the API, or restarting the API, recovers without a manual page reload.
- * No polling timers while healthy.
+ * arrives. When a cache `key` is supplied, previously fetched data is painted immediately
+ * (stale-while-revalidate) so route changes feel instant; `mutateCache` enables optimistic
+ * updates. Failed fetches retry with backoff and on the browser `online` event.
  */
 export function useResource<T>(
   fetcher: () => Promise<T>,
   kinds: string[] | "*",
   deps: unknown[] = [],
+  key?: string,
 ): Resource<T> {
-  const [data, setData] = useState<T | null>(null);
+  const [data, setData] = useState<T | null>(() => {
+    if (!key) return null;
+    const e = cache.get(key);
+    return e ? (e.data as T) : null;
+  });
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => !(key && cache.has(key)));
+  const [refreshing, setRefreshing] = useState(false);
   const reqId = useRef(0);
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
+  const keyRef = useRef(key);
+  keyRef.current = key;
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryCount = useRef(0);
@@ -67,7 +115,14 @@ export function useResource<T>(
       clearTimeout(retry.current);
       retry.current = null;
     }
-    setLoading(true);
+    const cached = keyRef.current ? cache.get(keyRef.current) : undefined;
+    if (cached) {
+      setData(cached.data as T);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    setRefreshing(true);
     fetcherRef
       .current()
       .then((d) => {
@@ -75,6 +130,7 @@ export function useResource<T>(
           retryCount.current = 0;
           setData(d);
           setError(null);
+          if (keyRef.current) cache.set(keyRef.current, { data: d, at: Date.now() });
         }
       })
       .catch((e: unknown) => {
@@ -84,7 +140,10 @@ export function useResource<T>(
         }
       })
       .finally(() => {
-        if (id === reqId.current) setLoading(false);
+        if (id === reqId.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       });
   }, [scheduleRetry]);
   loadRef.current = load;
@@ -93,6 +152,29 @@ export function useResource<T>(
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
+
+  // Subscribe to optimistic cache mutations for this key.
+  useEffect(() => {
+    if (!key) return;
+    const fn = () => {
+      const e = cache.get(key);
+      if (e) {
+        setData(e.data as T);
+        setLoading(false);
+      }
+    };
+    let set = listeners.get(key);
+    if (!set) {
+      set = new Set();
+      listeners.set(key, set);
+    }
+    set.add(fn);
+    return () => {
+      const cur = listeners.get(key);
+      cur?.delete(fn);
+      if (cur && cur.size === 0) listeners.delete(key);
+    };
+  }, [key]);
 
   // Always listen for `resync`: the server sends it on every SSE connect/reconnect, which is
   // exactly when a previously failed fetch should be retried.
@@ -120,5 +202,5 @@ export function useResource<T>(
     };
   }, []);
 
-  return { data, error, loading, refresh: load };
+  return { data, error, loading, refreshing, refresh: load };
 }

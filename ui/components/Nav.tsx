@@ -2,13 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import {
+  IconItems,
+  IconRuns,
+  IconSettings,
+  IconSources,
+  IconToday,
+} from "./Icons";
 
 const NAV = [
-  { href: "/", label: "Today" },
-  { href: "/sources", label: "Sources" },
-  { href: "/items", label: "Items" },
-  { href: "/runs", label: "Runs" },
-  { href: "/settings", label: "Settings" },
+  { href: "/", label: "Today", Icon: IconToday },
+  { href: "/sources", label: "Sources", Icon: IconSources },
+  { href: "/items", label: "Items", Icon: IconItems },
+  { href: "/runs", label: "Runs", Icon: IconRuns },
+  { href: "/settings", label: "Settings", Icon: IconSettings },
 ];
 
 export function Nav() {
@@ -16,23 +23,26 @@ export function Nav() {
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
   return (
-    <nav className="flex flex-1 flex-wrap items-center gap-1">
-      {NAV.map((item) => {
-        const active = isActive(item.href);
+    <nav className="flex items-center gap-1 overflow-x-auto md:flex-col md:items-stretch md:gap-0.5 md:overflow-visible">
+      {NAV.map(({ href, label, Icon }) => {
+        const active = isActive(href);
         return (
           <Link
-            key={item.href}
-            href={item.href}
-            className={`relative rounded-lg px-3 py-1.5 text-sm transition ${
+            key={href}
+            href={href}
+            prefetch
+            aria-current={active ? "page" : undefined}
+            className={`group flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-colors ${
               active
-                ? "bg-accent/12 font-medium text-accent"
-                : "text-mist-dim hover:bg-ink-800/70 hover:text-mist"
+                ? "bg-canvas font-semibold text-ink"
+                : "font-medium text-muted hover:bg-canvas/70 hover:text-ink"
             }`}
           >
-            {item.label}
-            {active ? (
-              <span className="absolute inset-x-3 -bottom-[9px] h-px bg-accent shadow-[0_0_12px_rgba(255,180,84,0.9)]" />
-            ) : null}
+            <Icon
+              size={17}
+              className={active ? "text-accent" : "text-faint group-hover:text-muted"}
+            />
+            {label}
           </Link>
         );
       })}

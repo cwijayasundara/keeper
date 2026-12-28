@@ -4,8 +4,12 @@ export function formatSimTime(ms: number | null | undefined): string {
   return `${iso.slice(0, 10)} ${iso.slice(11, 19)}`;
 }
 
-export function Time({ ms }: { ms: number | null | undefined }) {
-  return <span className="font-mono text-xs text-mist-dim">{formatSimTime(ms)}</span>;
+export function Time({ ms, className = "" }: { ms: number | null | undefined; className?: string }) {
+  return (
+    <span className={`font-mono text-[11px] tracking-tight text-faint ${className}`}>
+      {formatSimTime(ms)}
+    </span>
+  );
 }
 
 export function shortId(id: string | null | undefined): string {

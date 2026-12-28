@@ -302,31 +302,37 @@ fn render_markdown(
 }
 
 const STYLE: &str = r#"
-:root { color-scheme: dark; }
+:root { color-scheme: light; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #0b0f17; color: #e6ebf2; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-.wrap { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
-.mast { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 2px solid #ffb454; padding-bottom: 10px; margin-bottom: 26px; }
-.brand { font-weight: 800; letter-spacing: .18em; font-size: 13px; color: #ffb454; text-transform: uppercase; }
-.date { font-size: 12px; color: #8b98ab; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-h1 { font-size: 30px; line-height: 1.2; margin: 0 0 10px; letter-spacing: -.01em; }
-.intro { color: #b7c2d0; font-size: 16px; margin: 0 0 26px; }
-h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .14em; color: #ffb454; margin: 28px 0 12px; }
-.story { border: 1px solid #1d2635; background: #111826; border-radius: 12px; padding: 14px 16px; margin: 0 0 10px; }
-.story .rank { display: inline-block; min-width: 22px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #ffb454; font-size: 13px; }
-.story a { color: #e6ebf2; font-weight: 650; text-decoration: none; }
-.story a:hover { text-decoration: underline; }
-.story .title { font-weight: 650; }
-.meta { font-size: 12px; color: #8b98ab; margin-top: 4px; }
-.blurb { color: #c6d0dd; margin: 8px 0 0; font-size: 15px; }
+body { margin: 0; background: #ffffff; color: #1d1d1f; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 720px; margin: 0 auto; padding: 22px 24px 44px; }
+.mast { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; margin-bottom: 20px; border-bottom: 1px solid #e5e5ea; }
+.brandmark { display: flex; align-items: center; gap: 10px; }
+.k { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 7px; background: #e0362c; color: #fff; font-weight: 800; font-size: 13px; }
+.brand { font-weight: 700; font-size: 12px; letter-spacing: .15em; color: #1d1d1f; text-transform: uppercase; }
+.date { font-size: 11.5px; color: #86868b; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+h1 { font-family: "New York", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-size: 36px; line-height: 1.12; margin: 0 0 12px; letter-spacing: -.015em; color: #1d1d1f; }
+.intro { color: #424245; font-size: 17px; line-height: 1.55; margin: 0 0 24px; }
+h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .14em; color: #e0362c; margin: 28px 0 6px; padding-top: 18px; border-top: 1px solid #e5e5ea; font-weight: 700; }
+h2:first-of-type { margin-top: 8px; }
+.story { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 4px; padding: 16px 0; border-bottom: 1px solid #e5e5ea; }
+.story.norank { grid-template-columns: minmax(0, 1fr); }
+.story .rank { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #e0362c; font-size: 12px; font-weight: 700; padding-top: 4px; letter-spacing: .02em; }
+.story a, .story .title { color: #1d1d1f; font-weight: 700; font-size: 20px; line-height: 1.28; letter-spacing: -.01em; text-decoration: none; }
+.story a:hover { color: #0066cc; text-decoration: underline; text-underline-offset: 3px; }
+.meta { font-size: 10.5px; font-weight: 600; color: #e0362c; text-transform: uppercase; letter-spacing: .1em; margin-top: 6px; }
+.blurb { color: #424245; margin: 8px 0 0; font-size: 15px; line-height: 1.55; }
 .also { list-style: none; padding: 0; margin: 0; }
-.also li { padding: 8px 0; border-bottom: 1px solid #1a2231; font-size: 15px; }
-.also a { color: #dbe3ee; text-decoration: none; }
-.also a:hover { text-decoration: underline; }
-.also .src { color: #8b98ab; font-size: 12px; margin-left: 6px; }
-footer { margin-top: 34px; padding-top: 14px; border-top: 1px solid #1d2635; color: #7c8a9e; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.quiet { padding: 22px; border: 1px dashed #2a3648; border-radius: 12px; color: #b7c2d0; }
-@media print { body { background: #fff; color: #111; } .story { border-color: #ddd; background: #fff; } .story a, .also a { color: #111; } h2, .brand { color: #8a5a00; } .mast { border-color: #8a5a00; } .intro, .blurb, .meta, .also .src, footer { color: #444; } }
+.also li { padding: 11px 0; border-bottom: 1px solid #e5e5ea; font-size: 15px; line-height: 1.4; }
+.also li:last-child { border-bottom: 0; }
+.also a { color: #1d1d1f; font-weight: 600; text-decoration: none; }
+.also a:hover { color: #0066cc; text-decoration: underline; text-underline-offset: 3px; }
+.also .title { font-weight: 600; color: #1d1d1f; }
+.also .src { color: #86868b; font-size: 11px; font-weight: 500; margin-left: 8px; text-transform: uppercase; letter-spacing: .06em; }
+.quiet { padding: 30px 24px; background: #f5f5f7; border-radius: 16px; color: #6e6e73; font-size: 16px; text-align: center; }
+footer { margin-top: 32px; padding-top: 14px; border-top: 1px solid #e5e5ea; color: #86868b; font-size: 11.5px; }
+@media (max-width: 560px) { .wrap { padding: 16px 16px 32px; } .mast { gap: 8px; } .brand { font-size: 10.5px; letter-spacing: .1em; white-space: nowrap; } .date { font-size: 10px; } h1 { font-size: 26px; line-height: 1.16; } h2 { margin: 22px 0 4px; padding-top: 14px; } .story { grid-template-columns: 28px minmax(0, 1fr); padding: 14px 0; } .story.norank { grid-template-columns: minmax(0, 1fr); } .story a, .story .title { font-size: 17.5px; } .blurb { font-size: 14.5px; } }
+@media print { body { background: #fff; color: #111; } .wrap { padding: 0; max-width: none; } a { color: #111 !important; } .story, .also li, h2 { break-inside: avoid; } }
 "#;
 
 fn render_html(
@@ -374,10 +380,21 @@ fn render_html(
                     ),
                     None => format!("<span class=\"title\">{title}</span>"),
                 };
-                let rank = row
-                    .rank
-                    .map(|r| format!("<span class=\"rank\">{r:02}</span> "))
-                    .unwrap_or_default();
+                let rank_html = match row.rank {
+                    Some(r) => format!("<div class=\"rank\">{r:02}</div>"),
+                    None => String::new(),
+                };
+                let story_class = if row.rank.is_some() {
+                    "story"
+                } else {
+                    "story norank"
+                };
+                // In the deterministic fallback the section heading is already the source name.
+                let meta_html = if src == g.title {
+                    String::new()
+                } else {
+                    format!("<div class=\"meta\">{}</div>", esc(src))
+                };
                 let blurb = row
                     .blurb
                     .as_deref()
@@ -385,13 +402,13 @@ fn render_html(
                     .map(|b| format!("<p class=\"blurb\">{}</p>", esc(b)))
                     .unwrap_or_default();
                 body.push_str(&format!(
-                    "<div class=\"story\"><div>{rank}{link}</div><div class=\"meta\">{src}</div>{blurb}</div>"
+                    "<article class=\"{story_class}\">{rank_html}<div class=\"storybody\"><div>{link}</div>{meta_html}{blurb}</div></article>"
                 ));
             }
         }
     }
     format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Keeper Daily — {date}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n<div class=\"wrap\">\n<div class=\"mast\"><span class=\"brand\">Keeper Daily</span><span class=\"date\">{date}</span></div>\n<h1>{headline}</h1>\n{body}\n<footer>{n_items} new item(s) · {sources} source(s) · generated by {by}</footer>\n</div>\n</body>\n</html>\n",
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Keeper Daily — {date}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n<div class=\"wrap\">\n<div class=\"mast\"><div class=\"brandmark\"><span class=\"k\">K</span><span class=\"brand\">Keeper Daily</span></div><span class=\"date\">{date}</span></div>\n<h1>{headline}</h1>\n{body}\n<footer>{n_items} new item(s) · {sources} source(s) · generated by {by}</footer>\n</div>\n</body>\n</html>\n",
         date = esc(input.date),
         headline = esc(headline),
         sources = input.source_names.len(),

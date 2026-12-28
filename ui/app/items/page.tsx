@@ -3,31 +3,103 @@
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/Badge";
 import { Time } from "@/components/Time";
+import { IconCheck, IconInbox, IconSearch } from "@/components/Icons";
 import {
-  InlineError,
+  Monogram,
   PageHeader,
   Panel,
-  btnSecondary,
+  Segmented,
+  Skeleton,
   btnSmall,
   inputCls,
   selectCls,
 } from "@/components/ui";
+import { InlineError } from "@/components/ui";
 import {
+  friendlyError,
   getNewsItems,
   getSources,
   markAllRead,
   setItemRead,
-  friendlyError,
 } from "@/lib/api";
-import { useResource } from "@/lib/useResource";
-import type { NewsItemView, Source } from "@/lib/types";
+import { mutateCache, useResource } from "@/lib/useResource";
+import type { ItemsResponse, NewsItemView, Source } from "@/lib/types";
 
 function isHttp(url: string): boolean {
   return /^https?:\/\//i.test(url);
 }
 
+function ItemRow({
+  it,
+  busy,
+  last,
+  onToggle,
+}: {
+  it: NewsItemView;
+  busy: boolean;
+  last: boolean;
+  onToggle: (it: NewsItemView) => void;
+}) {
+  const unread = it.read_at === null;
+  return (
+    <article
+      className={`flex gap-3.5 px-5 py-4 transition-colors hover:bg-surface-2/70 sm:gap-4 ${
+        last ? "" : "border-b border-line"
+      }`}
+    >
+      <Monogram name={it.source_name || "?"} />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] font-semibold uppercase tracking-[0.12em]">
+          <span className={unread ? "text-accent" : "text-muted"}>{it.source_name || "Unknown"}</span>
+          <span className="text-line-strong">·</span>
+          <Time ms={it.first_seen_at} className="uppercase tracking-normal" />
+          {it.published_at ? (
+            <>
+              <span className="text-line-strong">·</span>
+              <span className="text-faint normal-case tracking-normal">published <Time ms={it.published_at} /></span>
+            </>
+          ) : null}
+          {it.author ? (
+            <span className="text-faint normal-case tracking-normal">by {it.author}</span>
+          ) : null}
+        </div>
+        {isHttp(it.url) ? (
+          <a
+            href={it.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`mt-1 block text-[17px] font-semibold leading-snug tracking-[-0.01em] decoration-ink/25 underline-offset-4 hover:text-blue hover:underline ${
+              unread ? "text-ink" : "text-muted"
+            }`}
+          >
+            {it.title}
+          </a>
+        ) : (
+          <span className={`mt-1 block text-[17px] font-semibold leading-snug ${unread ? "text-ink" : "text-muted"}`}>
+            {it.title}
+          </span>
+        )}
+        {it.summary ? (
+          <p className="mt-1 line-clamp-2 text-[13.5px] leading-relaxed text-muted">{it.summary}</p>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-start gap-2 self-start">
+        <button
+          disabled={busy}
+          onClick={() => onToggle(it)}
+          className={`${btnSmall} ${unread ? "" : "border-transparent bg-transparent text-muted"}`}
+          title={unread ? "Mark as read" : "Mark as unread"}
+        >
+          <IconCheck size={13} />
+          <span className="hidden sm:inline">{unread ? "Mark read" : "Read"}</span>
+        </button>
+      </div>
+    </article>
+  );
+}
+
 export default function ItemsPage() {
-  const sources = useResource(getSources, ["source_changed", "resync"]);
+  const sources = useResource(getSources, ["source_changed", "resync"], [], "sources");
   const [sourceId, setSourceId] = useState("");
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -40,6 +112,7 @@ export default function ItemsPage() {
     return () => clearTimeout(t);
   }, [query]);
 
+  const itemsKey = `items:${sourceId}:${debounced.trim()}:${unreadOnly ? "1" : "0"}`;
   const items = useResource(
     () =>
       getNewsItems({
@@ -50,19 +123,41 @@ export default function ItemsPage() {
       }),
     ["news_items_added", "news_item_read", "source_changed", "digest_published", "resync"],
     [sourceId, debounced, unreadOnly],
+    itemsKey,
   );
 
   const sourceList: Source[] = sources.data?.sources ?? [];
   const rows: NewsItemView[] = items.data?.items ?? [];
+  const unreadTotal = items.data?.unread_total ?? 0;
+
+  function applyRead(id: number, read: boolean) {
+    mutateCache<ItemsResponse>(itemsKey, (prev) => {
+      if (!prev) return prev;
+      let delta = 0;
+      const nextItems = prev.items
+        .map((it) => {
+          if (it.id !== id || (it.read_at !== null) === read) return it;
+          delta += read ? -1 : 1;
+          return { ...it, read_at: read ? Date.now() : null };
+        })
+        .filter((it) => !(unreadOnly && read));
+      return {
+        items: nextItems,
+        unread_total: Math.max(0, prev.unread_total + delta),
+      };
+    });
+  }
 
   async function toggleRead(it: NewsItemView) {
+    const read = it.read_at === null;
     setBusyId(it.id);
     setErr(null);
+    applyRead(it.id, read);
     try {
-      await setItemRead(it.id, it.read_at === null);
-      items.refresh();
+      await setItemRead(it.id, read);
     } catch (e) {
       setErr(friendlyError(e));
+      items.refresh();
     } finally {
       setBusyId(null);
     }
@@ -70,129 +165,136 @@ export default function ItemsPage() {
 
   async function readAll() {
     setErr(null);
+    const before = items.data;
+    mutateCache<ItemsResponse>(itemsKey, (prev) => {
+      if (!prev) return prev;
+      const itemsNext = unreadOnly
+        ? []
+        : prev.items.map((it) => ({ ...it, read_at: it.read_at ?? Date.now() }));
+      return { items: itemsNext, unread_total: 0 };
+    });
     try {
       await markAllRead(sourceId || undefined);
-      items.refresh();
       sources.refresh();
+      void before;
     } catch (e) {
       setErr(friendlyError(e));
+      items.refresh();
     }
   }
 
   return (
-    <div>
+    <div className="rise">
       <PageHeader
+        eyebrow="Feed"
         title="Items"
-        subtitle="Everything Keeper has extracted from your sources, newest first."
+        subtitle="Every story Keeper has collected from your sources, newest first."
         meta={
-          <>
-            <Badge tone="blue">{items.data?.unread_total ?? 0} unread</Badge>
-            <button onClick={readAll} className={btnSecondary} disabled={(items.data?.unread_total ?? 0) === 0}>
-              Mark all read{sourceId ? " (source)" : ""}
-            </button>
-          </>
+          <Badge tone={unreadTotal > 0 ? "red" : "gray"} dot={unreadTotal > 0}>
+            {unreadTotal} unread
+          </Badge>
         }
       />
 
-      {err ? <div className="mb-3"><InlineError>{err}</InlineError></div> : null}
-      {items.error ? <div className="mb-3"><InlineError>{items.error}</InlineError></div> : null}
-
-      <Panel>
-        <div className="grid gap-3 md:grid-cols-4">
-          <label className="block md:col-span-1">
-            <span className="mb-1 block text-xs text-mist-dim">Source</span>
-            <select
-              className={selectCls}
-              value={sourceId}
-              onChange={(e) => setSourceId(e.target.value)}
-            >
-              <option value="">All sources</option>
-              {sourceList.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block md:col-span-2">
-            <span className="mb-1 block text-xs text-mist-dim">Search titles & summaries</span>
-            <input
-              className={inputCls}
-              placeholder="e.g. model, rust, release…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          <label className="flex items-end gap-2 pb-2 text-sm text-mist-dim">
-            <input
-              type="checkbox"
-              checked={unreadOnly}
-              onChange={(e) => setUnreadOnly(e.target.checked)}
-            />
-            Unread only
-          </label>
+      {err ? (
+        <div className="mb-4">
+          <InlineError>{err}</InlineError>
         </div>
-      </Panel>
+      ) : null}
+      {items.error ? (
+        <div className="mb-4">
+          <InlineError>{items.error}</InlineError>
+        </div>
+      ) : null}
 
-      <div className="mt-4 space-y-2">
-        {rows.length === 0 && !items.loading ? (
-          <Panel>
-            <p className="text-sm text-mist-dim">
-              No items match. Try clearing filters, or poll a source from the Sources page.
-            </p>
-          </Panel>
-        ) : null}
-        {rows.map((it) => (
-          <Panel key={it.id} bodyClassName="p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  {it.read_at === null ? (
-                    <span className="h-1.5 w-1.5 rounded-full bg-accent" title="unread" />
-                  ) : null}
-                  {isHttp(it.url) ? (
-                    <a
-                      href={it.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`text-sm font-medium hover:underline ${
-                        it.read_at ? "text-mist-dim hover:text-mist" : "text-mist hover:text-accent"
-                      }`}
-                    >
-                      {it.title}
-                    </a>
-                  ) : (
-                    <span className="text-sm font-medium text-mist">{it.title}</span>
-                  )}
-                  <Badge>{it.source_name}</Badge>
-                  {it.read_at ? <Badge tone="gray">read</Badge> : <Badge tone="amber">new</Badge>}
-                </div>
-                {it.summary ? (
-                  <p className="mt-1 text-xs leading-relaxed text-mist-dim">{it.summary}</p>
-                ) : null}
-                <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-mist-faint">
-                  <span>
-                    first seen <Time ms={it.first_seen_at} />
-                  </span>
-                  {it.published_at ? (
-                    <span>
-                      published <Time ms={it.published_at} />
-                    </span>
-                  ) : null}
-                  {it.author ? <span>by {it.author}</span> : null}
+      <div className="mb-4 flex flex-wrap items-center gap-2.5 rounded-2xl border border-line bg-surface p-3 shadow-card">
+        <div className="relative min-w-[180px] flex-1">
+          <IconSearch
+            size={16}
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint"
+          />
+          <input
+            className={`${inputCls} rounded-full py-2 pl-10`}
+            placeholder="Search titles and summaries…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        <div className="w-[180px] shrink-0">
+          <select
+            className={`${selectCls} rounded-full py-2`}
+            value={sourceId}
+            onChange={(e) => setSourceId(e.target.value)}
+            aria-label="Filter by source"
+          >
+            <option value="">All sources</option>
+            {sourceList.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <Segmented
+          value={unreadOnly ? "unread" : "all"}
+          onChange={(v) => setUnreadOnly(v === "unread")}
+          options={[
+            { value: "all", label: "All" },
+            { value: "unread", label: "Unread" },
+          ]}
+        />
+        <div className="ml-auto shrink-0">
+        <button
+          onClick={readAll}
+          disabled={unreadTotal === 0}
+          className={`${btnSmall} ml-auto`}
+          title={sourceId ? "Mark all from this source read" : "Mark everything read"}
+        >
+          <IconCheck size={13} /> Mark all read
+        </button>
+        </div>
+      </div>
+
+      <Panel bodyClassName="p-0">
+        {items.loading && !items.data ? (
+          <div className="divide-y divide-line">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="flex gap-4 px-5 py-4">
+                <Skeleton className="h-9 w-9 rounded-full" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-2.5 w-36" />
+                  <Skeleton className="h-4 w-4/5" />
+                  <Skeleton className="h-3 w-2/3" />
                 </div>
               </div>
-              <button
-                disabled={busyId === it.id}
-                onClick={() => toggleRead(it)}
-                className={btnSmall}
-              >
-                {busyId === it.id ? "…" : it.read_at ? "Mark unread" : "Mark read"}
-              </button>
+            ))}
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="p-5">
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-surface-2 px-6 py-12 text-center">
+              <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-canvas text-muted">
+                <IconInbox size={20} />
+              </div>
+              <p className="text-sm font-medium text-ink">Nothing to show</p>
+              <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted">
+                {unreadOnly
+                  ? "You're all caught up — no unread items match these filters."
+                  : "No items match these filters. Try clearing the search, or poll a source from the Sources page."}
+              </p>
             </div>
-          </Panel>
-        ))}
-      </div>
+          </div>
+        ) : (
+          rows.map((it, i) => (
+            <ItemRow
+              key={it.id}
+              it={it}
+              busy={busyId === it.id}
+              last={i === rows.length - 1}
+              onToggle={toggleRead}
+            />
+          ))
+        )}
+      </Panel>
     </div>
   );
 }

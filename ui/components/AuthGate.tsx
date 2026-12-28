@@ -60,16 +60,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (phase === "open") return <>{children}</>;
   if (phase === "checking") {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-mist-faint">
-        Connecting to Keeper…
+      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-muted">
+        <span className="mr-2 pulse-dot text-accent" /> Connecting to Keeper…
       </div>
     );
   }
   const invalid = phase === "invalid";
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
+    <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
       <form
-        className="w-full max-w-md rounded-2xl border border-line/80 bg-ink-900/80 p-6 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.9)] backdrop-blur"
+        className="w-full max-w-md rounded-3xl border border-line bg-surface p-7 shadow-pop"
         onSubmit={(e) => {
           e.preventDefault();
           if (!draft.trim()) return;
@@ -77,15 +77,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
           window.location.reload();
         }}
       >
-        <div className="mb-1 flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-accent via-accent-soft to-rose text-sm font-black text-ink-950">
+        <div className="mb-4 flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-[15px] font-black text-white">
             K
           </span>
-          <h1 className="text-base font-semibold text-mist">Sign in to Keeper</h1>
+          <div>
+            <h1 className="text-[19px] font-bold tracking-tight text-ink">Sign in to Keeper</h1>
+            <p className="text-[11px] uppercase tracking-[0.14em] text-muted">Daily Brief</p>
+          </div>
         </div>
-        <p className="mb-4 mt-2 text-xs leading-relaxed text-mist-dim">
+        <p className="mb-4 text-xs leading-relaxed text-muted">
           This instance requires an API token. Paste a token configured in{" "}
-          <code className="rounded bg-ink-800 px-1 py-0.5 font-mono text-[11px] text-accent">
+          <code className="rounded-md bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-ink">
             KEEPER_AUTH_TOKENS
           </code>{" "}
           (format <code className="font-mono text-[11px]">token:actor:role</code>).
@@ -99,9 +102,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
           className={`${inputCls} font-mono`}
         />
         {invalid ? (
-          <p className="mt-2 text-xs text-rose">That token was rejected by the server — try another.</p>
+          <p className="mt-2 text-xs text-red">That token was rejected by the server — try another.</p>
         ) : null}
-        <div className="mt-3 flex items-center gap-2">
+        <div className="mt-4 flex items-center gap-2">
           <button type="submit" disabled={!draft.trim()} className={btnPrimary}>
             Continue
           </button>
@@ -118,16 +121,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
             </button>
           ) : null}
         </div>
-        <p className="mt-4 text-[11px] text-mist-faint">
+        <p className="mt-4 text-[11px] leading-relaxed text-faint">
           The token is kept in this browser&apos;s localStorage and sent as{" "}
-          <code className="font-mono">Authorization: Bearer</code> (and <code className="font-mono">?token=</code> for SSE).
+          <code className="font-mono">Authorization: Bearer</code> (and{" "}
+          <code className="font-mono">?token=</code> for SSE).
         </p>
       </form>
     </div>
   );
 }
 
-/** Small header control to forget the stored token. Renders only when one is present. */
+/** Small sidebar control to forget the stored token. Renders only when one is present. */
 export function SignOut() {
   const [hasToken, setHasToken] = useState(false);
   useEffect(() => {
@@ -136,14 +140,14 @@ export function SignOut() {
   if (!hasToken) return null;
   return (
     <button
-      className="rounded-full border border-line/80 bg-ink-900/80 px-2.5 py-1 text-[11px] text-mist-dim hover:text-mist"
+      className="text-[11px] font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
       onClick={() => {
         clearToken();
         window.location.reload();
       }}
       title="Forget the stored API token"
     >
-      sign out
+      Sign out
     </button>
   );
 }

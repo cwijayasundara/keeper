@@ -11,7 +11,7 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
     const tok = match[0];
     if (tok.startsWith("**")) {
       out.push(
-        <strong key={`${keyPrefix}-b${i++}`} className="font-semibold text-mist">
+        <strong key={`${keyPrefix}-b${i++}`} className="font-semibold text-ink">
           {tok.slice(2, -2)}
         </strong>,
       );
@@ -19,7 +19,7 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
       out.push(
         <code
           key={`${keyPrefix}-c${i++}`}
-          className="rounded bg-ink-800 px-1 py-0.5 font-mono text-[0.85em] text-accent"
+          className="rounded-md bg-canvas px-1.5 py-0.5 font-mono text-[0.85em] text-accent-ink"
         >
           {tok.slice(1, -1)}
         </code>,
@@ -64,7 +64,7 @@ export function Markdown({ text, className = "" }: { text: string; className?: s
       flushBullets();
       const content = line.replace(/^#{1,6}\s+/, "");
       blocks.push(
-        <p key={`h${blocks.length}`} className="pt-1 text-sm font-semibold text-mist">
+        <p key={`h${blocks.length}`} className="pt-1 text-sm font-semibold text-ink">
           {inline(content, `h${blocks.length}`)}
         </p>,
       );
@@ -81,5 +81,5 @@ export function Markdown({ text, className = "" }: { text: string; className?: s
   }
   flushPara();
   flushBullets();
-  return <div className={`space-y-2 text-sm text-mist-dim ${className}`}>{blocks}</div>;
+  return <div className={`space-y-2 text-sm text-ink-2 ${className}`}>{blocks}</div>;
 }

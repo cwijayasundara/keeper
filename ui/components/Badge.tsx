@@ -1,21 +1,30 @@
 import type { ReactNode } from "react";
 
 const TONES: Record<string, string> = {
-  gray: "border-line bg-ink-800/70 text-mist-dim",
-  green: "border-mint/30 bg-mint/10 text-mint",
-  amber: "border-accent/35 bg-accent/10 text-accent",
-  red: "border-rose/35 bg-rose/10 text-rose",
-  blue: "border-sky/30 bg-sky/10 text-sky",
-  violet: "border-violet/30 bg-violet/10 text-violet",
+  gray: "border-line bg-surface-2 text-muted",
+  green: "border-green/20 bg-green-soft text-green",
+  amber: "border-amber/20 bg-amber-soft text-amber",
+  red: "border-red/20 bg-red-soft text-red",
+  blue: "border-blue/20 bg-blue-soft text-blue",
+  violet: "border-violet/20 bg-violet-soft text-violet",
 };
 
 export type Tone = keyof typeof TONES;
 
-export function Badge({ tone = "gray", children }: { tone?: Tone; children: ReactNode }) {
+export function Badge({
+  tone = "gray",
+  dot = false,
+  children,
+}: {
+  tone?: Tone;
+  dot?: boolean;
+  children: ReactNode;
+}) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium tracking-wide ${TONES[tone] ?? TONES.gray}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-5 ${TONES[tone] ?? TONES.gray}`}
     >
+      {dot ? <span className="h-1.5 w-1.5 rounded-full bg-current" /> : null}
       {children}
     </span>
   );
@@ -29,11 +38,12 @@ export function toneForStatus(status: string | null | undefined): Tone {
     case "messaged":
     case "approved":
     case "active":
+    case "live":
+      return "green";
     case "quiet":
     case "cancelled":
     case "interrupted":
-    case "live":
-      return "green";
+      return "gray";
     case "deferred":
     case "pending":
     case "running":
