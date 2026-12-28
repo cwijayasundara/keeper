@@ -10,6 +10,7 @@ Writes docs/perf/2026-12-28-micro.json.
 from __future__ import annotations
 
 import json
+import os
 import statistics
 import subprocess
 import sys
@@ -89,6 +90,31 @@ def main() -> int:
         st.finish_run(b.run_id, "done", "messaged", None, 1, 1, 8, 1, int(time.time() * 1000), [e["id"] for e in b.events])
         claim_finish.append((time.perf_counter() - t0) * 1000)
     out["python_sqlite_claim_persist_finish_ms"] = {"p50_ms": round(statistics.median(claim_finish), 2), "p95_ms": round(p50(claim_finish, 0.95), 2)}
+
+    # free-threaded 3.15: in-process Deep Agents invoke (same measurement, GIL off)
+    try:
+        code = (
+            "import asyncio, json, statistics, time, sys\n"
+            "from deepagents_ref.agent import DeepAgentHarness\n"
+            "from deepagents_ref.models import MockChatModel\n"
+            "h = DeepAgentHarness(MockChatModel())\n"
+            "async def b():\n"
+            "    lat=[]\n"
+            "    for i in range(60):\n"
+            "        t0=time.perf_counter(); await h.run(f'x{i}','hello'); lat.append((time.perf_counter()-t0)*1000)\n"
+            "    return lat\n"
+            "lat=asyncio.run(b())\n"
+            "print(json.dumps({'p50_ms': round(statistics.median(lat),2), 'p95_ms': round(sorted(lat)[int(len(lat)*0.95)-1],2), 'gil_enabled': sys._is_gil_enabled()}))\n"
+        )
+        ft_raw = subprocess.check_output(
+            [str(REPO / "bench/deepagents_ref/.venv-ft/bin/python"), "-c", code], text=True,
+            cwd=str(REPO / "bench/deepagents_ref"),
+            env={**os.environ, "PYTHONPATH": str(REPO / "bench/deepagents_ref/shims")},
+        )
+        out_ft = json.loads(ft_raw.strip().splitlines()[-1])
+        out["python_ft_deepagents_invoke_mock_ms"] = out_ft
+    except Exception as e:  # noqa: BLE001
+        out["python_ft_deepagents_invoke_mock_ms"] = {"error": str(e)}
 
     # Rust in-process runner micro-benchmark (examples/runbench)
     runbench = REPO / "target/release/examples/runbench"

@@ -14,5 +14,6 @@
 
 # python comparison reference
 bench/deepagents_ref/.venv
+bench/deepagents_ref/.venv-ft
 __pycache__/
 bench/fixtures/site/

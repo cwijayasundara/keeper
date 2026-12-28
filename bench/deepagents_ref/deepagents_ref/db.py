@@ -56,26 +56,43 @@ class Batch:
 
 
 class Store:
+    """SQLite store safe for asyncio workers *and* OS threads.
+
+    Each thread gets its own connection (WAL readers run in parallel); writers still
+    serialize on one process-wide lock + BEGIN IMMEDIATE, exactly like Keeper's write
+    guard. `threads` (multithreaded executor) and `asyncio` share this store.
+    """
+
     def __init__(self, path: str | Path):
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = str(path)
         self._lock = threading.Lock()
-        self._db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
-        self._db.row_factory = sqlite3.Row
-        self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.execute("PRAGMA synchronous=NORMAL")
-        self._db.execute("PRAGMA busy_timeout=2000")
-        self._db.execute("PRAGMA foreign_keys=ON")
-        self._db.execute("PRAGMA cache_size=-16384")
-        self._db.executescript(SCHEMA)
+        self._conns: list[sqlite3.Connection] = []
+        self._local = threading.local()
+        self._conn().executescript(SCHEMA)
+
+    def _conn(self) -> sqlite3.Connection:
+        c = getattr(self._local, "conn", None)
+        if c is None:
+            c = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+            c.row_factory = sqlite3.Row
+            c.execute("PRAGMA journal_mode=WAL")
+            c.execute("PRAGMA synchronous=NORMAL")
+            c.execute("PRAGMA busy_timeout=2000")
+            c.execute("PRAGMA foreign_keys=ON")
+            c.execute("PRAGMA cache_size=-16384")
+            self._local.conn = c
+            with self._lock:
+                self._conns.append(c)
+        return c
 
     # -- helpers ---------------------------------------------------------
     def _w(self):
-        return _Write(self._db, self._lock)
+        return _Write(self._conn(), self._lock)
 
     def _q(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
-        return self._db.execute(sql, args).fetchall()
+        return self._conn().execute(sql, args).fetchall()
 
     # -- sessions & messages --------------------------------------------
     def create_session(self, title: str, now: Optional[int] = None) -> dict[str, Any]:

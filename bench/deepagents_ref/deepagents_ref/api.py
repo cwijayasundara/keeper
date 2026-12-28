@@ -28,6 +28,9 @@ def app_factory(store: Store, runtime: Runtime, model: Any, model_name: str, dat
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # bind the per-loop httpx client at startup (same warm cost as module import in
+        # single-loop mode; keeps the first poll request off the client-construction path)
+        updater._client()
         runtime.start()
         try:
             yield

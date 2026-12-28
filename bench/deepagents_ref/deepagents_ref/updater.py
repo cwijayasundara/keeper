@@ -25,11 +25,24 @@ TRACKING = {"fbclid", "gclid", "mc_cid", "mc_eid", "igshid", "ref_src", "ref"}
 NEWS_FETCH_MAX_BYTES = 12_000_000
 WINDOW_MS = 86_400_000
 MAX_ITEMS = 200
-CLIENT = httpx.AsyncClient(
-    timeout=httpx.Timeout(30.0),
-    follow_redirects=True,
-    headers={"User-Agent": "Keeper/0.1 (+https://github.com/)"},
-)
+# httpx clients are bound to the event loop that created them; the multithreaded runtime
+# runs a jobs loop in its own thread, so keep one client per running loop.
+_CLIENTS: dict[int, httpx.AsyncClient] = {}
+
+
+def _client() -> httpx.AsyncClient:
+    import asyncio
+
+    loop = asyncio.get_running_loop()
+    c = _CLIENTS.get(id(loop))
+    if c is None or c.is_closed:
+        c = httpx.AsyncClient(
+            timeout=httpx.Timeout(30.0),
+            follow_redirects=True,
+            headers={"User-Agent": "Keeper/0.1 (+https://github.com/)"},
+        )
+        _CLIENTS[id(loop)] = c
+    return c
 
 NEWS_EDITOR_SYSTEM = (
     "You are the editor of Keeper Daily, a concise daily news brief. You receive a list of new items "
@@ -232,7 +245,7 @@ def discover_feed_links(body: str, base_url: str) -> list[str]:
 # Polling
 # ---------------------------------------------------------------------------
 async def _fetch(url: str) -> tuple[int, bytes, str]:
-    resp = await CLIENT.get(url)
+    resp = await _client().get(url)
     body = resp.content
     if len(body) > NEWS_FETCH_MAX_BYTES:
         body = body[:NEWS_FETCH_MAX_BYTES]

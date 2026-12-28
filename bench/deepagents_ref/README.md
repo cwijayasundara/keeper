@@ -8,8 +8,14 @@ reference, not a supported product.
 - Same shared SQLite schema as `keeper-core` (sessions, messages, events, runs, steps, outbox)
   plus the update-checker tables (sources, news_items, digests), WAL + one process-wide write lock
 - Same durable pipeline: event inbox → claim transaction (one active run per session, run row
-  created in the claim) → N asyncio workers (notify wake-up + 100 ms tick) → steps/messages/
-  outbox → SSE stream with `resync` on connect
+  created in the claim) → N workers (notify wake-up + 100 ms tick) → steps/messages/outbox →
+  SSE stream with `resync` on connect
+- Two executors for the same platform code (`--executor`):
+  - `asyncio` (single event loop): N asyncio tasks, blocking `sqlite3` under a lock
+  - `threads` (default): N OS threads, each with its own event loop, compiled Deep Agents graph
+    and model client; per-thread SQLite connections with one serialized writer; the HTTP API
+    stays on uvicorn's loop. Runs on the free-threaded CPython 3.15 build (`python3.15t`, GIL off)
+    for real parallelism; readiness waits for every worker graph to be compiled.
 - The agent loop is a real `create_deep_agent(...)` graph (Deep Agents' default middleware,
   file/delegation tools and system prompt, LangGraph `InMemorySaver` keyed by session),
   compiled once and invoked per run. A LangChain callback counts model calls, tokens and
@@ -26,8 +32,15 @@ uv venv --python 3.15 .venv
 uv pip install --python .venv/bin/python deepagents==0.7.58 fastapi uvicorn \
   langchain-fireworks feedparser httpx
 
-# mock model (deterministic, no network)
+# mock model (deterministic, no network); --executor threads (default) or asyncio
 .venv/bin/python -m deepagents_ref serve --port 8810 --data-dir ./data-deepagents --provider mock --workers 4
+.venv/bin/python -m deepagents_ref serve --port 8810 --executor asyncio --provider mock
+
+# multithreaded arm on the free-threaded 3.15 interpreter (GIL off)
+uv venv --python 3.15t .venv-ft
+PYTHON_GIL=0 uv pip install --python .venv-ft/bin/python --no-deps -r <(uv pip freeze --python .venv/bin/python | grep -v '^meteorjson==')
+PYTHON_GIL=0 uv pip install --python .venv-ft/bin/python --no-deps langsmith==0.18.3 langgraph-sdk==0.4.17
+PYTHONPATH=shims PYTHON_GIL=0 .venv-ft/bin/python -m deepagents_ref serve --provider mock --executor threads
 # real model (reads FIREWORKS_API_KEY from the environment or the repo .env)
 .venv/bin/python -m deepagents_ref serve --port 8810 --data-dir ./data-deepagents --provider fireworks
 ```
@@ -64,3 +77,14 @@ Real model, 100 concurrent sessions (4 and 16 workers, 3 repeats each):
 `bench/deepagents_ref/.venv/bin/python bench/compare/real_run.py --count 100 --concurrency 100 --workers 4 --repeats 3`,
 same with `--workers 16`). Request-shape capture (tools, tokens, sampling, prompt size):
 `docs/perf/2026-12-28-real-model-request.json` via `bench/compare/probe_request.py`.
+Equal-request client probe (rig vs ChatFireworks, identical messages):
+`docs/perf/2026-12-28-equal-request-probe.json` via `bench/compare/provider_probe.py` +
+`examples/provider_probe.rs`.
+
+## Free-threaded 3.15 note
+
+`langgraph-sdk` imports `meteorjson`, a Rust/pyo3 JSON package that refuses to build on
+free-threaded CPython ("meteorjson does not support free-threaded Python"). The benchmark adds
+`shims/meteorjson.py` (stdlib `json` behind the small orjson-compatible surface used) on
+`PYTHONPATH` for the free-threaded venv only. It is a benchmark workaround, not a production
+recommendation.

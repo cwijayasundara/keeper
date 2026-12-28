@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 from typing import Any, Optional
 
@@ -10,28 +11,64 @@ from .agent import DeepAgentHarness
 from .db import TERMINAL, Store, now_ms
 
 
+def _offer(q: asyncio.Queue[str], frame: str) -> None:
+    try:
+        q.put_nowait(frame)
+    except asyncio.QueueFull:
+        pass
+
+
+def _offer_many(qs: list[asyncio.Queue[str]], frame: str) -> None:
+    for q in qs:
+        _offer(q, frame)
+
+
 class Hub:
-    """In-process SSE broadcast (bounded per-subscriber queues), same idea as Keeper's bus."""
+    """In-process SSE broadcast (bounded per-subscriber queues), same idea as Keeper's bus.
+
+    Safe to publish from OS worker threads: each subscriber's queue is fed on its own
+    event loop via `call_soon_threadsafe`.
+    """
 
     def __init__(self) -> None:
         self.seq = 0
-        self.subs: set[asyncio.Queue[str]] = set()
+        self.subs: dict[int, tuple[asyncio.AbstractEventLoop, asyncio.Queue[str]]] = {}
+        self._lock = threading.Lock()
 
     def subscribe(self) -> asyncio.Queue[str]:
         q: asyncio.Queue[str] = asyncio.Queue(maxsize=1024)
-        self.subs.add(q)
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            self.subs[id(q)] = (loop, q)
         return q
 
     def unsubscribe(self, q: asyncio.Queue[str]) -> None:
-        self.subs.discard(q)
+        with self._lock:
+            self.subs.pop(id(q), None)
 
     def publish(self, kind: str, payload: dict[str, Any]) -> None:
-        self.seq += 1
-        frame = f"event: {kind}\nid: {self.seq}\ndata: {json.dumps(payload, separators=(',', ':'))}\n\n"
-        for q in list(self.subs):
+        with self._lock:
+            self.seq += 1
+            seq = self.seq
+            subs = list(self.subs.values())
+        if not subs:
+            return
+        frame = f"event: {kind}\nid: {seq}\ndata: {json.dumps(payload, separators=(',', ':'))}\n\n"
+        # group subscribers by event loop: one cross-thread wake-up per loop per event
+        by_loop: dict[asyncio.AbstractEventLoop, list[asyncio.Queue[str]]] = {}
+        for loop, q in subs:
+            by_loop.setdefault(loop, []).append(q)
+        try:
+            current = asyncio.get_running_loop()
+        except RuntimeError:
+            current = None
+        for loop, qs in by_loop.items():
+            if loop is current:
+                _offer_many(qs, frame)
+                continue
             try:
-                q.put_nowait(frame)
-            except asyncio.QueueFull:
+                loop.call_soon_threadsafe(_offer_many, qs, frame)
+            except RuntimeError:
                 pass
 
 

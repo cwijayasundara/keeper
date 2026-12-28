@@ -9,6 +9,7 @@ from .api import app_factory
 from .db import Store
 from .models import DEFAULT_FIREWORKS_MODEL, create_chat_model
 from .worker import Runtime
+from .worker_mt import ThreadedRuntime
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -21,6 +22,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--provider", choices=["mock", "fireworks"], default="mock")
     s.add_argument("--model", default=None)
     s.add_argument("--workers", type=int, default=4)
+    s.add_argument("--executor", choices=["threads", "asyncio"], default="threads",
+                   help="worker model: OS threads (default; multithreaded, parallel on free-threaded 3.15) or the single-loop asyncio workers")
     args = p.parse_args(argv)
 
     if args.cmd != "serve":
@@ -28,8 +31,14 @@ def main(argv: list[str] | None = None) -> int:
     store = Store(f"{args.data_dir}/keeper.db")
     model = create_chat_model(args.provider, args.model)
     model_name = args.model or (DEFAULT_FIREWORKS_MODEL if args.provider == "fireworks" else "mock")
-    harness = DeepAgentHarness(model)
-    runtime = Runtime(store, harness, workers=args.workers)
+    if args.executor == "threads":
+        runtime = ThreadedRuntime(
+            store, lambda: create_chat_model(args.provider, args.model), model_name,
+            workers=args.workers, data_dir=args.data_dir,
+        )
+    else:
+        harness = DeepAgentHarness(model)
+        runtime = Runtime(store, harness, workers=args.workers)
     app = app_factory(store, runtime, model, model_name, args.data_dir)
 
     import uvicorn

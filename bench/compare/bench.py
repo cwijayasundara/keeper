@@ -36,6 +36,8 @@ KEEPER_BIN = REPO / "target/release/keeper"
 LOADTEST_BIN = REPO / "target/release/examples/loadtest"
 PY_DIR = REPO / "bench/deepagents_ref"
 PY_BIN = PY_DIR / ".venv/bin/python"
+PY_FT_BIN = PY_DIR / ".venv-ft/bin/python"
+PY_SHIMS = PY_DIR / "shims"
 FIXTURE_PORT = 8899
 FIXTURE_URL = f"http://127.0.0.1:{FIXTURE_PORT}"
 OUT_JSON = REPO / "docs/perf/2026-12-28-deepagents-comparison.json"
@@ -148,6 +150,15 @@ class Server:
                 "--news-seed-default-sources", "false", "--news-allow-private-hosts", "true",
                 "--run-workers", str(self.workers), *self.extra_rust,
             ]
+        elif self.impl == "python-mt":
+            # Python 3.15 free-threaded build, multithreaded worker pool (OS threads)
+            cmd = [
+                str(PY_FT_BIN), "-m", "deepagents_ref", "serve", "--port", str(self.port),
+                "--data-dir", str(self.data_dir), "--provider", self.provider, "--workers", str(self.workers),
+                "--executor", "threads",
+            ]
+            env["PYTHON_GIL"] = "0"
+            env["PYTHONPATH"] = str(PY_SHIMS) + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
         else:
             cmd = [
                 str(PY_BIN), "-m", "deepagents_ref", "serve", "--port", str(self.port),
@@ -325,7 +336,7 @@ def suite_load(results: dict[str, Any], impls: list[str], workers_list: list[int
     for impl in impls:
         for workers in workers_list:
             for scenario in ("http-post", "http-read", "e2e", "sse"):
-                if impl not in ("rust", "python"):
+                if impl not in ("rust", "python", "python-mt"):
                     continue
                 runs: list[dict[str, Any]] = []
                 for rep in range(repeats):
@@ -600,8 +611,8 @@ def suite_resources(results: dict[str, Any]) -> None:
     except Exception:
         deps = 0
     # cold start: 3 runs each, no data dir
-    cold = {"rust": [], "python": []}
-    for impl in ("rust", "python"):
+    cold: dict[str, list[float]] = {"rust": [], "python": [], "python-mt": []}
+    for impl in ("rust", "python", "python-mt"):
         for i in range(3):
             port = (PORT_RUST + 30 + i) if impl == "rust" else (PORT_PY + 30 + i)
             srv = Server(impl, REPO / f"data/bench-{impl}-cold-{i}", port, workers=4)
@@ -621,6 +632,12 @@ def suite_resources(results: dict[str, Any]) -> None:
             "runtime": (subprocess.run([str(KEEPER_BIN), "--version"], text=True, capture_output=True).stdout or "keeper 0.1.0").strip(),
             "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
         },
+        "python_mt": {
+            "cold_start_ms": cold["python-mt"],
+            "venv_mb": round(_dir_size_mb(PY_DIR / ".venv-ft"), 1),
+            "runtime": subprocess.check_output([str(PY_FT_BIN), "-V"], text=True).strip() + " (free-threaded)",
+            "executor": "threads",
+        },
         "python": {
             "venv_mb": round(py_venv, 1),
             "deps": deps,
@@ -637,16 +654,13 @@ def suite_real(results: dict[str, Any], impls: list[str], repeats: int = 3) -> N
     """Small real-model spot check: same provider/model/prompt on both sides.
     Runs the 8-call sequential loop `repeats` times (provider latency drifts between runs)."""
     n = int(os.environ.get("REAL_N", "8"))
-    rows: list[dict[str, Any]] = []
+    rows: dict[str, list[dict[str, Any]]] = {}
     for r in range(repeats):
         tmp: dict[str, Any] = {}
         suite_seq(tmp, impls, provider="fireworks", n=n)
-        by = {x["impl"]: x for x in tmp.get("sequential", [])}
-        if "rust" in by and "python" in by:
-            rows.append({
-                "run": r + 1,
-                "rust_p50_ms": by["rust"]["p50_ms"], "rust_p95_ms": by["rust"]["p95_ms"],
-                "python_p50_ms": by["python"]["p50_ms"], "python_p95_ms": by["python"]["p95_ms"],
+        for rec in tmp.get("sequential", []):
+            rows.setdefault(rec["impl"], []).append({
+                "run": r + 1, "p50_ms": rec["p50_ms"], "p95_ms": rec["p95_ms"],
             })
         results.setdefault("sequential", []).extend(tmp.get("sequential", []))
     results["sequential_real_repeats"] = rows
@@ -672,7 +686,11 @@ def merge_save(results: dict[str, Any]) -> None:
 
     for k, v in results.items():
         if k == "sequential_real_repeats":
-            existing[k] = v
+            cur = existing.get(k, {})
+            if isinstance(cur, dict) and isinstance(v, dict):
+                cur = dict(cur); cur.update(v); existing[k] = cur
+            else:
+                existing[k] = v
             continue
         if isinstance(v, list):
             old = existing.get(k, [])
@@ -695,6 +713,7 @@ def main() -> int:
     ap.add_argument("--count", type=int, default=1000)
     ap.add_argument("--seq-n", type=int, default=100)
     ap.add_argument("--repeats", type=int, default=3)
+    ap.add_argument("--provider", default="mock")
     args = ap.parse_args()
     impls = [s.strip() for s in args.impls.split(",")]
     workers_list = [int(s) for s in args.workers.split(",")]
@@ -704,7 +723,7 @@ def main() -> int:
     if args.suite in ("seq", "all"):
         suite_seq(results, impls, "mock", args.seq_n)
     if args.suite in ("updater", "all"):
-        suite_updater(results, impls, "mock")
+        suite_updater(results, impls, args.provider)
     if args.suite in ("resources", "all"):
         suite_resources(results)
     if args.suite in ("real", "all"):
