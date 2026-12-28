@@ -1,0 +1,250 @@
+//! Deterministic source polling: fetch → parse/discover → canonicalize → dedupe → store.
+use crate::bus::EventBus;
+use crate::db::Db;
+use crate::news::parse::{RawItem, discover_feed_links, extract_html_items, parse_feed};
+use crate::news::url::canonical;
+use crate::store::news_items::{self, NewNewsItem};
+use crate::store::sources::{self, Source};
+use crate::web::net::{FetchOptions, Page, fetch_with_options};
+use futures_util::stream::{self, StreamExt};
+use serde::Serialize;
+use serde_json::json;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PollOutcome {
+    pub source_id: String,
+    pub status: String,
+    pub new_items: usize,
+    pub error: Option<String>,
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        s.chars()
+            .take(max)
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+    }
+}
+
+async fn fetch_page(url: &str, allow_private: bool) -> Result<Page, String> {
+    let page = fetch_with_options(url, &[], FetchOptions { allow_private })
+        .await
+        .map_err(|e| e.to_string())?;
+    if page.status >= 400 {
+        return Err(format!("HTTP {}", page.status));
+    }
+    Ok(page)
+}
+
+fn detect_feed_kind(body: &str) -> &'static str {
+    if body.to_ascii_lowercase().contains("<feed") {
+        "atom"
+    } else {
+        "rss"
+    }
+}
+
+fn to_new_items(source_id: &str, base_url: &str, raw: Vec<RawItem>) -> Vec<NewNewsItem> {
+    raw.into_iter()
+        .filter_map(|r| {
+            let url = canonical(&r.url, Some(base_url))?;
+            let title = truncate(r.title.trim(), 300);
+            if title.is_empty() {
+                return None;
+            }
+            Some(NewNewsItem {
+                source_id: source_id.to_string(),
+                url,
+                title,
+                summary: r
+                    .summary
+                    .map(|s| truncate(s.trim(), 500))
+                    .filter(|s| !s.is_empty()),
+                author: r.author,
+                published_at: r.published_at,
+            })
+        })
+        .collect()
+}
+
+struct Collected {
+    raw: Vec<RawItem>,
+    base_url: String,
+    feed_url: Option<String>,
+    kind: Option<String>,
+}
+
+async fn collect(source: &Source, allow_private: bool) -> Result<Collected, String> {
+    if let Some(feed_url) = &source.feed_url {
+        let page = fetch_page(feed_url, allow_private).await?;
+        let feed = parse_feed(page.body.as_bytes()).ok_or("feed could not be parsed")?;
+        return Ok(Collected {
+            raw: feed.items,
+            base_url: page.url.clone(),
+            feed_url: None,
+            kind: Some(detect_feed_kind(&page.body).to_string()),
+        });
+    }
+    match source.kind.as_str() {
+        "rss" | "atom" => {
+            let page = fetch_page(&source.url, allow_private).await?;
+            let feed = parse_feed(page.body.as_bytes()).ok_or("feed could not be parsed")?;
+            Ok(Collected {
+                raw: feed.items,
+                base_url: page.url,
+                feed_url: None,
+                kind: None,
+            })
+        }
+        "html" => {
+            let page = fetch_page(&source.url, allow_private).await?;
+            let raw = extract_html_items(
+                &page.body,
+                &page.url,
+                source.item_selector.as_deref(),
+                source.include_pattern.as_deref(),
+                source.max_items.max(1) as usize,
+            );
+            Ok(Collected {
+                raw,
+                base_url: page.url,
+                feed_url: None,
+                kind: None,
+            })
+        }
+        _ => {
+            let page = fetch_page(&source.url, allow_private).await?;
+            if let Some(feed) = parse_feed(page.body.as_bytes()) {
+                return Ok(Collected {
+                    raw: feed.items,
+                    base_url: page.url.clone(),
+                    feed_url: None,
+                    kind: Some(detect_feed_kind(&page.body).to_string()),
+                });
+            }
+            for link in discover_feed_links(&page.body, &page.url)
+                .into_iter()
+                .take(3)
+            {
+                let Ok(feed_page) = fetch_page(&link, allow_private).await else {
+                    continue;
+                };
+                if let Some(feed) = parse_feed(feed_page.body.as_bytes()) {
+                    return Ok(Collected {
+                        raw: feed.items,
+                        base_url: feed_page.url.clone(),
+                        feed_url: Some(link),
+                        kind: Some(detect_feed_kind(&feed_page.body).to_string()),
+                    });
+                }
+            }
+            let raw = extract_html_items(
+                &page.body,
+                &page.url,
+                source.item_selector.as_deref(),
+                source.include_pattern.as_deref(),
+                source.max_items.max(1) as usize,
+            );
+            Ok(Collected {
+                raw,
+                base_url: page.url,
+                feed_url: None,
+                kind: Some("html".to_string()),
+            })
+        }
+    }
+}
+
+/// Poll one source, record the outcome on the source row, and publish SSE invalidation events.
+pub async fn poll_source(
+    db: &Db,
+    bus: &EventBus,
+    source: &Source,
+    allow_private: bool,
+    now: i64,
+) -> anyhow::Result<PollOutcome> {
+    match collect(source, allow_private).await {
+        Ok(c) => {
+            let items = to_new_items(&source.id, &c.base_url, c.raw);
+            let inserted = news_items::insert_ignore(db, &items, now).await?;
+            let n = inserted.len();
+            if n > 0 {
+                bus.publish(
+                    "news_items_added",
+                    json!({"source_id": source.id, "count": n}),
+                );
+            }
+            sources::mark_polled(
+                db,
+                &source.id,
+                "ok",
+                None,
+                n as i64,
+                c.feed_url.as_deref(),
+                c.kind.as_deref(),
+                now,
+            )
+            .await?;
+            bus.publish("source_changed", json!({"source_id": source.id}));
+            bus.publish(
+                "source_polled",
+                json!({"source_id": source.id, "status": "ok", "new_items": n, "error": null}),
+            );
+            Ok(PollOutcome {
+                source_id: source.id.clone(),
+                status: "ok".into(),
+                new_items: n,
+                error: None,
+            })
+        }
+        Err(err) => {
+            sources::mark_polled(db, &source.id, "error", Some(&err), 0, None, None, now).await?;
+            bus.publish("source_changed", json!({"source_id": source.id}));
+            bus.publish(
+                "source_polled",
+                json!({"source_id": source.id, "status": "error", "new_items": 0, "error": err}),
+            );
+            Ok(PollOutcome {
+                source_id: source.id.clone(),
+                status: "error".into(),
+                new_items: 0,
+                error: Some(err),
+            })
+        }
+    }
+}
+
+/// Poll up to `limit` sources whose interval has elapsed, with bounded concurrency.
+pub async fn poll_due(
+    db: &Db,
+    bus: &EventBus,
+    now: i64,
+    allow_private: bool,
+    concurrency: usize,
+    limit: usize,
+) -> anyhow::Result<Vec<PollOutcome>> {
+    let due = sources::due(db, now, limit as i64).await?;
+    if due.is_empty() {
+        return Ok(Vec::new());
+    }
+    let results: Vec<anyhow::Result<PollOutcome>> = stream::iter(due.into_iter().map(|src| {
+        let db = db.clone();
+        let bus = bus.clone();
+        async move { poll_source(&db, &bus, &src, allow_private, now).await }
+    }))
+    .buffer_unordered(concurrency.max(1))
+    .collect()
+    .await;
+    let mut out = Vec::new();
+    for r in results {
+        match r {
+            Ok(o) => out.push(o),
+            Err(e) => tracing::warn!(error = %e, "news poll failed"),
+        }
+    }
+    Ok(out)
+}
