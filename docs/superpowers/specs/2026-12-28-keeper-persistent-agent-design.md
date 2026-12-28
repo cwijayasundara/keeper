@@ -30,7 +30,7 @@ It is a learning / reference implementation, not a multi-tenant production servi
 
 - Multi-user auth / per-user identities and permissions (single local user, recorded as identity `local`).
 - Slack / email / real MCP or GitHub connectors.
-- True cloud sandbox execution; streaming tokens to clients (UI polls); Postgres; horizontal scaling (single worker process).
+- True cloud sandbox execution; streaming model tokens to clients (UI uses SSE invalidation events and refetches snapshots); Postgres; horizontal scaling (single worker process).
 - Anthropic-native API adapter (OpenAI-compatible covers OpenAI/Ollama/OpenRouter; Anthropic can be added behind `Provider` later).
 - Advanced "annoyingness" evals / reinforcement from outcomes. Metrics are descriptive counts only.
 
@@ -44,10 +44,11 @@ It is a learning / reference implementation, not a multi-tenant production servi
 
 - Rust 1.101, edition 2024. Next.js 16 / React 19 / Tailwind 4 / TypeScript; Node 26.
 - One crate `keeper` (`lib` + `bin`), one Next.js app in `ui/`.
-- Crates: `tokio`, `axum`, `tower-http` (cors), `sqlx` (sqlite), `serde`, `serde_json`, `croner`, `chrono`, `reqwest` (rustls), `uuid`, `async-trait`, `thiserror`, `anyhow`, `toml`, `tracing`, `tracing-subscriber`, `clap`.
-- Own thin `Provider` trait and own tool loop; **no agent framework dependency** (rig is pre-1.0 and would hide the loop). Rig/rmcp can be added later as adapters.
 - No separate durable-execution engine (Restate/Temporal): durability is our own — atomic persistence at step boundaries plus recovery via a `resume` event.
-- Next.js UI uses REST polling (1.5 s) — no websockets/SSE in v1.
+- Crates: `tokio`, `axum`, `tower-http` (cors), `tokio-stream` (sync), `futures-util`, `sqlx` (sqlite), `serde`, `serde_json`, `croner`, `chrono`, `reqwest` (rustls; used by `fetch_url` and tests), `uuid`, `async-trait`, `thiserror`, `anyhow`, `toml`, `tracing`, `tracing-subscriber`, `clap`, and `rig = { version = "0.48.0-rc.3", default-features = false, features = ["reqwest", "rustls"] }`.
+- **rig is the LLM/provider layer** (chosen). We use its OpenAI-compatible client and normalized completion contracts one call at a time: `OpenAIConfig::new(api_key).with_base_url(base_url).client().chat(model)` yields `rig::driver::Model<rig::providers::openai::wire::Chat>`; `model.call(rig::completion::CompletionRequest).await` returns `rig::completion::CompletionResponse`. Our harness maps its own `ChatMessage`/`ToolSpec` to rig `Message`/`ToolDefinition` and maps the response back (text, tool calls, usage). The runner loop, tools, policy, deferrals, and durability stay ours: rig's agent/runtime layer does not fit the deferral + atomic-persist invariants. `MockProvider` (scripted + heuristic demo) remains for key-less tests and demo. Complexity stays confined to `src/model/rig.rs`.
+- **LLM target: Fireworks AI**, OpenAI-compatible endpoint `https://api.fireworks.ai/inference/v1`, model `accounts/fireworks/models/deepseek-v4p1-flash-1214` (rig 0.48 has no dedicated fireworks module; the OpenAI Chat wire was verified against a local fake `/v1/chat/completions`, including tool calls and usage). `--provider auto` (default) picks Fireworks when `FIREWORKS_API_KEY` is set, else OpenAI when `OPENAI_API_KEY` is set, else Mock. Explicit `--provider mock|fireworks|openai`; `KEEPER_MODEL` / `--model` and `KEEPER_BASE_URL` / `--base-url` override.
+- **Live UI updates use SSE, not interval polling.** REST is for snapshots and commands; one `GET /api/stream` SSE connection per client carries `seq`-numbered invalidation events from an in-process broadcast bus; clients refetch the affected resource on connect (initial `resync`), on `resync`, and on matching events. No websockets.
 
 ## Approaches considered
 
@@ -55,7 +56,7 @@ It is a learning / reference implementation, not a multi-tenant production servi
 |---|---|---|---|
 | **A. Primitives on tokio + SQLite** | We implement inbox, timers, memory, policy, outbox, runner, API, UI. One binary, one DB file. | We own crash/edge semantics; no exactly-once. Maximum visibility and learning. | **Chosen** |
 | B. Restate-backed runtime | Restate SDK for Rust owns inbox/timers/durable execution. | Extra process; most of the learning surface disappears into the engine. | Rejected for v1 |
-| C. Framework batteries | rig agents / Swiftide graph + own runtime | Faster first call; pre-1.0 churn; runtime primitives still ours. | Rejected (may add rig as a provider adapter) |
+| C. Framework batteries | rig agents / Swiftide graph + own runtime | Faster first call; pre-1.0 churn; runtime primitives still ours. | Rejected as a full harness; **rig adopted as the provider layer only** (user decision) |
 
 Scenario options considered: inbox triage assistant (needs email/OAuth, injection surface), repo/PR sentinel (needs GitHub creds), **commitment & follow-up watcher** (fully local, deterministic fixtures, shows every primitive). Chosen: commitment watcher, named **Keeper**.
 
@@ -182,6 +183,8 @@ Policies are enforced in the loop and tool executor, never by prompt instruction
 
 ### Model providers
 
+Harness-facing types stay ours (`model::ChatMessage`, `model::ToolSpec`, `model::ToolCall`, `model::CompletionRequest`, `model::CompletionResponse`, `Provider` trait, `MockProvider`). `ChatMessage` gains `tool_name: Option<String>` (`ChatMessage::tool(call_id, tool_name, content)`) because rig's tool-result message needs the tool name alongside the call id.
+
 ```rust
 #[async_trait]
 pub trait Provider: Send + Sync {
@@ -190,9 +193,14 @@ pub trait Provider: Send + Sync {
 }
 ```
 
-- `MockProvider::scripted(Vec<CompletionResponse>)` — returns responses in order, records every request (tests).
-- `MockProvider::heuristic()` — demo stand-in when no API key (`--provider mock`): last user/trigger text containing `heartbeat` → empty reply (quiet); text containing `remind` → one `send_reminder` tool call, then a final text depending on the tool result (sent / denied); a `dream` trigger → empty reply; otherwise a short acknowledgement text. Honest demo noise, documented as not a smart agent.
-- `OpenAiProvider::new(base_url, api_key, model)` — POST `{base_url}/chat/completions` with function tools; maps message + `tool_calls` (arguments parsed from JSON string) + usage. Configured via env/flags: `KEEPER_PROVIDER=openai|mock`, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `KEEPER_MODEL`.
+- `MockProvider::scripted(Vec<ScriptedItem>)` — returns responses in order, records every request (tests).
+- `MockProvider::heuristic()` — demo stand-in when running with `--provider mock`: last user/trigger text containing `heartbeat` → empty reply (quiet); containing `remind` → one `send_reminder` tool call, then a final text depending on the tool result; a `dream` trigger → empty reply; otherwise a short acknowledgement text. Not a smart agent; documented as demo-only.
+- `RigProvider` (`src/model/rig.rs`) — `RigProvider::openai_compatible(base_url, api_key, model, display_name) -> anyhow::Result<RigProvider>`, holding `rig::driver::Model<rig::providers::openai::wire::Chat>`. `complete()`:
+  - Split our `messages` into `(history, last)`. Build `CompletionRequest::new(to_rig(last)).preamble(system).messages(history.map(to_rig)).tools(specs.map(ToolDefinition::new(ToolName::new(name)?, description, parameters)))`.
+  - `to_rig`: user → `Message::user(content)`; assistant → `Message::Assistant(AssistantMessage::new([text?] + [AssistantContent::tool_call(id, ToolName, args)]))`; tool → `Message::tool_result(CallId::from_wire(call_id), ToolName::new(tool_name), content)`; consecutive tool-result messages may be grouped into one `Message::tool_results`.
+  - Response: `text = AssistantContent::concat_text(&resp.choice)`, tool calls from `resp.choice` via `as_tool_call()` (`id.to_string()`, `function.name.to_string()`, `function.arguments_value()`), usage `resp.usage.input_tokens.unwrap_or(0) as u32` / `output_tokens`. `resp.error` present with no calls → `ProviderError::Other`. Rig/HTTP errors → `ProviderError::Other(format!("rig: {e}"))`. `name()` = display name (`"fireworks"` / `"openai"`).
+- Provider resolution (`config::resolve_provider`): `auto` → Fireworks if `FIREWORKS_API_KEY` non-empty, else OpenAI if `OPENAI_API_KEY` non-empty, else Mock; explicit `mock|fireworks|openai` (fireworks/openai require a non-empty key, else error). Base URLs: Fireworks `https://api.fireworks.ai/inference/v1`, OpenAI `https://api.openai.com/v1` (both must include `/v1`; overridable by `--base-url`/`KEEPER_BASE_URL`). Model default: Fireworks `accounts/fireworks/models/deepseek-v4p1-flash-1214`, OpenAI `gpt-4o-mini`; overridable by `--model`/`KEEPER_MODEL`.
+- No Anthropic adapter in v1 (can be a second `RigProvider`-style wrapper later).
 
 ### Data model (SQLite, WAL, foreign keys; all timestamps are i64 ms from the injected clock)
 
@@ -212,11 +220,19 @@ pub trait Provider: Send + Sync {
 
 Status enumerations: events `pending|claimed|done|failed`; timers `active|done|cancelled`; runs `running|done|deferred|aborted|failed|interrupted`, outcomes `messaged|quiet|deferred|failed`; approvals `pending|approved|denied`; outbox `pending|delivered`.
 
-SQLite access: one `SqlitePool` (max 4 connections, WAL, `busy_timeout=5000ms`, foreign keys on). Claim/decide/defer/persist transactions use `BEGIN IMMEDIATE` semantics via a single write transaction each (sqlx `pool.begin()`); the single worker process is the only writer of run state.
+SQLite access: one `SqlitePool` (max 4 connections, WAL, `synchronous=NORMAL`, `busy_timeout=5000ms`, foreign keys on). Claim/decide/defer/persist transactions use a single write transaction each (sqlx `pool.begin()`); the single worker process is the only writer of run state. Indexes created in `migrate`: `events(status, session_id, priority)`, `messages(session_id, id)`, `runs(session_id, status)`, `steps(run_id, seq)`, `steps(kind, created_at)`, `outbox(status, id)`, `timers(status, fire_at)`, `approvals(session_id, status)`.
+
+### Live stream (SSE) and performance
+
+- `EventBus` (`src/bus.rs`, cloneable `Arc` inside): `tokio::sync::broadcast::Sender<StreamEvent>` (capacity 1024) plus `AtomicU64` sequence. `StreamEvent { seq: u64, kind: String, payload: Value }`; `publish(kind, payload) -> u64` never blocks and ignores having no receivers; lagging receivers get `Lagged`.
+- Event kinds: `session_created`, `message`, `event_enqueued`, `run_started`, `step`, `run_finished`, `approval_created`, `approval_decided`, `outbox_pushed`, `outbox_delivered`, `timer_changed`, `memory_changed`, `note_changed`, `control_changed`, `resync`.
+- `GET /api/stream` (SSE via `axum::response::sse::Sse` + `BroadcastStream`): on connect immediately sends `event: resync` (id 0), then each bus event as `id: <seq>`, `event: <kind>`, `data: <payload JSON>`; `KeepAlive` comment every 15 s; a lagged receiver gets a `resync` event and continues; client disconnect drops only its receiver and never affects runs. Headers: `Cache-Control: no-cache`, `X-Accel-Buffering: no`.
+- Publication points: API handlers publish after successful writes; runner publishes after committed transactions (`run_started` once, `step`, `approval_created` on defer, `outbox_pushed`, `memory_changed` when memory tools ran, `run_finished`); scheduler publishes `timer_changed` + `event_enqueued`; dispatcher publishes `outbox_delivered`; worker/runner publish `event_enqueued` for resume events.
+- Performance properties (relative to a Python/LangChain runtime): no per-client database polling — SSE fan-out costs O(subscribers) memory copies and zero DB work; one SQLite write transaction per committed loop step (WAL, `synchronous=NORMAL`, indexed hot paths); in-process single worker with event batching; rig provider call with no Python/Graph layers. `scripts/bench.sh` runs a release build against the mock provider, POSTs N messages, waits for completion, and reports requests/sec, runs/sec, and p50/p95 inbox→outbox latency; docs quote no hard numbers — the script reports them.
 
 ### Runtime tasks
 
-`Runtime::start(config)`: connect → migrate → seed (if empty and `config.seed`) → recover → spawn worker, scheduler, dispatcher (each sleeps `config.tick_ms`, default 100 ms) → return `Runtime { state }`. `AppState { db, clock, provider: Arc<dyn Provider>, policy: Arc<Policy>, config: Arc<Config> }`. API router is separate: `api::router(state) -> axum::Router`; `main` binds and serves it alongside the runtime tasks.
+`Runtime::start(config)`: connect → migrate → seed (if empty and `config.seed`) → recover → spawn worker, scheduler, dispatcher (each sleeps `config.tick_ms`, default 100 ms) → return `Runtime { state }`. `AppState { db, clock, provider: Arc<dyn Provider>, policy: Arc<Policy>, config: Arc<Config>, bus: EventBus }`. API router is separate: `api::router(state) -> axum::Router`; `main` binds and serves it alongside the runtime tasks.
 
 ### HTTP API (JSON, snake_case, CORS allowed origin = `config.ui_origin`)
 
@@ -235,10 +251,11 @@ SQLite access: one `SqlitePool` (max 4 connections, WAL, `busy_timeout=5000ms`, 
 - `POST /api/control/kill {enabled}` → writes/removes `<data>/KILL`
 - `POST /api/control/clock {scale?, advance_ms?}` → updates scaled/manual clock
 - `GET /api/metrics` → counts: runs by status/outcome, messages delivered, approvals pending/decided, events pending/failed, timers active
+- `GET /api/stream` → SSE stream (see Live stream). Mutating endpoints publish their event after success (e.g. `POST /api/sessions/:id/messages` → `event_enqueued`; notes PUT → `note_changed`; memory PUT → `memory_changed`; approvals → `approval_decided`; timers → `timer_changed`; kill/clock → `control_changed`; session create → `session_created`).
 
 ### The test UI (`ui/`, Next.js App Router)
 
-Nav tabs across the top; every page is a client component using one polling hook (`usePoll`, 1500 ms). Shared `lib/api.ts` (typed fetch helpers), `lib/types.ts` (DTOs mirroring the API), components `Time` (renders simulated ms timestamps), `Badge`, `Json` (pretty, collapsible pre).
+Nav tabs across the top; every page is a client component. Shared: `lib/api.ts` (typed fetch helpers), `lib/types.ts` (DTOs mirroring the API), `lib/live.tsx` (`LiveProvider` opens one `EventSource` to `/api/stream`, tracks live/reconnecting status, exposes `useLive(kinds, handler)`), `lib/useResource.ts` (`useResource(fetcher, kinds, deps)` — fetch on mount/deps change plus a debounced ~50 ms refetch when a matching SSE event or `resync` arrives; **no polling intervals**), components `Time`, `Badge`, `Json`, `PageHeader`, `ClockChip`. Header shows connection status and simulated time.
 
 - **Threads `/`** — session list; message history (user/assistant/tool); pending approval cards with tool name + args and Approve/Deny; composer; "New thread"; indicator of active run.
 - **Feed `/feed`** — delivered outbox messages, newest first (what the agent chose to say).
@@ -261,11 +278,11 @@ The UI is a test harness, not a product: no auth, no routing beyond tabs, plain 
 
 ### CLI
 
-`keeper serve [--data-dir ./data] [--addr 127.0.0.1:8787] [--ui-origin http://localhost:3000] [--clock-scale 1.0] [--provider mock|openai]` (env vars as above). Default `--provider mock` when `OPENAI_API_KEY` is unset. Logging via `tracing` to stderr (`RUST_LOG`).
+`keeper serve [--data-dir ./data] [--addr 127.0.0.1:8787] [--ui-origin http://localhost:3000] [--clock-scale 1.0] [--provider auto|mock|fireworks|openai] [--model <id>] [--base-url <url>]` plus env `FIREWORKS_API_KEY`, `OPENAI_API_KEY`, `KEEPER_MODEL`, `KEEPER_BASE_URL`. `--provider` defaults to `auto` (see Model providers: Fireworks → OpenAI → Mock). Remote providers without a key fail startup with a clear error. Logging via `tracing` to stderr (`RUST_LOG`).
 
 ## Verification plan
 
-- `cargo test` — unit tests for clock, cron next-occurrence, policy, path validation, mock provider; integration tests in `tests/` driving the real runtime with a temp data dir, manual clock and scripted provider:
+- `cargo test` — unit tests for clock, event bus, cron next-occurrence, policy, path validation, mock provider, rig adapter; integration tests in `tests/` driving the real runtime with a temp data dir, manual clock and scripted provider (mock) — the rig adapter is tested against a local fake `/v1/chat/completions` server:
   - `inbox.rs`: dedupe; priority ordering; batching per session; attempts → failed after 3; busy session left pending.
   - `loop_flow.rs`: human message → run → outbox; tool-call flow; denied tool returns error result and loop continues; quiet run leaves no outbox row; max-steps terminal failure + notice; provider error terminal failure + notice.
   - `approvals.rs`: ask → deferred run, pending approval, nothing executed; approve → resume run executes `send_reminder`, outbox final message; deny → denied tool result; deferral mid-batch then second ask defers again.
@@ -273,10 +290,11 @@ The UI is a test harness, not a product: no auth, no routing beyond tabs, plain 
   - `memory_dream.rs`: versioning on put/delete; path traversal rejected; dream run has only memory tools, updates memory, never writes outbox.
   - `governance.rs`: kill blocks claiming; kill mid-run aborts + resumes after unkill; budget exceeded terminal + notice; `fetch_url` allowlist allow/deny against a local axum test server; step audit rows for each model/tool call.
   - `recovery.rs`: pre-inserted `running` run + partial history → `recover()` → `resume` event → next run finishes and produces exactly one outbox row.
-  - `api.rs`: router against spawned server: message → event; approvals; memory CRUD + versions; notes PUT emits event; events POST; timers; control clock/kill; metrics; CORS header on preflight.
+  - `api.rs`: router against spawned server: message → event; approvals; memory CRUD + versions; notes PUT emits event; events POST; timers; control clock/kill; metrics; CORS header on preflight; **SSE**: connect to `/api/stream`, first event is `resync`, then `POST /api/sessions/:id/messages` produces a matching streamed event within 2 s; disconnect + second client still works.
 - `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`.
 - `cd ui && npm run build` (type-check + production build).
 - `scripts/smoke.sh`: boots the real binary against a temp data dir with mock provider and scaled clock, then with curl + python3 asserts: health; send "Please remind me about the pricing draft" → approval appears → approve → `/api/reminders` has an entry and outbox has a message; runs/steps visible; memory PUT/GET; notes PUT creates event; clock advance; kill on/off; exit 0.
+- `scripts/bench.sh`: release build + mock provider; reports req/s, runs/s, p50/p95 latency (informational, not a gate).
 
 ## Review focus (inputs/conditions to pin in tests)
 
@@ -285,6 +303,9 @@ The UI is a test harness, not a product: no auth, no routing beyond tabs, plain 
 3. Provider returns tool calls in the same batch where one is `ask` and an earlier one is `allow` → nothing executes until approval; approval then executes prefix + gated call; no duplicate results.
 4. Clock scale 0 / manual mode: scheduler and worker must not busy-spin or fire timers before `advance`; `now` is stable between advances.
 5. Concurrent-ish edge: an event arrives for a session mid-run → stays pending and is processed in a later run, never two runs for one session; approval clicked twice → second decision is rejected/no-op and only one resume happens.
+6. SSE slow/lagging client, zero subscribers, or a disconnecting client → never blocks or fails a write/run; lagging client receives `resync` and recovers by refetching.
+7. rig adapter history: tool results carry the tool name and matching call id of the preceding assistant tool call, including multi-call batches → the fake-server test asserts the replayed request body pairs them correctly.
+8. Fireworks selection: `--provider auto` with only `FIREWORKS_API_KEY` set builds a `fireworks` provider pointed at `https://api.fireworks.ai/inference/v1` with model `accounts/fireworks/models/deepseek-v4p1-flash-1214`; missing key for an explicitly requested remote provider is a startup error (not a silent mock fallback).
 
 ## What's left to the builder
 
