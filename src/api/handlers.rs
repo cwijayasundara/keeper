@@ -1,0 +1,566 @@
+use crate::db::Db;
+use crate::model::{ChatMessage, Role};
+use crate::runtime::{AppState, kill_switch_enabled};
+use crate::store::events::{self, NewEvent};
+use crate::store::runs;
+use crate::store::{approvals, memory, notes, outbox, reminders, sessions, timers};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderName, StatusCode, header};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use chrono::Duration;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::convert::Infallible;
+use std::sync::Arc;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
+use futures_util::stream;
+use tokio_stream::StreamExt;
+
+pub struct ApiError {
+    status: StatusCode,
+    message: String,
+}
+
+impl ApiError {
+    fn bad(msg: impl Into<String>) -> ApiError {
+        ApiError { status: StatusCode::BAD_REQUEST, message: msg.into() }
+    }
+    fn not_found(msg: impl Into<String>) -> ApiError {
+        ApiError { status: StatusCode::NOT_FOUND, message: msg.into() }
+    }
+    fn conflict(msg: impl Into<String>) -> ApiError {
+        ApiError { status: StatusCode::CONFLICT, message: msg.into() }
+    }
+}
+
+impl From<anyhow::Error> for ApiError {
+    fn from(e: anyhow::Error) -> Self {
+        ApiError { status: StatusCode::INTERNAL_SERVER_ERROR, message: e.to_string() }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.status, Json(json!({"error": self.message}))).into_response()
+    }
+}
+
+type ApiResult = Result<Response, ApiError>;
+
+async fn count(db: &Db, sql: &'static str) -> anyhow::Result<i64> {
+    Ok(sqlx::query_scalar(sql).fetch_one(db).await?)
+}
+
+pub async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({"ok": true, "now": state.clock.now_ms()}))
+}
+
+pub async fn sessions_list(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let list = sessions::list(&state.db).await?;
+    Ok(Json(json!(list)))
+}
+
+#[derive(Deserialize)]
+pub struct CreateSessionBody {
+    title: Option<String>,
+}
+
+pub async fn sessions_create(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<CreateSessionBody>,
+) -> Result<Json<Value>, ApiError> {
+    let now = state.clock.now_ms();
+    let title = body.title.unwrap_or_else(|| "New thread".to_string());
+    let s = sessions::create(&state.db, &title, now).await?;
+    state.bus.publish("session_created", json!({"session_id": s.id}));
+    Ok(Json(json!(s)))
+}
+
+pub async fn session_get(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let Some(session) = sessions::get(&state.db, &id).await? else {
+        return Err(ApiError::not_found(format!("session not found: {id}")));
+    };
+    let messages = sessions::all_messages(&state.db, &id).await?;
+    let pending_approval = approvals::pending_for_session(&state.db, &id).await?;
+    let active_run = runs::running_for_session(&state.db, &id).await?;
+    Ok(Json(json!({
+        "session": session,
+        "messages": messages,
+        "pending_approval": pending_approval,
+        "active_run": active_run,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct MessageBody {
+    text: String,
+}
+
+pub async fn post_message(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<MessageBody>,
+) -> Result<Json<Value>, ApiError> {
+    if body.text.trim().is_empty() {
+        return Err(ApiError::bad("text must not be empty"));
+    }
+    if sessions::get(&state.db, &id).await?.is_none() {
+        return Err(ApiError::not_found(format!("session not found: {id}")));
+    }
+    let now = state.clock.now_ms();
+    let event_id = events::enqueue(
+        &state.db,
+        NewEvent {
+            source: "human".into(),
+            kind: "message".into(),
+            session_id: Some(id.clone()),
+            priority: events::PRIORITY_HUMAN,
+            payload: json!({"text": body.text}),
+            dedupe_key: None,
+        },
+        now,
+    )
+    .await?;
+    if let Some(ev_id) = event_id {
+        state.bus.publish(
+            "event_enqueued",
+            json!({"event_id": ev_id, "kind": "message", "session_id": id}),
+        );
+    }
+    Ok(Json(json!({"event_id": event_id})))
+}
+
+pub async fn approvals_list(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let list = match q.get("status").map(|s| s.as_str()) {
+        Some("pending") => approvals::pending(&state.db).await?,
+        _ => approvals::list_all(&state.db, 200).await?,
+    };
+    Ok(Json(json!(list)))
+}
+
+#[derive(Deserialize)]
+pub struct DecisionBody {
+    decision: String,
+}
+
+pub async fn approval_decide(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<DecisionBody>,
+) -> Result<Json<Value>, ApiError> {
+    if approvals::get(&state.db, &id).await?.is_none() {
+        return Err(ApiError::not_found(format!("approval not found: {id}")));
+    }
+    if body.decision != "approved" && body.decision != "denied" {
+        return Err(ApiError::bad("decision must be 'approved' or 'denied'"));
+    }
+    let now = state.clock.now_ms();
+    let approval = match approvals::decide(&state.db, &id, &body.decision, now).await {
+        Ok(a) => a,
+        Err(e) => return Err(ApiError::conflict(e.to_string())),
+    };
+    let event_id = events::enqueue(
+        &state.db,
+        NewEvent {
+            source: "human".into(),
+            kind: "approval_decision".into(),
+            session_id: Some(approval.session_id.clone()),
+            priority: events::PRIORITY_APPROVAL,
+            payload: json!({"approval_id": id, "decision": body.decision}),
+            dedupe_key: None,
+        },
+        now,
+    )
+    .await?;
+    state.bus.publish(
+        "approval_decided",
+        json!({"approval_id": id, "decision": body.decision}),
+    );
+    if let Some(ev_id) = event_id {
+        state.bus.publish(
+            "event_enqueued",
+            json!({"event_id": ev_id, "kind": "approval_decision", "session_id": approval.session_id}),
+        );
+    }
+    Ok(Json(json!({"ok": true, "approval": approval})))
+}
+
+pub async fn outbox_list(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let limit = q.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(50);
+    let status = q.get("status").map(|s| s.as_str()).unwrap_or("delivered");
+    let list = match status {
+        "all" => outbox::list(&state.db, limit).await?,
+        other => outbox::list_by_status(&state.db, other, limit).await?,
+    };
+    Ok(Json(json!(list)))
+}
+
+pub async fn runs_list(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let limit = q.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(50);
+    let list = runs::list(&state.db, limit).await?;
+    Ok(Json(json!(list)))
+}
+
+pub async fn run_get(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let Some(run) = runs::get(&state.db, &id).await? else {
+        return Err(ApiError::not_found(format!("run not found: {id}")));
+    };
+    let steps = runs::steps(&state.db, &id).await?;
+    Ok(Json(json!({"run": run, "steps": steps})))
+}
+
+pub async fn timers_list(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!(timers::list(&state.db).await?)))
+}
+
+#[derive(Deserialize)]
+pub struct TimerBody {
+    prompt: String,
+    cron: Option<String>,
+    in_minutes: Option<i64>,
+    action: Option<String>,
+    session_id: Option<String>,
+}
+
+pub async fn timer_create(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<TimerBody>,
+) -> Result<Json<Value>, ApiError> {
+    let now = state.clock.now_ms();
+    let action = body.action.unwrap_or_else(|| "agent".to_string());
+    if action != "agent" && action != "dream" {
+        return Err(ApiError::bad("action must be 'agent' or 'dream'"));
+    }
+    let session_id = Some(body.session_id.unwrap_or_else(|| "main".to_string()));
+    let new_timer = match (body.cron, body.in_minutes) {
+        (Some(cron), None) => {
+            let next = timers::next_cron_after(&cron, state.clock.now())
+                .map_err(|e| ApiError::bad(e.to_string()))?;
+            timers::NewTimer {
+                kind: "schedule".into(),
+                action,
+                prompt: body.prompt,
+                session_id,
+                fire_at: next.timestamp_millis(),
+                cron: Some(cron),
+                seeded: false,
+                created_by_run: None,
+            }
+        }
+        (None, Some(minutes)) if minutes >= 1 => timers::NewTimer {
+            kind: "followup".into(),
+            action,
+            prompt: body.prompt,
+            session_id,
+            fire_at: now + minutes * 60_000,
+            cron: None,
+            seeded: false,
+            created_by_run: None,
+        },
+        _ => return Err(ApiError::bad("provide exactly one of cron (recurring) or in_minutes >= 1")),
+    };
+    let t = timers::create(&state.db, new_timer, now).await?;
+    state.bus.publish("timer_changed", json!({"timer_id": t.id, "status": "created"}));
+    Ok(Json(json!(t)))
+}
+
+pub async fn timer_cancel(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let cancelled = timers::cancel(&state.db, &id).await?;
+    if cancelled {
+        state.bus.publish("timer_changed", json!({"timer_id": id, "status": "cancelled"}));
+    }
+    Ok(Json(json!({"cancelled": cancelled})))
+}
+
+pub async fn memory_list(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!(memory::list(&state.db).await?)))
+}
+
+pub async fn memory_file_get(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let path = q.get("path").ok_or_else(|| ApiError::bad("path is required"))?;
+    if !memory::valid_path(path) {
+        return Err(ApiError::bad(format!("invalid memory path: {path}")));
+    }
+    match memory::get(&state.db, path).await? {
+        Some(f) => Ok(Json(json!(f))),
+        None => Err(ApiError::not_found(format!("memory file not found: {path}"))),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct MemoryPutBody {
+    path: String,
+    content: String,
+}
+
+pub async fn memory_file_put(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<MemoryPutBody>,
+) -> Result<Json<Value>, ApiError> {
+    if !memory::valid_path(&body.path) {
+        return Err(ApiError::bad(format!("invalid memory path: {}", body.path)));
+    }
+    let f = memory::put(&state.db, &body.path, &body.content, None, state.clock.now_ms()).await?;
+    state.bus.publish("memory_changed", json!({"path": f.path}));
+    Ok(Json(json!(f)))
+}
+
+pub async fn memory_versions(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let path = q.get("path").ok_or_else(|| ApiError::bad("path is required"))?;
+    if !memory::valid_path(path) {
+        return Err(ApiError::bad(format!("invalid memory path: {path}")));
+    }
+    Ok(Json(json!(memory::versions(&state.db, path).await?)))
+}
+
+pub async fn memory_version_get(
+    State(state): State<Arc<AppState>>,
+    Path(version): Path<i64>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let path = q.get("path").ok_or_else(|| ApiError::bad("path is required"))?;
+    if !memory::valid_path(path) {
+        return Err(ApiError::bad(format!("invalid memory path: {path}")));
+    }
+    let versions = memory::versions(&state.db, path).await?;
+    match versions.into_iter().find(|v| v.version == version) {
+        Some(v) => Ok(Json(json!(v))),
+        None => Err(ApiError::not_found(format!("version {version} not found for {path}"))),
+    }
+}
+
+pub async fn notes_list(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!(notes::list(&state.db).await?)))
+}
+
+pub async fn note_get(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    if !notes::valid_name(&name) {
+        return Err(ApiError::bad(format!("invalid note name: {name}")));
+    }
+    match notes::get(&state.db, &name).await? {
+        Some(content) => Ok(Json(json!({"name": name, "content": content}))),
+        None => Err(ApiError::not_found(format!("note not found: {name}"))),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct NotePutBody {
+    content: String,
+}
+
+pub async fn note_put(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+    Json(body): Json<NotePutBody>,
+) -> Result<Json<Value>, ApiError> {
+    if !notes::valid_name(&name) {
+        return Err(ApiError::bad(format!("invalid note name: {name}")));
+    }
+    let now = state.clock.now_ms();
+    let changed = notes::put(&state.db, &name, &body.content, now).await?;
+    if changed {
+        if sessions::get(&state.db, "main").await?.is_none() {
+            sessions::create_with_id(&state.db, "main", "Keeper", now).await?;
+        }
+        let event_id = events::enqueue(
+            &state.db,
+            NewEvent {
+                source: "webhook".into(),
+                kind: "note_changed".into(),
+                session_id: Some("main".into()),
+                priority: events::PRIORITY_NOTE,
+                payload: json!({"name": name}),
+                dedupe_key: None,
+            },
+            now,
+        )
+        .await?;
+        state.bus.publish("note_changed", json!({"name": name}));
+        if let Some(id) = event_id {
+            state.bus.publish(
+                "event_enqueued",
+                json!({"event_id": id, "kind": "note_changed", "session_id": "main"}),
+            );
+        }
+    }
+    Ok(Json(json!({"changed": changed})))
+}
+
+pub async fn events_list(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let limit = q.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(100);
+    let status = q.get("status").map(|s| s.as_str()).filter(|s| !s.is_empty());
+    Ok(Json(json!(events::list(&state.db, status, limit).await?)))
+}
+
+#[derive(Deserialize)]
+pub struct EventBody {
+    source: Option<String>,
+    kind: String,
+    session_id: Option<String>,
+    priority: Option<i64>,
+    payload: Option<Value>,
+    dedupe_key: Option<String>,
+}
+
+pub async fn events_post(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<EventBody>,
+) -> Result<Json<Value>, ApiError> {
+    let payload = body.payload.ok_or_else(|| ApiError::bad("payload is required"))?;
+    let kind = body.kind;
+    let priority = body.priority.unwrap_or_else(|| events::priority_for(&kind));
+    let event_id = events::enqueue(
+        &state.db,
+        NewEvent {
+            source: body.source.unwrap_or_else(|| "webhook".into()),
+            kind: kind.clone(),
+            session_id: body.session_id,
+            priority,
+            payload,
+            dedupe_key: body.dedupe_key,
+        },
+        state.clock.now_ms(),
+    )
+    .await?;
+    if let Some(id) = event_id {
+        state.bus.publish("event_enqueued", json!({"event_id": id, "kind": kind}));
+    }
+    Ok(Json(json!({"event_id": event_id, "deduped": event_id.is_none()})))
+}
+
+pub async fn reminders_list(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let limit = q.get("limit").and_then(|v| v.parse::<u32>().ok()).unwrap_or(50);
+    Ok(Json(json!(reminders::list(&state.db, limit).await?)))
+}
+
+pub async fn control_get(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let calls = crate::policy::model_calls_last_hour(&state.db, state.clock.now_ms()).await?;
+    Ok(Json(json!({
+        "kill_switch": kill_switch_enabled(&state.config),
+        "clock": {"now_ms": state.clock.now_ms(), "scale": state.clock.scale()},
+        "policy": *state.policy.clone(),
+        "provider": state.provider.name(),
+        "budgets": {"model_calls_last_hour": calls},
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct KillBody {
+    enabled: bool,
+}
+
+pub async fn control_kill(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<KillBody>,
+) -> Result<Json<Value>, ApiError> {
+    let path = crate::runtime::kill_path(&state.config);
+    if body.enabled {
+        std::fs::write(&path, "1").map_err(|e| ApiError::from(anyhow::Error::new(e)))?;
+    } else if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| ApiError::from(anyhow::Error::new(e)))?;
+    }
+    let enabled = kill_switch_enabled(&state.config);
+    state.bus.publish("control_changed", json!({"kill_switch": enabled}));
+    Ok(Json(json!({"kill_switch": enabled})))
+}
+
+#[derive(Deserialize)]
+pub struct ClockBody {
+    scale: Option<f64>,
+    advance_ms: Option<i64>,
+}
+
+pub async fn control_clock(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<ClockBody>,
+) -> Result<Json<Value>, ApiError> {
+    if let Some(scale) = body.scale {
+        state.clock.set_scale(scale);
+    }
+    if let Some(ms) = body.advance_ms {
+        state.clock.advance(Duration::milliseconds(ms));
+    }
+    state.bus.publish("control_changed", json!({"clock": true}));
+    Ok(Json(json!({"now_ms": state.clock.now_ms(), "scale": state.clock.scale()})))
+}
+
+pub async fn metrics(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let db = &state.db;
+    Ok(Json(json!({
+        "runs_total": count(db, "SELECT COUNT(*) FROM runs").await?,
+        "runs_messaged": count(db, "SELECT COUNT(*) FROM runs WHERE outcome='messaged'").await?,
+        "runs_quiet": count(db, "SELECT COUNT(*) FROM runs WHERE outcome='quiet'").await?,
+        "runs_deferred": count(db, "SELECT COUNT(*) FROM runs WHERE outcome='deferred'").await?,
+        "runs_failed": count(db, "SELECT COUNT(*) FROM runs WHERE outcome='failed'").await?,
+        "runs_aborted": count(db, "SELECT COUNT(*) FROM runs WHERE status='aborted'").await?,
+        "messages_delivered": count(db, "SELECT COUNT(*) FROM outbox WHERE status='delivered'").await?,
+        "approvals_pending": count(db, "SELECT COUNT(*) FROM approvals WHERE status='pending'").await?,
+        "approvals_decided": count(db, "SELECT COUNT(*) FROM approvals WHERE status != 'pending'").await?,
+        "events_pending": count(db, "SELECT COUNT(*) FROM events WHERE status='pending'").await?,
+        "events_failed": count(db, "SELECT COUNT(*) FROM events WHERE status='failed'").await?,
+        "timers_active": count(db, "SELECT COUNT(*) FROM timers WHERE status='active'").await?,
+    })))
+}
+
+pub async fn stream(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let rx = state.bus.subscribe();
+    let initial = stream::once(async {
+        Ok::<Event, Infallible>(Event::default().event("resync").id("0").data("null"))
+    });
+    let mapped = BroadcastStream::new(rx).filter_map(|msg| match msg {
+        Ok(ev) => Some(Ok(Event::default()
+            .event(ev.kind)
+            .id(ev.seq.to_string())
+            .data(ev.payload.to_string()))),
+        Err(BroadcastStreamRecvError::Lagged(_)) => {
+            Some(Ok(Event::default().event("resync").data("null")))
+        }
+    });
+    let stream = initial.chain(mapped);
+    (
+        [
+            (header::CACHE_CONTROL, "no-cache"),
+            (HeaderName::from_static("x-accel-buffering"), "no"),
+        ],
+        Sse::new(stream).keep_alive(KeepAlive::default()),
+    )
+}
+
+#[allow(dead_code)]
+fn _types(_: Role, _: ChatMessage, _: ApiResult, _: events::Event, _: sessions::Session) {}

@@ -23,7 +23,7 @@ pub struct NewEvent {
     pub dedupe_key: Option<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Event {
     pub id: i64,
     pub source: String,

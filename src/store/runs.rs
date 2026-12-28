@@ -177,3 +177,13 @@ pub async fn interrupted(db: &Db) -> anyhow::Result<Vec<Run>> {
     .await?;
     Ok(rows)
 }
+
+pub async fn running_for_session(db: &Db, session_id: &str) -> anyhow::Result<Option<Run>> {
+    let r = sqlx::query_as::<_, Run>(
+        "SELECT id, session_id, trigger, status, outcome, started_at, ended_at, model_calls, steps_count, error FROM runs WHERE session_id=? AND status='running' LIMIT 1",
+    )
+    .bind(session_id)
+    .fetch_optional(db)
+    .await?;
+    Ok(r)
+}
