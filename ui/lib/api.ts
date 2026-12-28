@@ -1,0 +1,116 @@
+import type {
+  Approval,
+  ControlState,
+  EventRow,
+  MemoryFile,
+  MemoryMeta,
+  MemoryVersion,
+  Metrics,
+  Note,
+  NoteMeta,
+  OutboxItem,
+  Reminder,
+  Run,
+  RunDetail,
+  Session,
+  SessionDetail,
+  Timer,
+} from "./types";
+
+export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8787";
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    cache: "no-store",
+  });
+  const text = await res.text();
+  let parsed: unknown = null;
+  try {
+    parsed = text ? JSON.parse(text) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!res.ok) {
+    const msg =
+      parsed && typeof parsed === "object" && "error" in parsed
+        ? String((parsed as { error: unknown }).error)
+        : `HTTP ${res.status}: ${text.slice(0, 200)}`;
+    throw new Error(msg);
+  }
+  return parsed as T;
+}
+
+const post = <T,>(path: string, body: unknown) =>
+  api<T>(path, { method: "POST", body: JSON.stringify(body) });
+const put = <T,>(path: string, body: unknown) =>
+  api<T>(path, { method: "PUT", body: JSON.stringify(body) });
+
+export const getSessions = () => api<Session[]>("/api/sessions");
+export const createSession = (title?: string) => post<Session>("/api/sessions", { title });
+export const getSession = (id: string) =>
+  api<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}`);
+export const postMessage = (id: string, text: string) =>
+  post<{ event_id: number | null }>(`/api/sessions/${encodeURIComponent(id)}/messages`, { text });
+
+export const getApprovals = (status?: string) =>
+  api<Approval[]>(`/api/approvals${status ? `?status=${encodeURIComponent(status)}` : ""}`);
+export const decideApproval = (id: string, decision: "approved" | "denied") =>
+  post<{ ok: boolean; approval: Approval }>(`/api/approvals/${encodeURIComponent(id)}`, {
+    decision,
+  });
+
+export const getOutbox = (limit = 50) => api<OutboxItem[]>(`/api/outbox?limit=${limit}`);
+
+export const getRuns = (limit = 50) => api<Run[]>(`/api/runs?limit=${limit}`);
+export const getRun = (id: string) => api<RunDetail>(`/api/runs/${encodeURIComponent(id)}`);
+
+export const getTimers = () => api<Timer[]>("/api/timers");
+export interface TimerInput {
+  prompt: string;
+  cron?: string;
+  in_minutes?: number;
+  action?: string;
+  session_id?: string;
+}
+export const createTimer = (input: TimerInput) => post<Timer>("/api/timers", input);
+export const cancelTimer = (id: string) =>
+  api<{ cancelled: boolean }>(`/api/timers/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+export const getMemory = () => api<MemoryMeta[]>("/api/memory");
+export const getMemoryFile = (path: string) =>
+  api<MemoryFile>(`/api/memory/file?path=${encodeURIComponent(path)}`);
+export const putMemoryFile = (path: string, content: string) =>
+  put<MemoryFile>("/api/memory/file", { path, content });
+export const getMemoryVersions = (path: string) =>
+  api<MemoryVersion[]>(`/api/memory/versions?path=${encodeURIComponent(path)}`);
+export const getMemoryVersion = (path: string, version: number) =>
+  api<MemoryVersion>(
+    `/api/memory/versions/${version}?path=${encodeURIComponent(path)}`,
+  );
+
+export const getNotes = () => api<NoteMeta[]>("/api/notes");
+export const getNote = (name: string) => api<Note>(`/api/notes/${encodeURIComponent(name)}`);
+export const putNote = (name: string, content: string) =>
+  put<{ changed: boolean }>(`/api/notes/${encodeURIComponent(name)}`, { content });
+
+export const getEvents = (limit = 100) => api<EventRow[]>(`/api/events?limit=${limit}`);
+export interface EventInput {
+  source?: string;
+  kind: string;
+  session_id?: string | null;
+  priority?: number;
+  payload: unknown;
+  dedupe_key?: string;
+}
+export const postEvent = (input: EventInput) =>
+  post<{ event_id: number | null; deduped: boolean }>("/api/events", input);
+
+export const getReminders = (limit = 50) => api<Reminder[]>(`/api/reminders?limit=${limit}`);
+export const getControl = () => api<ControlState>("/api/control");
+export const setKill = (enabled: boolean) =>
+  post<{ kill_switch: boolean }>("/api/control/kill", { enabled });
+export const setClock = (input: { scale?: number; advance_ms?: number }) =>
+  post<{ now_ms: number; scale: number }>("/api/control/clock", input);
+export const getMetrics = () => api<Metrics>("/api/metrics");
