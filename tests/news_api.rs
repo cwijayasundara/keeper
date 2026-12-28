@@ -35,6 +35,7 @@ async fn spawn(cfg: Config) -> (tempfile::TempDir, Arc<AppState>, String, reqwes
         metrics: Arc::new(Metrics::default()),
         rate: Arc::new(RateLimiter::default()),
         auth: Arc::new(auth),
+        apps: keeper::apps::all(),
     });
     let app = api::router(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

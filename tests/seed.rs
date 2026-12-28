@@ -1,10 +1,9 @@
 use chrono::{TimeZone, Utc};
 use keeper::bus::EventBus;
 use keeper::clock::Clock;
-use keeper::config::Profile;
 use keeper::db::{connect, migrate};
 use keeper::runtime::scheduler::fire_due;
-use keeper::seed::{seed, seed_profile};
+use keeper::seed::{seed_assistant, seed_news};
 use keeper::store::{events, memory, notes, sessions, timers};
 
 fn t0() -> chrono::DateTime<Utc> {
@@ -17,11 +16,7 @@ async fn seed_populates_everything_once() {
     let db = connect(&dir.path().join("t.db")).await.unwrap();
     migrate(&db).await.unwrap();
     let clock = Clock::manual(t0());
-    assert!(
-        seed_profile(Profile::Assistant, false, &db, &clock, dir.path())
-            .await
-            .unwrap()
-    );
+    assert!(seed_assistant(&db, &clock, dir.path()).await.unwrap());
     assert!(sessions::get(&db, "main").await.unwrap().is_some());
     assert_eq!(memory::list(&db).await.unwrap().len(), 4);
     assert_eq!(notes::list(&db).await.unwrap().len(), 3);
@@ -46,11 +41,7 @@ async fn seed_populates_everything_once() {
     assert_eq!(evs[0].session_id.as_deref(), Some("main"));
     assert_eq!(evs[0].priority, 50);
     assert!(dir.path().join("policy.toml").exists());
-    assert!(
-        !seed_profile(Profile::Assistant, false, &db, &clock, dir.path())
-            .await
-            .unwrap()
-    );
+    assert!(!seed_assistant(&db, &clock, dir.path()).await.unwrap());
     assert_eq!(memory::list(&db).await.unwrap().len(), 4);
     assert_eq!(notes::list(&db).await.unwrap().len(), 3);
     assert_eq!(events::list(&db, None, 10).await.unwrap().len(), 1);
@@ -64,9 +55,7 @@ async fn seed_does_not_overwrite_policy_file() {
     let custom = "[tools]\nask = []\ndeny = []\n\n[budgets]\nmax_model_calls_per_hour = 5\nmax_steps_per_run = 3\n\n[egress]\nallow_hosts = []\n";
     std::fs::write(dir.path().join("policy.toml"), custom).unwrap();
     let clock = Clock::manual(t0());
-    seed_profile(Profile::Assistant, false, &db, &clock, dir.path())
-        .await
-        .unwrap();
+    seed_assistant(&db, &clock, dir.path()).await.unwrap();
     assert_eq!(
         std::fs::read_to_string(dir.path().join("policy.toml")).unwrap(),
         custom
@@ -79,9 +68,7 @@ async fn seed_fires_heartbeat_and_dream_events() {
     let db = connect(&dir.path().join("t.db")).await.unwrap();
     migrate(&db).await.unwrap();
     let clock = Clock::manual(t0());
-    seed_profile(Profile::Assistant, false, &db, &clock, dir.path())
-        .await
-        .unwrap();
+    seed_assistant(&db, &clock, dir.path()).await.unwrap();
     let bus = EventBus::new(64);
     let at_0930 = Utc
         .with_ymd_and_hms(2026, 1, 1, 9, 30, 0)
@@ -130,16 +117,8 @@ url = "https://www.anthropic.com/engineering"
 "#,
     )
     .unwrap();
-    assert!(
-        seed_profile(Profile::News, true, &db, &clock, dir.path())
-            .await
-            .unwrap()
-    );
-    assert!(
-        !seed_profile(Profile::News, true, &db, &clock, dir.path())
-            .await
-            .unwrap()
-    );
+    assert!(seed_news(&db, &clock, dir.path(), true).await.unwrap());
+    assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
     let session = sessions::get(&db, "main").await.unwrap().unwrap();
     assert_eq!(session.title, "Keeper News");
     assert!(notes::list(&db).await.unwrap().is_empty());
@@ -192,13 +171,8 @@ url = "https://www.anthropic.com/engineering"
     let dir2 = tempfile::tempdir().unwrap();
     let db2 = connect(&dir2.path().join("t.db")).await.unwrap();
     migrate(&db2).await.unwrap();
-    assert!(
-        seed_profile(Profile::News, false, &db2, &clock, dir2.path())
-            .await
-            .unwrap()
-    );
+    assert!(seed_news(&db2, &clock, dir2.path(), false).await.unwrap());
     assert!(keeper::store::sources::list(&db2).await.unwrap().is_empty());
-    let _ = seed; // wrapper delegates to News/true
 }
 
 #[tokio::test]
@@ -207,11 +181,7 @@ async fn legacy_data_dir_upgrades_to_news_sources_once() {
     let db = connect(&dir.path().join("t.db")).await.unwrap();
     migrate(&db).await.unwrap();
     let clock = Clock::manual(t0());
-    assert!(
-        seed_profile(Profile::Assistant, false, &db, &clock, dir.path())
-            .await
-            .unwrap()
-    );
+    assert!(seed_assistant(&db, &clock, dir.path()).await.unwrap());
     assert!(keeper::store::sources::list(&db).await.unwrap().is_empty());
     assert_eq!(
         keeper::store::meta::get(&db, "profile")
@@ -222,11 +192,7 @@ async fn legacy_data_dir_upgrades_to_news_sources_once() {
     );
 
     // first start with the news profile imports the default sources without touching old data
-    assert!(
-        !seed_profile(Profile::News, true, &db, &clock, dir.path())
-            .await
-            .unwrap()
-    );
+    assert!(seed_news(&db, &clock, dir.path(), true).await.unwrap());
     let list = keeper::store::sources::list(&db).await.unwrap();
     assert_eq!(
         list.len(),
@@ -249,10 +215,42 @@ async fn legacy_data_dir_upgrades_to_news_sources_once() {
     assert_eq!(settings.tz_offset_minutes, 0);
 
     // second start is a no-op (no duplicates)
+    assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 5);
+}
+
+#[tokio::test]
+async fn existing_news_dir_does_not_reseed_deleted_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = connect(&dir.path().join("t.db")).await.unwrap();
+    migrate(&db).await.unwrap();
+    let clock = Clock::manual(t0());
+    assert!(seed_news(&db, &clock, dir.path(), true).await.unwrap());
+    let list = keeper::store::sources::list(&db).await.unwrap();
+    assert_eq!(list.len(), 5);
+    // user deletes one source in the UI
     assert!(
-        !seed_profile(Profile::News, true, &db, &clock, dir.path())
+        keeper::store::sources::delete(&db, &list[0].id)
             .await
             .unwrap()
     );
-    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 5);
+    assert_eq!(keeper::store::sources::list(&db).await.unwrap().len(), 4);
+    // simulate an older news binary (profile=news, seeded=1, but no seeded:news key)
+    sqlx::query("DELETE FROM meta WHERE key='seeded:news'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(!seed_news(&db, &clock, dir.path(), true).await.unwrap());
+    assert_eq!(
+        keeper::store::sources::list(&db).await.unwrap().len(),
+        4,
+        "deleted source must not come back"
+    );
+    assert_eq!(
+        keeper::store::meta::get(&db, "seeded:news")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("1")
+    );
 }

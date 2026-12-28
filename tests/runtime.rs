@@ -35,6 +35,7 @@ async fn test_state(provider: Arc<dyn Provider>, dir: &std::path::Path) -> Arc<A
         metrics: std::sync::Arc::new(keeper::metrics::Metrics::default()),
         rate: std::sync::Arc::new(keeper::rate_limit::RateLimiter::default()),
         auth: std::sync::Arc::new(keeper::auth::Auth::default()),
+        apps: keeper::apps::all(),
     })
 }
 
@@ -165,7 +166,7 @@ async fn runtime_start_spawns_tasks_that_dispatch() {
         seed: false,
         ..Config::for_data_dir(dir.path())
     };
-    let rt = Runtime::start(cfg).await.unwrap();
+    let rt = Runtime::start(cfg, keeper::apps::all()).await.unwrap();
     sessions::create_with_id(&rt.state.db, "main", "Keeper", 0)
         .await
         .unwrap();

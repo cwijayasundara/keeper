@@ -48,6 +48,7 @@ async fn setup(
         metrics: Arc::new(Metrics::default()),
         rate: Arc::new(RateLimiter::default()),
         auth: Arc::new(auth),
+        apps: keeper::apps::all(),
     });
     let app = api::router(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -404,6 +405,7 @@ async fn runs_account_tokens_and_cost_and_daily_budget_blocks() {
         policy: &policy,
         kill_path: &kill,
         bus: &bus,
+        apps: keeper::apps::all(),
     };
     events::enqueue(
         &db,
@@ -443,6 +445,7 @@ async fn runs_account_tokens_and_cost_and_daily_budget_blocks() {
         policy: &policy,
         kill_path: &kill,
         bus: &bus,
+        apps: keeper::apps::all(),
     };
     events::enqueue(
         &db,

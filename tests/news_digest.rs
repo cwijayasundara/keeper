@@ -58,6 +58,7 @@ async fn setup(mock: Arc<MockProvider>) -> Ctx {
         metrics: Arc::new(Metrics::default()),
         rate: Arc::new(RateLimiter::default()),
         auth: Arc::new(Auth::default()),
+        apps: keeper::apps::all(),
     });
     Ctx { _dir: dir, state }
 }
@@ -497,6 +498,7 @@ async fn digest_reports_work_in_progress_while_generating() {
         metrics: Arc::new(Metrics::default()),
         rate: Arc::new(RateLimiter::default()),
         auth: Arc::new(Auth::default()),
+        apps: keeper::apps::all(),
     });
     let src = add_source(&state, "Lab", "https://lab.example/").await;
     add_item(

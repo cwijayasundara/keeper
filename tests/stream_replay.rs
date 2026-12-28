@@ -62,6 +62,7 @@ async fn spawn_state(cap: usize) -> (tempfile::TempDir, String, reqwest::Client)
         metrics: Arc::new(Metrics::default()),
         rate: Arc::new(RateLimiter::default()),
         auth: Arc::new(Auth::default()),
+        apps: keeper::apps::all(),
     });
     let app = api::router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

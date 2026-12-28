@@ -172,5 +172,8 @@ pub async fn goals_block(db: &Db, now_ms: i64) -> anyhow::Result<String> {
         }
         out.push('\n');
     }
+    out.push_str(
+        "Use list_goals, record_goal_progress, revise_plan and escalate to manage these goals.\n",
+    );
     Ok(out)
 }

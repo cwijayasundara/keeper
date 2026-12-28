@@ -276,12 +276,11 @@ async fn goal_context_is_injected_and_dream_does_not_get_goal_tools() {
     )
     .await
     .unwrap();
-    let prompt = context::system_prompt(
-        now,
-        "mem",
-        None,
-        &keeper::goals::goals_block(&db, now).await.unwrap(),
+    let block = format!(
+        "# Goals (deterministic metrics)\n{}\n",
+        keeper::goals::goals_block(&db, now).await.unwrap()
     );
+    let prompt = context::system_prompt(now, "mem", None, &block);
     assert!(
         prompt.contains("# Goals (deterministic metrics)"),
         "{prompt}"
@@ -304,6 +303,7 @@ async fn goal_context_is_injected_and_dream_does_not_get_goal_tools() {
         policy: &policy,
         kill_path: &kill,
         bus: &bus,
+        apps: keeper::apps::all(),
     };
     keeper::store::events::enqueue(
         &db,
@@ -387,6 +387,7 @@ async fn goals_api_create_list_snapshot_status_and_audit() {
         metrics: Arc::new(Metrics::default()),
         rate: Arc::new(RateLimiter::default()),
         auth: Arc::new(Auth::default()),
+        apps: keeper::apps::all(),
     });
     let app = api::router(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

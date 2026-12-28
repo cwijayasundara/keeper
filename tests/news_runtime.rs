@@ -57,10 +57,16 @@ async fn runtime_polls_local_source_and_generates_catch_up_digest() {
         clock_scale: 0.0,
         tick_ms: 10,
         seed: false,
-        news_allow_private_hosts: true,
         ..Config::for_data_dir(dir.path())
     };
-    let rt = Runtime::start(cfg).await.unwrap();
+    let apps = keeper::apps::for_profile(
+        keeper::apps::Profile::News,
+        keeper::apps::NewsConfig {
+            allow_private_hosts: true,
+            seed_default_sources: false,
+        },
+    );
+    let rt = Runtime::start(cfg, apps).await.unwrap();
     let state = &rt.state;
 
     let mut items = Vec::new();
@@ -145,10 +151,16 @@ async fn kill_switch_prevents_news_polling_and_digest() {
         clock_scale: 0.0,
         tick_ms: 10,
         seed: false,
-        news_allow_private_hosts: true,
         ..Config::for_data_dir(dir.path())
     };
-    let rt = Runtime::start(cfg).await.unwrap();
+    let apps = keeper::apps::for_profile(
+        keeper::apps::Profile::News,
+        keeper::apps::NewsConfig {
+            allow_private_hosts: true,
+            seed_default_sources: false,
+        },
+    );
+    let rt = Runtime::start(cfg, apps).await.unwrap();
     let state = &rt.state;
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     assert!(

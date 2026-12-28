@@ -109,6 +109,7 @@ async fn human_message_preempts_a_slow_background_run() {
             policy: &bg_policy,
             kill_path: &bg_kill,
             bus: &bg_bus,
+            apps: keeper::apps::all(),
         };
         let started = Instant::now();
         let run = run_batch(&deps, bg_batch).await.unwrap();
@@ -163,6 +164,7 @@ async fn human_message_preempts_a_slow_background_run() {
         policy: &policy,
         kill_path: &kill,
         bus: &bus,
+        apps: keeper::apps::all(),
     };
     let human_run = run_batch(&deps, next).await.unwrap();
     assert_eq!(human_run.status, "done");
@@ -186,7 +188,7 @@ async fn worker_wakes_immediately_on_new_message_even_with_huge_tick() {
         seed: false,
         ..Config::for_data_dir(dir.path())
     };
-    let rt = Runtime::start(cfg).await.unwrap();
+    let rt = Runtime::start(cfg, keeper::apps::all()).await.unwrap();
     sessions::create_with_id(&rt.state.db, "main", "Keeper", 0)
         .await
         .unwrap();

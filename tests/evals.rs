@@ -1,5 +1,6 @@
 //! Live eval suite + dataset export against a real in-process runtime (mock provider).
-use keeper::config::{Config, Profile};
+use keeper::apps::{NewsConfig, Profile};
+use keeper::config::Config;
 use keeper::evals;
 use keeper::runtime::Runtime;
 use serde_json::Value;
@@ -12,11 +13,16 @@ async fn live_eval_suite_passes_and_dataset_exports_golden_cases() {
         tick_ms: 10,
         clock_scale: 0.0,
         seed: true,
-        profile: Profile::News,
-        news_seed_default_sources: false,
         ..Config::for_data_dir(dir.path())
     };
-    let rt = Runtime::start(cfg).await.unwrap();
+    let apps = keeper::apps::for_profile(
+        Profile::News,
+        NewsConfig {
+            allow_private_hosts: false,
+            seed_default_sources: false,
+        },
+    );
+    let rt = Runtime::start(cfg, apps).await.unwrap();
     let app = keeper::api::router(rt.state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

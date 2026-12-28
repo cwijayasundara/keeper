@@ -40,6 +40,7 @@ async fn setup() -> (tempfile::TempDir, Arc<AppState>, String, reqwest::Client) 
         metrics: std::sync::Arc::new(keeper::metrics::Metrics::default()),
         rate: std::sync::Arc::new(keeper::rate_limit::RateLimiter::default()),
         auth: std::sync::Arc::new(keeper::auth::Auth::default()),
+        apps: keeper::apps::all(),
     });
     let app = api::router(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

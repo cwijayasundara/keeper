@@ -76,17 +76,17 @@ fn serve_help_lists_flags() {
 }
 
 #[test]
-fn profile_defaults_to_news_and_parses_assistant() {
+fn core_config_defaults_and_app_profile_parsing() {
     let c = keeper::config::Config::for_data_dir("x");
-    assert_eq!(c.profile, keeper::config::Profile::News);
-    assert!(!c.news_allow_private_hosts);
+    assert_eq!(c.tick_ms, 100);
+    assert_eq!(c.run_workers, 4);
     assert_eq!(
-        keeper::config::Profile::parse("assistant").unwrap().name(),
+        keeper::apps::Profile::parse("assistant").unwrap().name(),
         "assistant"
     );
-    assert_eq!(
-        keeper::config::Profile::parse("news").unwrap().name(),
-        "news"
-    );
-    assert!(keeper::config::Profile::parse("nope").is_err());
+    assert_eq!(keeper::apps::Profile::parse("news").unwrap().name(), "news");
+    assert!(keeper::apps::Profile::parse("nope").is_err());
+    let nc = keeper::apps::NewsConfig::default();
+    assert!(!nc.allow_private_hosts);
+    assert!(nc.seed_default_sources);
 }

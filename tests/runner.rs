@@ -58,6 +58,7 @@ fn deps<'a>(h: &'a H, provider: &'a dyn Provider) -> LoopDeps<'a> {
         policy: &h.policy,
         kill_path: &h.kill_path,
         bus: &h.bus,
+        apps: keeper::apps::all(),
     }
 }
 

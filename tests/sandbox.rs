@@ -201,6 +201,7 @@ async fn sandbox_seam_lifecycle_policy_sync_gateway_and_reset_api() {
         policy: &policy,
         kill_path: &kill,
         bus: &bus,
+        apps: keeper::apps::all(),
     };
     let _ = run_batch(&deps, batch).await.unwrap();
     assert!(!offer_tools(&mock).contains(&"sandbox_exec".to_string()));
@@ -287,6 +288,7 @@ async fn sandbox_seam_lifecycle_policy_sync_gateway_and_reset_api() {
         policy: &policy,
         kill_path: &kill,
         bus: &bus,
+        apps: keeper::apps::all(),
     };
     let _ = run_batch(&deps2, batch).await.unwrap();
     assert!(offer_tools(&mock2).contains(&"sandbox_exec".to_string()));
@@ -307,6 +309,7 @@ async fn sandbox_seam_lifecycle_policy_sync_gateway_and_reset_api() {
         metrics: Arc::new(Metrics::default()),
         rate: Arc::new(RateLimiter::default()),
         auth: Arc::new(Auth::default()),
+        apps: keeper::apps::all(),
     });
     let app = api::router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

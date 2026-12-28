@@ -87,6 +87,7 @@ async fn runner_publishes_message_delta_events_and_still_delivers_final_text() {
         policy: &policy,
         kill_path: &kill,
         bus: &bus,
+        apps: keeper::apps::all(),
     };
     let run = run_batch(&deps, batch).await.unwrap();
     assert_eq!(run.outcome.as_deref(), Some("messaged"));
