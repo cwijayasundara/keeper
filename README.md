@@ -66,17 +66,20 @@ Headlines (Apple M4 Max, 16 cores, mock model, 1,000 concurrent sessions, median
 - **Single-session reply:** 1.4 vs 6.2 / 6.6 ms p50 (mock); 615–680 vs 614–694 ms p50 (real model, parity)
 - **Update checker poll** (4 identical fixtures, 100 items): 98 vs 288 / 263 ms, 0.10 vs 0.28 / 0.25 s CPU
 - **HTTP ingest / reads:** 1.26× / 1.11× vs asyncio — close; the threads arm is slower at HTTP/SSE
-- **Real model, 100 concurrent sessions (3 repeats):** 4 workers 20.74 s (20.71–21.97) vs 17.47 s (16.48–20.31) for Python threads; 16 workers 6.42 s (5.63–6.70) vs 5.65 s (5.14–5.77) — provider-bound, ranges close (see paper §05)
+- **Real model, 100 concurrent sessions (3 repeats):** 4 workers 20.74 s (20.71–21.97) vs 17.47 s (16.48–20.31) for Python threads; 16 workers 6.42 s (5.63–6.70) vs 5.65 s (5.14–5.77) — provider-bound; the small Python lead tracks output tokens per request (interleaved per-call probe: Rust 45.8 vs 14.1/11.0 mean output tokens; wall ≈ 507 ms + 4.1 ms × output tokens; runtime per run ≈0.7 ms vs ≈4 ms), not the runtime
 - **Real model, 1,000 concurrent sessions (16 workers, 3 repeats):** all arms 1,000/1,000 done, 0 errors, 1.00 model calls/run; wall 39.98 s Rust (38.47–41.18) vs 37.79 s asyncio (36.64–42.80) vs 35.82 s threads (34.23–36.22); peak RSS 144 / 244 / 392 MB
 - **Equal-request probe** (identical messages through rig vs ChatFireworks, 3 × 10 calls): p50 935 vs 698 ms, overlapping ranges; identical raw requests vary 14–292 reasoning tokens / 0.56–1.75 s per call
 - **Footprint:** 20 vs 127 / 159 MB idle, 20 vs 553 / 2,347 ms cold start, 21.6 MB binary vs 165 / 180 MB venvs (75 packages)
 
 Reports and raw data: `docs/perf/2026-12-28-deepagents-comparison.md` / `.json`, `micro.json`,
 `real-model-100.json`, `real-model-request.json`, `equal-request-probe.json`, `prompt-size-probe.json`,
-`tool-selector-probe.json`, `tuning-probe.json`; tuning deep dive
+`tool-selector-probe.json`, `tuning-probe.json`, `real-fair-probe.json` (interleaved per-call probe: real-model wall vs output tokens); tuning deep dive
 `docs/perf/2026-12-28-tuning-deep-dive.md` (layer split, Rust/Python tuning backlog, measured
 `LLMToolSelectorMiddleware` cost/benefit, and how NVIDIA OpenShell is wired in); fact check
-`docs/whitepaper/factcheck.json` (Gemini 4 Neon: 9/9 external claims supported). Reproduce
+`docs/whitepaper/factcheck.json` (Gemini 4 Neon: 11/11 external claims supported) and
+`docs/whitepaper/factcheck-v2.json` (full-paper check: 5 high / 20 medium / 17 low found in pass 1,
+0 high / 0 medium / 4 low in pass 4 after fixes — the four fixed; confirmation pass hit Gemini API
+HTTP 402 after 11/14 sections, prepaid credits depleted). Reproduce
 everything with `scripts/compare.sh` (add `FACTCHECK=1` to re-run the Gemini fact check; the
 multithreaded arm needs `bench/deepagents_ref/.venv-ft` — see `bench/deepagents_ref/README.md`).
 
