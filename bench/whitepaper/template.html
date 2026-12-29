@@ -39,7 +39,7 @@
   .brand{display:flex; align-items:center; gap:10px; font-family:var(--mono); font-size:11px; letter-spacing:.18em; text-transform:uppercase; color:var(--ink-2); white-space:nowrap}
   .brand .dot{width:22px; height:22px; border-radius:6px; background:var(--ink); color:var(--paper); display:inline-flex; align-items:center; justify-content:center; font-family:var(--serif); font-size:14px; font-weight:700; letter-spacing:0}
   .masthead nav{display:flex; gap:3px; overflow-x:auto; scrollbar-width:none}
-  .masthead nav a{font-size:11.5px; color:var(--muted); text-decoration:none; padding:5px 6px; border-radius:7px; white-space:nowrap}
+  .masthead nav a{font-size:11px; color:var(--muted); text-decoration:none; padding:5px 5px; border-radius:7px; white-space:nowrap}
   .masthead .inner{gap:10px}
   .brand{font-size:10.5px; letter-spacing:.14em}
   .masthead nav a:hover{background:var(--paper-3); color:var(--ink)}
@@ -159,7 +159,31 @@
   .legend i{display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px}
   .legend .l-rust{background:#c2531f} .legend .l-py{background:#1d4ed8} .legend .l-violet{background:#7c3aed}
 
-  /* architecture diagram */
+  /* architecture diagrams (§00) */
+  .arch-grid{display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:16px 0 6px}
+  .arch-card{background:var(--paper-2); border:1px solid var(--rule); border-radius:14px; padding:14px 14px 8px; box-shadow:var(--shadow)}
+  .arch-card h3{font-family:var(--serif); font-size:19px; margin:2px 0 2px; letter-spacing:-.01em}
+  .arch-card .sub{font-family:var(--mono); font-size:9.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); margin:0 0 8px}
+  .arch-card svg{width:100%; height:auto; display:block}
+  svg .band{fill:#f7f2e7; stroke:#e5dccb; rx:10}
+  svg .bx{fill:#fffdf8; stroke:#d9d0bf; rx:8}
+  svg .bxh{fill:#17191c; rx:8}
+  svg .lbl{font-family:var(--mono); font-size:9px; letter-spacing:.13em; text-transform:uppercase; fill:#7a7468; font-weight:600}
+  svg .tb{font-family:var(--sans); font-size:11px; font-weight:700; fill:#17191c}
+  svg .t{font-family:var(--sans); font-size:10.2px; fill:#3a3f46}
+  svg .ts{font-family:var(--mono); font-size:9.2px; fill:#5f5a4f}
+  svg .tr{fill:#b5431c} svg .tp{fill:#1d4ed8} svg .tv{fill:#5b21b6} svg .tm{fill:#6d6a61}
+  svg .txw{fill:#f6efe2}
+  svg .arr{stroke:#a79e8a; stroke-width:1.2; fill:none}
+  svg .chip{fill:#fffdf8; stroke:#ddd4c4; rx:6}
+  svg .chipd{fill:#17191c; rx:6}
+
+  /* architecture side-by-side comparison table */
+  .arch-tbl td:first-child{width:16%; color:var(--muted); font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:.06em}
+  .arch-tbl td:nth-child(2){border-left:2px solid #e8b9a4}
+  .arch-tbl td:nth-child(3){border-left:2px solid #b9c5ec}
+
+  /* architecture diagram (§00 pipeline) */
   .flow{display:grid; grid-template-columns:repeat(6,1fr); gap:8px; margin:18px 0 6px}
   .fnode{background:var(--paper-2); border:1px solid var(--rule); border-radius:10px; padding:10px 10px 9px; font-size:11.5px; line-height:1.4; color:var(--ink-2); position:relative}
   .fnode b{display:block; font-family:var(--mono); font-size:9.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--accent-ink); margin-bottom:3px}
@@ -198,11 +222,15 @@
   @media (max-width:980px){
     .hero{grid-template-columns:1fr; padding-top:34px}
     .stats{grid-template-columns:repeat(2,1fr)}
-    .receipts,.cols2,.cols3,.choice{grid-template-columns:1fr}
+    .receipts,.cols2,.cols3,.choice,.arch-grid{grid-template-columns:1fr}
     .cols2{gap:18px}
     .flow{grid-template-columns:repeat(2,1fr)}
     .brow{grid-template-columns:96px 1fr 92px}
     .masthead nav{display:none}
+  }
+  @media (max-width:980px){
+    .arch-card{overflow-x:auto}
+    .arch-card svg{min-width:520px}
   }
   @media (max-width:560px){
     .wrap{padding:0 18px}
@@ -221,7 +249,8 @@
     .hero{grid-template-columns:1fr; padding:10px 0}
     .hero-card{background:#fff; color:#000; border:1px solid #999; box-shadow:none}
     .hero-card .hc-big,.hc-rows b{color:#000}
-    .card,.metric,.chart,.receipt,.tbl-wrap,.callout{box-shadow:none; break-inside:avoid; background:#fff}
+    .card,.metric,.chart,.receipt,.tbl-wrap,.callout,.arch-card{box-shadow:none; break-inside:avoid; background:#fff}
+    .arch-grid{gap:8px}
     .sec{padding-top:18px; break-inside:auto}
     h2{font-size:20px}
     a{color:#000; text-decoration:none}
@@ -236,12 +265,13 @@
   <div class="wrap inner">
     <div class="brand"><span class="dot">K</span> Keeper Research · White Paper 02</div>
     <nav>
+      <a href="#arch">Architecture</a>
       <a href="#abstract">Abstract</a>
-      <a href="#platform">Two builds</a>
-      <a href="#architecture">Architecture</a>
+      <a href="#platform">Three arms</a>
+      <a href="#architecture">Pipeline</a>
       <a href="#headtohead">Head-to-head</a>
       <a href="#latency">Latency</a>
-      <a href="#updater">Update checker</a>
+      <a href="#updater">Updater</a>
       <a href="#footprint">Footprint</a>
       <a href="#fairness">Limits</a>
       <a href="#receipts">Fact check</a>
@@ -280,9 +310,276 @@
     </aside>
   </section>
 
-  <!-- ============ 00 ABSTRACT ============ -->
+  <!-- ============ 00 ARCHITECTURE ============ -->
+  <section class="sec" id="arch">
+    <div class="sec-head"><span class="num">00</span><h2>Two architectures, side by side</h2></div>
+    <p class="kicker">How each persistent, proactive always-on agent is put together — agents, middleware, tools, skills, triggers, storage</p>
+
+    <p>Both implementations are the same <em>kind</em> of system: a long-lived daemon with a durable inbox, workers that wake on events or timers, one agent loop per run, an outbox for what reaches the user, and SQLite underneath. The diagrams below are the design (not the benchmark): what each runtime is made of, how many agents it runs, and where the proactivity, middleware, tools and skills live. Everything after this section measures the cost of these two shapes.</p>
+
+    <div class="arch-grid">
+      <div class="arch-card">
+        <h3>Rust — Keeper</h3>
+        <p class="sub">keeper-core framework · keeper-web · keeper-news (update checker)</p>
+        <svg viewBox="0 0 560 866" role="img" aria-label="Keeper Rust architecture block diagram">
+          <defs><marker id="ar1" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#a79e8a"/></marker></defs>
+          <rect class="band" x="6" y="6" width="548" height="56"/>
+          <text class="lbl" x="16" y="22">INTERFACES</text>
+          <rect class="chip" x="16" y="28" width="128" height="24"/><text class="t" x="24" y="44">REST API · 24 routes</text>
+          <rect class="chip" x="150" y="28" width="94" height="24"/><text class="t" x="158" y="44">SSE /api/stream</text>
+          <rect class="chip" x="250" y="28" width="102" height="24"/><text class="t" x="258" y="44">Next.js console</text>
+          <rect class="chip" x="358" y="28" width="100" height="24"/><text class="t" x="366" y="44">outbox webhooks</text>
+          <rect class="chip" x="464" y="28" width="80" height="24"/><text class="t" x="472" y="44">CLI / eval gate</text>
+
+          <rect class="band" x="6" y="68" width="548" height="66"/>
+          <text class="lbl" x="16" y="84">PROACTIVE TRIGGERS → INBOX</text>
+          <rect class="chip" x="16" y="90" width="92" height="22"/><text class="t" x="23" y="105">human message</text>
+          <rect class="chip" x="114" y="90" width="122" height="22"/><text class="t" x="121" y="105">timer (once / cron)</text>
+          <rect class="chip" x="242" y="90" width="76" height="22"/><text class="t" x="249" y="105">heartbeat</text>
+          <rect class="chip" x="324" y="90" width="112" height="22"/><text class="t" x="331" y="105">approval decision</text>
+          <rect class="chip" x="442" y="90" width="60" height="22"/><text class="t" x="449" y="105">resume</text>
+          <rect class="chip" x="16" y="114" width="132" height="16"/><text class="ts" x="22" y="126">webhook / note change</text>
+          <rect class="chip" x="154" y="114" width="118" height="16"/><text class="ts" x="160" y="126">app job tick (1 s)</text>
+          <text class="ts" x="282" y="126">priority + dedupe_key on every row</text>
+          <line class="arr" x1="280" y1="134" x2="280" y2="150" marker-end="url(#ar1)"/>
+
+          <rect class="band" x="6" y="152" width="548" height="96"/>
+          <text class="lbl" x="16" y="168">DURABLE PIPELINE — SHARED SHAPE</text>
+          <rect class="bx" x="16" y="174" width="150" height="64"/>
+          <text class="tb" x="24" y="190">events inbox</text>
+          <text class="ts" x="24" y="204">SQLite · priority · dedupe</text>
+          <text class="ts" x="24" y="216">status pending → claimed</text>
+          <text class="ts" x="24" y="228">attempts · run_id</text>
+          <line class="arr" x1="166" y1="206" x2="184" y2="206" marker-end="url(#ar1)"/>
+          <rect class="bx" x="186" y="174" width="188" height="64"/>
+          <text class="tb" x="194" y="190">claim transaction</text>
+          <text class="ts" x="194" y="204">BEGIN IMMEDIATE · free session</text>
+          <text class="ts" x="194" y="216">insert runs row · mark events</text>
+          <text class="ts" x="194" y="228">one active run per session</text>
+          <line class="arr" x1="374" y1="206" x2="392" y2="206" marker-end="url(#ar1)"/>
+          <rect class="bx" x="394" y="174" width="152" height="64"/>
+          <text class="tb" x="402" y="190">runtime tasks</text>
+          <text class="ts" x="402" y="204">N run workers (default 4)</text>
+          <text class="ts" x="402" y="216">scheduler · dispatcher</text>
+          <text class="ts" x="402" y="228">app jobs (NewsJob 1 s)</text>
+          <line class="arr" x1="280" y1="248" x2="280" y2="266" marker-end="url(#ar1)"/>
+
+          <rect class="band" x="6" y="268" width="548" height="252"/>
+          <text class="lbl" x="16" y="284">AGENTS — 1 TYPE · 0 SUBAGENTS · 0 SKILLS</text>
+          <text class="tr tb" x="16" y="300">one agent per session: the runner loop (keeper-core/src/agent/runner.rs)</text>
+          <rect class="bx" x="16" y="310" width="256" height="96"/>
+          <text class="tb" x="24" y="326">Context assembly</text>
+          <text class="ts" x="24" y="340">system prompt + memory block</text>
+          <text class="ts" x="24" y="352">instructions.md · HEARTBEAT.md</text>
+          <text class="ts" x="24" y="364">notes.md · MEMORY.md · tasks/*.md</text>
+          <text class="ts" x="24" y="376">40-message window · compaction</text>
+          <text class="ts" x="24" y="388">24k chars → summarize older</text>
+          <rect class="bx" x="292" y="310" width="256" height="96"/>
+          <text class="tb" x="300" y="326">Governance &amp; safety gate</text>
+          <text class="ts" x="300" y="340">policy allow / ask / deny</text>
+          <text class="ts" x="300" y="352">approvals: defer → resume event</text>
+          <text class="ts" x="300" y="364">budgets: calls/h · cost/day · steps</text>
+          <text class="ts" x="300" y="376">rate limit · kill switch · audit log</text>
+          <text class="ts" x="300" y="388">secrets redaction · SSRF guard</text>
+          <rect class="bx" x="16" y="414" width="256" height="96"/>
+          <text class="tb" x="24" y="430">Model layer</text>
+          <text class="ts" x="24" y="444">rig OpenAI-compatible client</text>
+          <text class="ts" x="24" y="456">Fireworks deepseek-v4p1-flash</text>
+          <text class="ts" x="24" y="468">streaming · retries + circuit breaker</text>
+          <text class="ts" x="24" y="480">mock provider (deterministic)</text>
+          <text class="ts" x="24" y="492">hourly call buckets · token cost</text>
+          <rect class="bx" x="292" y="414" width="256" height="96"/>
+          <text class="tb" x="300" y="430">Persistence &amp; recovery</text>
+          <text class="ts" x="300" y="444">one transaction per step:</text>
+          <text class="ts" x="300" y="456">assistant msg + tool results + step</text>
+          <text class="ts" x="300" y="468">outbox row on the final reply</text>
+          <text class="ts" x="300" y="480">resume event after crash / preempt</text>
+          <text class="ts" x="300" y="492">human-first batching · preemption</text>
+
+          <rect class="band" x="6" y="530" width="548" height="160"/>
+          <text class="lbl" x="16" y="546">TOOLS &amp; SKILLS — 9 ADVERTISED (NEWS) · 17 (ASSISTANT)</text>
+          <rect class="bx" x="16" y="554" width="256" height="56"/>
+          <text class="tb" x="24" y="568">core builtins (6)</text>
+          <text class="ts" x="24" y="580">list_memory · read_memory</text>
+          <text class="ts" x="24" y="591">write_memory · delete_memory</text>
+          <text class="ts" x="24" y="602">schedule_followup · schedule_recurring</text>
+          <rect class="bx" x="292" y="554" width="256" height="56"/>
+          <text class="tb" x="300" y="568">keeper-web pack (3, optional crate)</text>
+          <text class="ts" x="300" y="580">web_search (5 sources) · web_fetch</text>
+          <text class="ts" x="300" y="591">fetch_url · SSRF-safe egress</text>
+          <text class="ts" x="300" y="602">UNTRUSTED marking · secrets redact</text>
+          <rect class="bx" x="16" y="616" width="256" height="66"/>
+          <text class="tb" x="24" y="630">assistant app (8, assistant profile)</text>
+          <text class="ts" x="24" y="642">list_notes · read_note · send_reminder</text>
+          <text class="ts" x="24" y="653">list_goals · record_goal_progress</text>
+          <text class="ts" x="24" y="664">revise_plan · escalate · sandbox_exec</text>
+          <text class="ts" x="24" y="675">(sandbox_exec via OpenShell gateway)</text>
+          <rect class="bx" x="292" y="616" width="256" height="66"/>
+          <text class="tb" x="300" y="630">skills: none — memory files are the surface</text>
+          <text class="ts" x="300" y="642">no subagents · no MCP · no vector store</text>
+          <text class="ts" x="300" y="653">memory files versioned · editable in UI</text>
+          <text class="ts" x="300" y="664">dream job (assistant) curates nightly</text>
+          <text class="ts" x="300" y="675">tools policy-filtered per run</text>
+
+          <rect class="band" x="6" y="698" width="548" height="88"/>
+          <text class="lbl" x="16" y="714">APPS ON THE FRAMEWORK</text>
+          <rect class="bx" x="16" y="722" width="256" height="56"/>
+          <text class="tb" x="24" y="736">keeper-news — the update checker</text>
+          <text class="ts" x="24" y="747">poller job → sources · items</text>
+          <text class="ts" x="24" y="757">canonical dedupe · 25/source</text>
+          <text class="ts" x="24" y="767">one-call digest + fallback</text>
+          <rect class="bx" x="292" y="722" width="256" height="56"/>
+          <text class="tb" x="300" y="736">keeper-assistant (legacy profile)</text>
+          <text class="ts" x="300" y="747">goals · notes · reminders · dream</text>
+          <text class="ts" x="300" y="757">sandbox tools · seeded demo data</text>
+          <text class="ts" x="300" y="767">--profile assistant</text>
+
+          <rect class="band" x="6" y="794" width="548" height="66"/>
+          <text class="lbl" x="16" y="810">STORAGE &amp; OPS</text>
+          <text class="ts" x="16" y="824">SQLite WAL — 14 core tables + sources · news_items · digests</text>
+          <text class="ts" x="16" y="838">auth roles · audit log · Prometheus metrics · SSE replay</text>
+          <text class="ts" x="16" y="852">signed webhooks · kill switch · eval gate</text>
+        </svg>
+      </div>
+
+      <div class="arch-card">
+        <h3>Python — Deep Agents reference</h3>
+        <p class="sub">FastAPI + deepagents 0.7.58 · Python 3.15 (asyncio or free-threaded threads)</p>
+        <svg viewBox="0 0 560 866" role="img" aria-label="Python Deep Agents reference architecture block diagram">
+          <defs><marker id="ar2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#a79e8a"/></marker></defs>
+          <rect class="band" x="6" y="6" width="548" height="56"/>
+          <text class="lbl" x="16" y="22">INTERFACES</text>
+          <rect class="chip" x="16" y="28" width="148" height="24"/><text class="t" x="24" y="44">FastAPI REST · 11 routes</text>
+          <rect class="chip" x="170" y="28" width="98" height="24"/><text class="t" x="178" y="44">SSE /api/stream</text>
+          <rect class="chip" x="274" y="28" width="88" height="24"/><text class="t" x="282" y="44">no console UI</text>
+          <rect class="chip" x="362" y="28" width="164" height="24"/><text class="t" x="370" y="44">benchmark reference only</text>
+
+          <rect class="band" x="6" y="68" width="548" height="66"/>
+          <text class="lbl" x="16" y="84">TRIGGERS → INBOX</text>
+          <rect class="chip" x="16" y="90" width="104" height="22"/><text class="t" x="23" y="105">human message</text>
+          <rect class="chip" x="126" y="90" width="108" height="22"/><text class="t" x="133" y="105">poller job (1 s)</text>
+          <rect class="chip" x="240" y="90" width="196" height="22"/><text class="t" x="247" y="105">digest: POST /api/news/digest/run</text>
+          <text class="ts" x="16" y="126">no timers · no heartbeat · no webhooks · no scheduled digest · no approvals</text>
+          <line class="arr" x1="280" y1="134" x2="280" y2="150" marker-end="url(#ar2)"/>
+
+          <rect class="band" x="6" y="152" width="548" height="96"/>
+          <text class="lbl" x="16" y="168">DURABLE PIPELINE — SHARED SHAPE</text>
+          <rect class="bx" x="16" y="174" width="150" height="64"/>
+          <text class="tb" x="24" y="190">events inbox</text>
+          <text class="ts" x="24" y="204">same table · priority</text>
+          <text class="ts" x="24" y="216">dedupe_key · attempts</text>
+          <text class="ts" x="24" y="228">only kind="message" handled</text>
+          <line class="arr" x1="166" y1="206" x2="184" y2="206" marker-end="url(#ar2)"/>
+          <rect class="bx" x="186" y="174" width="188" height="64"/>
+          <text class="tb" x="194" y="190">claim transaction</text>
+          <text class="ts" x="194" y="204">BEGIN IMMEDIATE · free session</text>
+          <text class="ts" x="194" y="216">insert runs row · mark events</text>
+          <text class="ts" x="194" y="228">one active run per session</text>
+          <line class="arr" x1="374" y1="206" x2="392" y2="206" marker-end="url(#ar2)"/>
+          <rect class="bx" x="394" y="174" width="152" height="64"/>
+          <text class="tb" x="402" y="190">workers (4 / 8)</text>
+          <text class="ts" x="402" y="204">asyncio tasks · one loop</text>
+          <text class="ts" x="402" y="216">or OS threads on 3.15</text>
+          <text class="ts" x="402" y="228">free-threaded (loop each)</text>
+          <line class="arr" x1="280" y1="248" x2="280" y2="266" marker-end="url(#ar2)"/>
+
+          <rect class="band" x="6" y="268" width="548" height="252"/>
+          <text class="lbl" x="16" y="284">AGENTS — 1 COMPILED GRAPH PER WORKER · TASK SUBAGENT · 0 SKILLS</text>
+          <text class="tp tb" x="16" y="300">create_deep_agent(model, tools=[], system_prompt=…) — deepagents 0.7.58 + LangGraph</text>
+          <rect class="bx" x="16" y="310" width="256" height="96"/>
+          <text class="tb" x="24" y="326">Deep Agents middleware (defaults)</text>
+          <text class="ts" x="24" y="340">filesystem tools: ls · read_file</text>
+          <text class="ts" x="24" y="352">write_file · edit_file · delete</text>
+          <text class="ts" x="24" y="364">glob · grep · subagent `task`</text>
+          <text class="ts" x="24" y="376">tool-call patching · parent notifier</text>
+          <text class="ts" x="24" y="388">no summarization / skills / memory</text>
+          <rect class="bx" x="292" y="310" width="256" height="96"/>
+          <text class="tb" x="300" y="326">State &amp; prompt</text>
+          <text class="ts" x="300" y="340">LangGraph InMemorySaver</text>
+          <text class="ts" x="300" y="352">thread_id = session id</text>
+          <text class="ts" x="300" y="364">152-char system prompt</text>
+          <text class="ts" x="300" y="376">full history · no compaction</text>
+          <text class="ts" x="300" y="388">no policy · approvals · budgets</text>
+          <rect class="bx" x="16" y="414" width="256" height="96"/>
+          <text class="tb" x="24" y="430">Model layer</text>
+          <text class="ts" x="24" y="444">ChatFireworks (streaming)</text>
+          <text class="ts" x="24" y="456">provider-default temperature</text>
+          <text class="ts" x="24" y="468">max_tokens 384,000 · cache key</text>
+          <text class="ts" x="24" y="480">MockChatModel (offline)</text>
+          <text class="ts" x="24" y="492">max_retries 2 · usage callback</text>
+          <rect class="bx" x="292" y="414" width="256" height="96"/>
+          <text class="tb" x="300" y="430">Persistence</text>
+          <text class="ts" x="300" y="444">messages + steps + runs + outbox</text>
+          <text class="ts" x="300" y="456">SQLite under one process lock</text>
+          <text class="ts" x="300" y="468">per-thread connections (threads)</text>
+          <text class="ts" x="300" y="480">no atomic step transaction</text>
+          <text class="ts" x="300" y="492">no resume · no preemption</text>
+
+          <rect class="band" x="6" y="530" width="548" height="160"/>
+          <text class="lbl" x="16" y="546">TOOLS &amp; SKILLS — 8 DEEP AGENTS DEFAULTS ADVERTISED · 0 CUSTOM</text>
+          <rect class="bx" x="16" y="554" width="256" height="56"/>
+          <text class="tb" x="24" y="568">advertised tools (8)</text>
+          <text class="ts" x="24" y="580">ls · read_file · write_file · edit_file</text>
+          <text class="ts" x="24" y="591">delete · glob · grep · task (subagent)</text>
+          <text class="ts" x="24" y="602">file ops on the default state backend</text>
+          <rect class="bx" x="292" y="554" width="256" height="56"/>
+          <text class="tb" x="300" y="568">in the ToolNode, not advertised</text>
+          <text class="ts" x="300" y="580">execute — only with a sandbox backend</text>
+          <text class="ts" x="300" y="591">default backend: virtual filesystem</text>
+          <text class="ts" x="300" y="602">no write_todos tool in 0.7.58</text>
+          <rect class="bx" x="16" y="616" width="256" height="66"/>
+          <text class="tb" x="24" y="630">subagents</text>
+          <text class="ts" x="24" y="642">1 default general-purpose (task)</text>
+          <text class="ts" x="24" y="653">not configured · Deep Agents defaults</text>
+          <text class="ts" x="24" y="664">no custom subagents</text>
+          <text class="ts" x="24" y="675">same 8 tools available to the subagent</text>
+          <rect class="bx" x="292" y="616" width="256" height="66"/>
+          <text class="tb" x="300" y="630">skills, memory &amp; HITL</text>
+          <text class="ts" x="300" y="642">skills and memory files not enabled</text>
+          <text class="ts" x="300" y="653">no MCP · no vector store · no approvals</text>
+          <text class="ts" x="300" y="664">HITL middleware exists, unused</text>
+          <text class="ts" x="300" y="675">no streaming to clients (events only)</text>
+
+          <rect class="band" x="6" y="698" width="548" height="88"/>
+          <text class="lbl" x="16" y="714">APPS</text>
+          <rect class="bx" x="16" y="722" width="532" height="56"/>
+          <text class="tb" x="24" y="736">update checker — same semantics ported from keeper-news</text>
+          <text class="ts" x="24" y="748">feedparser + html.parser anchors · same canonical URL rules · 25 items/source</text>
+          <text class="ts" x="24" y="760">digest = direct chat call · same prompt · strict JSON plan · deterministic fallback</text>
+          <text class="ts" x="24" y="772">manual/API digest run (no schedule) · items and dedupe identical to Keeper on fixtures</text>
+
+          <rect class="band" x="6" y="794" width="548" height="66"/>
+          <text class="lbl" x="16" y="810">STORAGE &amp; OPS</text>
+          <text class="ts" x="16" y="824">SQLite WAL — same 6 shared tables + sources · news_items · digests</text>
+          <text class="ts" x="16" y="838">per-thread connections + one write lock · threading.Lock in asyncio arm</text>
+          <text class="ts" x="16" y="852">no auth · no audit · no metrics · no policy · no webhooks</text>
+        </svg>
+      </div>
+    </div>
+    <p class="cap">Boxes show the design of each implementation (tool names, middleware and counts are read from the source / installed package). Both share the same durable pipeline; the colour-coded headings mark the agent definition of each side.</p>
+
+    <div class="tbl-wrap">
+      <table class="arch-tbl">
+        <thead><tr><th>Design dimension</th><th>Rust — Keeper</th><th>Python — Deep Agents reference</th></tr></thead>
+        <tbody>
+          <tr><td>Agents</td><td><strong>1 agent type</strong> (the runner), one run per session; N run workers (default 4) execute different sessions in parallel. <strong>0 subagents.</strong></td><td><strong>1 compiled Deep Agents graph per worker</strong>; one run per session. A default general-purpose <code>task</code> subagent is available but not configured; no custom subagents.</td></tr>
+          <tr><td>Middleware</td><td>Hand-written runner: context assembly (memory block + 40-message window + compaction), policy gate, approvals, budgets, retries/breaker, rate limit, preemption, resume.</td><td>Deep Agents defaults: filesystem middleware, subagent <code>task</code>, tool-call patching, parent notifier; LangGraph <code>InMemorySaver</code> state. No summarization/skills/memory enabled.</td></tr>
+          <tr><td>Tools</td><td><strong>9 advertised</strong> in the news profile (6 core + 3 web); <strong>17</strong> in the assistant profile (+8 app tools). Policy-filtered per run (denied tools are not advertised).</td><td><strong>8 advertised</strong> Deep Agents defaults (file ops + <code>task</code>); <code>execute</code> exists but needs a sandbox backend. No custom tools.</td></tr>
+          <tr><td>Skills</td><td>None — <strong>memory files are the skill surface</strong>: <code>instructions.md</code>, <code>HEARTBEAT.md</code>, <code>notes.md</code>, <code>MEMORY.md</code>, <code>tasks/*.md</code> (versioned, editable in the console, curated by a nightly dream in the assistant profile).</td><td>None — skills, memory files and MCP are available in Deep Agents but not enabled in the reference.</td></tr>
+          <tr><td>Proactivity</td><td>Inbox accepts <strong>human messages, timers (one-off + cron), heartbeat, approval decisions, resume events, webhooks/note changes</strong>; app jobs tick every second (news polling). This is what makes it always-on: it wakes itself.</td><td>Inbox handles <strong>human messages</strong>; a jobs thread polls due sources every second. No timers, heartbeat or scheduled digest — the digest is run through the API. Event-driven, not self-scheduling.</td></tr>
+          <tr><td>Human in the loop</td><td>Policy <code>allow | ask | deny</code>; gated tool calls defer the run, create an approval, and resume on decision; audit log records who did what.</td><td>None wired (Deep Agents HITL interrupts exist, unused).</td></tr>
+          <tr><td>Persistence</td><td>SQLite (14 core tables + news tables), atomic step transactions (assistant message + tool results + step), resume events, versioned memory, outbox with delivery.</td><td>Same shared 6 tables + news tables; writes under one process-wide lock; conversation state in the checkpointer; no atomic step transaction, resume or preemption.</td></tr>
+          <tr><td>Ops</td><td>Bearer auth with roles, audit log, Prometheus metrics, SSE replay with resync, signed webhooks, kill switch, eval gate, backup.</td><td>FastAPI + SSE stream + <code>/healthz</code> only.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout scope"><b>What the diagrams say about the comparison.</b> Both are designed as event-driven daemons — durable inbox, one run per session, an agent loop, an outbox, SQLite — so the load harness exercises the same shape on both sides. Keeper spends its complexity on <strong>proactivity</strong> (timers, heartbeat, resume), <strong>governance</strong> (policy, approvals, budgets, audit) and <strong>memory</strong> (files, compaction, dream); the Deep Agents reference spends its complexity on the <strong>Deep Agents harness</strong> (middleware, file/subagent tools) and leaves governance out. Sections 04–08 measure the runtime cost of these two shapes; they are not feature-parity scores.</div>
+  </section>
+
+  <!-- ============ 01 ABSTRACT ============ -->
   <section class="sec" id="abstract">
-    <div class="sec-head"><span class="num">00</span><h2>Abstract &amp; receipts</h2></div>
+    <div class="sec-head"><span class="num">01</span><h2>Abstract &amp; receipts</h2></div>
     <p class="kicker">The question · the answer · what kind of evidence it rests on</p>
 
     <p class="lead">Keeper's previous white paper compared its Rust runtime with LangChain and Deep Agents <em>by architecture</em>, and said plainly that no Python implementation had been benchmarked. This revision removes that caveat: it adds a compatible Python {{pyver_short}} + Deep Agents implementation of the same platform and measures both head-to-head on one machine.</p>
@@ -309,7 +606,7 @@
             <li><strong>One benchmark binary.</strong> <code>examples/loadtest.rs --base</code> drives both servers; the same concurrency, session count and prompts are used.</li>
             <li><strong>Same storage contract.</strong> Both use SQLite in WAL mode with the same shared tables, pragmas and one-active-run-per-session claim transaction.</li>
             <li><strong>Repeats, not a lucky run.</strong> Three fresh-server repeats per configuration; medians are reported with min–max ranges inside every chart and table.</li>
-            <li><strong>Honest scope.</strong> The Python reference ports the platform contract and the update checker, not every Keeper feature (list in <a href="#fairness">§07</a>).</li>
+            <li><strong>Honest scope.</strong> The Python reference ports the platform contract and the update checker, not every Keeper feature (list in <a href="#fairness">§08</a>).</li>
           </ul>
         </div>
       </div>
@@ -338,18 +635,18 @@
       <div class="receipt trusted">
         <h4>Trusted</h4>
         <ul>
-          <li>The host was shared with unrelated processes (load average ≈ 5–8 during the window): absolute numbers are lower than on a quiet box, and Rust's 8-worker run is the noisiest cell — see <a href="#fairness">§07</a></li>
-          <li>The free-threaded 3.15 build runs with the GIL disabled and needs a small <code>meteorjson</code> stdlib shim for <code>langgraph-sdk</code> (a package that refuses to build free-threaded); see <a href="#fairness">§07</a></li>
+          <li>The host was shared with unrelated processes (load average ≈ 5–8 during the window): absolute numbers are lower than on a quiet box, and Rust's 8-worker run is the noisiest cell — see <a href="#fairness">§08</a></li>
+          <li>The free-threaded 3.15 build runs with the GIL disabled and needs a small <code>meteorjson</code> stdlib shim for <code>langgraph-sdk</code> (a package that refuses to build free-threaded); see <a href="#fairness">§08</a></li>
           <li>Fireworks latency varies with provider load; single-call timings (digests) are therefore weaker evidence than the 8-call loops</li>
-          <li>The Python reference is a faithful implementation of the contract, not a Keeper port (feature list in <a href="#fairness">§07</a>)</li>
+          <li>The Python reference is a faithful implementation of the contract, not a Keeper port (feature list in <a href="#fairness">§08</a>)</li>
         </ul>
       </div>
     </div>
   </section>
 
-  <!-- ============ 01 PLATFORM ============ -->
+  <!-- ============ 02 PLATFORM ============ -->
   <section class="sec" id="platform">
-    <div class="sec-head"><span class="num">01</span><h2>One platform, three measured arms</h2></div>
+    <div class="sec-head"><span class="num">02</span><h2>One platform, three measured arms</h2></div>
     <p class="kicker">A generic always-on framework, an update checker on top, and a compatible Python twin</p>
 
     <div class="cols2">
@@ -383,9 +680,9 @@
     <p class="cap">Both implementations expose <code>POST /api/sessions</code>, <code>GET /api/sessions/:id</code>, <code>POST /api/sessions/:id/messages</code>, <code>GET /api/runs</code>, <code>GET /api/stream</code>, <code>GET /healthz</code>, <code>POST /api/sources</code>, <code>POST /api/sources/:id/poll</code> and <code>POST /api/news/digest/run</code> with the same response shapes used by the harness.</p>
   </section>
 
-  <!-- ============ 02 ARCHITECTURE ============ -->
+  <!-- ============ 03 PIPELINE ============ -->
   <section class="sec" id="architecture">
-    <div class="sec-head"><span class="num">02</span><h2>The shape both implementations share</h2></div>
+    <div class="sec-head"><span class="num">03</span><h2>The durable pipeline they share</h2></div>
     <p class="kicker">Why the comparison is like-for-like: the same durable pipeline, two engines underneath</p>
 
     <div class="flow" aria-label="Request pipeline">
@@ -437,9 +734,9 @@
     </div>
   </section>
 
-  <!-- ============ 03 HEAD TO HEAD ============ -->
+  <!-- ============ 04 HEAD TO HEAD ============ -->
   <section class="sec" id="headtohead">
-    <div class="sec-head"><span class="num">03</span><h2>Head-to-head: the harness scenarios</h2></div>
+    <div class="sec-head"><span class="num">04</span><h2>Head-to-head: the harness scenarios</h2></div>
     <p class="kicker">1,000 concurrent requests · 1,000 sessions · mock model · three repeats · medians with ranges</p>
 
     <p>The repository's own load generator (<code>examples/loadtest.rs</code>) sends traffic to either server via <code>--base</code>. It creates 1,000 sessions, fires 1,000 requests in flight, and for the end-to-end scenario waits until every session has a terminal run. The model is a deterministic mock on both sides, so nothing measured here is network or provider latency — it is the cost of running the platform.</p>
@@ -507,12 +804,12 @@
       <li><strong>Ingest and reads stay close on the asyncio arm.</strong> {{post_ratio_w4}} and {{read_ratio_w4}} at 4 workers (Rust vs asyncio) — the HTTP stack is not the bottleneck there. The larger gaps live in the agent path and in the free-threaded interpreter's HTTP overhead.</li>
     </ul>
 
-    <div class="callout limits"><b>What this does not establish:</b> the 8-worker Rust cells are noisy on this shared host (end-to-end range {{e2e_rust_w8_range}} runs/s); the stable comparison is 4 workers, repeated three times. The multithreaded arm was measured on CPython 3.15's free-threaded build with a small stdlib JSON shim (<code>meteorjson</code>) for <code>langgraph-sdk</code>; process-based workers (multiple uvicorn processes) and threadpool/aiosqlite storage variants were not measured — see <a href="#fairness">§07</a>.</div>
+    <div class="callout limits"><b>What this does not establish:</b> the 8-worker Rust cells are noisy on this shared host (end-to-end range {{e2e_rust_w8_range}} runs/s); the stable comparison is 4 workers, repeated three times. The multithreaded arm was measured on CPython 3.15's free-threaded build with a small stdlib JSON shim (<code>meteorjson</code>) for <code>langgraph-sdk</code>; process-based workers (multiple uvicorn processes) and threadpool/aiosqlite storage variants were not measured — see <a href="#fairness">§08</a>.</div>
   </section>
 
-  <!-- ============ 04 LATENCY ============ -->
+  <!-- ============ 05 LATENCY ============ -->
   <section class="sec" id="latency">
-    <div class="sec-head"><span class="num">04</span><h2>Low latency, and where the time goes</h2></div>
+    <div class="sec-head"><span class="num">05</span><h2>Low latency, and where the time goes</h2></div>
     <p class="kicker">One session · no concurrency · post → <code>run_finished</code> over SSE</p>
 
     <p>Throughput tells you what happens under load. Latency tells you what one user feels. The sequential loop opens one session, posts a message, and waits for that run's <code>run_finished</code> event on <code>/api/stream</code> — no polling, no other sessions. It is the smallest possible always-on agent step.</p>
@@ -550,7 +847,7 @@
       <div>
         <h3>Real model: the provider is the floor</h3>
         <p>Swap the mock for the same Fireworks <code>deepseek-v4p1-flash-1214</code> call and the loop becomes <strong>{{seq_real_rust_min}}–{{seq_real_rust_max}} ms in Rust vs {{seq_real_py_min}}–{{seq_real_py_max}} ms in Python (multithreaded arm)</strong> p50 across {{seq_real_runs}} runs of {{seq_real_n}} calls (means {{seq_real_rust_mean}} vs {{seq_real_py_mean}} ms). The differences are the size of run-to-run provider variance and of the request-level differences between the two harnesses (measured below); the faster side changes between runs.</p>
-        <p>That is the expected result, not a null one. A single model round trip costs ~0.5 s; the harness costs {{seq_mock_rust_p50}}–{{seq_mock_py_p50}} ms on a mock. Even a 5× harness advantage disappears into a 0.5 s call's noise. <strong>The runtime difference becomes visible again only when many sessions wait on the provider at once</strong>, where the number of runs that can be in flight and the queueing delay determine throughput — which is the end-to-end scenario in <a href="#headtohead">§03</a>.</p>
+        <p>That is the expected result, not a null one. A single model round trip costs ~0.5 s; the harness costs {{seq_mock_rust_p50}}–{{seq_mock_py_p50}} ms on a mock. Even a 5× harness advantage disappears into a 0.5 s call's noise. <strong>The runtime difference becomes visible again only when many sessions wait on the provider at once</strong>, where the number of runs that can be in flight and the queueing delay determine throughput — which is the end-to-end scenario in <a href="#headtohead">§04</a>.</p>
         <div class="callout"><b>Rule of thumb (derived, not measured directly).</b> With W workers and provider latency h, throughput is ≈ W / (harness + h). The measured harness cost is ≈1.2 ms per run-slot in Rust ({{e2e_rust_w4}} runs/s at 4 workers), ≈4.3 ms in Python asyncio ({{e2e_py_w4}} runs/s on one loop) and ≈2.4 ms per thread in Python threads ({{e2e_pmt_w4}} runs/s across four threads). At h ≈ 0.5 s all three give a ratio of ≈1.01 — parity, matching the real-model loops; at h ≈ 0 the ratio is the harness ratio ({{e2e_ratio_w4}} / {{e2e_pmt_ratio_w4}}). Harness choice matters in proportion to how much of the loop is <em>not</em> the provider.</div>
       </div>
     </div>
@@ -623,9 +920,9 @@
     <div class="callout"><b>What the equalised probe shows.</b> With identical requests, both client stacks see the same provider distribution: p50 {{eq_rust_p50}} vs {{eq_py_p50}} ms with overlapping ranges, while the model's reasoning length alone ranges {{eq_rust_out}} vs {{eq_py_out}} output tokens between rounds. A raw check of the same request repeated 5× showed <strong>14–292 output/reasoning tokens and 0.56–1.75 s per call</strong>. Provider variance is that large; the harness differences sit inside it. Neither the Rust client nor the Python client is the bottleneck — the model is.</div>
   </section>
 
-  <!-- ============ 05 UPDATE CHECKER ============ -->
+  <!-- ============ 06 UPDATE CHECKER ============ -->
   <section class="sec" id="updater">
-    <div class="sec-head"><span class="num">05</span><h2>The update checker workload</h2></div>
+    <div class="sec-head"><span class="num">06</span><h2>The update checker workload</h2></div>
     <p class="kicker">The app built on the framework · identical local fixtures · no network variance</p>
 
     <p>Keeper's default profile is the update checker: it watches the sites you choose, extracts what is new, dedupes it, and writes a daily brief. The workload is deliberately <strong>model-light</strong>: polling is deterministic Rust (or Python) work, and the brief is exactly one model call. That makes it the clearest view of the runtime's own cost.</p>
@@ -681,9 +978,9 @@
     </div>
   </section>
 
-  <!-- ============ 06 FOOTPRINT ============ -->
+  <!-- ============ 07 FOOTPRINT ============ -->
   <section class="sec" id="footprint">
-    <div class="sec-head"><span class="num">06</span><h2>Resources &amp; operating footprint</h2></div>
+    <div class="sec-head"><span class="num">07</span><h2>Resources &amp; operating footprint</h2></div>
     <p class="kicker">What it costs to keep the daemon running on a box</p>
 
     <div class="chart" id="fp-chart">
@@ -734,9 +1031,9 @@
     <div class="callout"><b>Hardware class, stated plainly.</b> On a small always-on box (a 1–2 GB VPS or an edge device), a {{idle_py}}–{{post_idle_pmt_w4}} MB idle process leaves little room beside a model client and a database; {{idle_rust}} MB does. On a 64 GB developer laptop neither matters — choose by latency, ecosystem and team skills instead.</div>
   </section>
 
-  <!-- ============ 07 FAIRNESS ============ -->
+  <!-- ============ 08 FAIRNESS ============ -->
   <section class="sec" id="fairness">
-    <div class="sec-head"><span class="num">07</span><h2>Fairness, threats to validity, gaps</h2></div>
+    <div class="sec-head"><span class="num">08</span><h2>Fairness, threats to validity, gaps</h2></div>
     <p class="kicker">What was matched · what was not · what this does not establish</p>
 
     <div class="cols3">
@@ -779,9 +1076,9 @@
     </div>
   </section>
 
-  <!-- ============ 08 RECEIPTS & FACT CHECK ============ -->
+  <!-- ============ 09 RECEIPTS & FACT CHECK ============ -->
   <section class="sec" id="receipts">
-    <div class="sec-head"><span class="num">08</span><h2>Receipts &amp; fact check with Gemini 4 Neon</h2></div>
+    <div class="sec-head"><span class="num">09</span><h2>Receipts &amp; fact check with Gemini 4 Neon</h2></div>
     <p class="kicker">What was measured here · what was verified externally · how</p>
 
     <p>A number is only as good as the chain behind it. This paper separates three things: the <strong>receipt</strong> for its own measurements (a generator bound to the raw results file), the <strong>fact check</strong> for external claims, and the <strong>trusted base</strong> that remains.</p>
@@ -818,9 +1115,9 @@
     <p class="cap">Full verdicts, confidence scores, quotes and evidence in <code>docs/whitepaper/factcheck.json</code>; reproduce with <code>python3 bench/factcheck/factcheck.py</code> (needs a <code>GEMINI_API_KEY</code>).</p>
   </section>
 
-  <!-- ============ 09 VERDICT ============ -->
+  <!-- ============ 10 VERDICT ============ -->
   <section class="sec" id="verdict">
-    <div class="sec-head"><span class="num">09</span><h2>Verdict: when to choose which</h2></div>
+    <div class="sec-head"><span class="num">10</span><h2>Verdict: when to choose which</h2></div>
     <p class="kicker">The measured answer, stated with its boundaries</p>
 
     <div class="callout verdict">
@@ -1010,7 +1307,7 @@ python3 bench/whitepaper/build.py</pre>
     }
   }
 
-  // ---- §03 scenario chart
+  // ---- §04 scenario chart
   const scenarioMeta = {
     "e2e": { label: "runs/s", unit: "runs/s", p50: true },
     "http-post": { label: "req/s", unit: "req/s", p50: true },
@@ -1049,7 +1346,7 @@ python3 bench/whitepaper/build.py</pre>
   }));
   renderScenario();
 
-  // ---- §04 sequential latency chart
+  // ---- §05 sequential latency chart
   function renderSeq() {
     const mode = ($("#seq-tabs .tab.active") || {dataset:{seq:"mock"}}).dataset.seq;
     let items, foot;
@@ -1084,7 +1381,7 @@ python3 bench/whitepaper/build.py</pre>
   }));
   renderSeq();
 
-  // ---- §05 update checker chart
+  // ---- §06 update checker chart
   function renderUpd() {
     const mode = ($("#upd-tabs .tab.active") || {dataset:{upd:"poll"}}).dataset.upd;
     const get = (impl, prov) => DATA.updater.find(x => x.impl === impl && x.provider === prov);
@@ -1117,7 +1414,7 @@ python3 bench/whitepaper/build.py</pre>
   }));
   renderUpd();
 
-  // ---- §06 footprint chart
+  // ---- §07 footprint chart
   const fpMeta = {
     cold: { label: "ms", note: "median of 3 fresh starts to first HTTP 200" },
     idle: { label: "MB", note: "settled RSS with no requests" },
