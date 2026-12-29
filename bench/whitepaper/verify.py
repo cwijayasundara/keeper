@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+import statistics
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -171,6 +172,31 @@ def main() -> int:
             check(pr["python"]["requests"][0]["n_tools"] == int(facts["req_py_tools"]), "req_py_tools drift")
             check(str(pr["rust"]["messages"][0]["input_tokens"]) == str(facts["req_rust_in"]), "req_rust_in drift")
             check(str(pr["python"]["messages"][0]["input_tokens"]) == str(facts["req_py_in"]), "req_py_in drift")
+
+    # 5c. tuning deep-dive probes
+    for name, key in (("2026-12-28-tuning-probe.json", "tune"), ("2026-12-28-prompt-size-probe.json", "ps"), ("2026-12-28-tool-selector-probe.json", "sel")):
+        pp = REPO / "docs/perf" / name
+        check(pp.exists(), f"missing {name}")
+        if not pp.exists():
+            continue
+        pj = json.loads(pp.read_text())
+        if key == "tune":
+            check(abs(num(facts["tune_plain_p50"]) - pj["langchain_create_agent_no_tools"]["p50_ms"]) < 0.02, "tune_plain_p50 drift")
+            check(abs(num(facts["tune_da_p50"]) - pj["deepagents_default"]["p50_ms"]) < 0.02, "tune_da_p50 drift")
+            check(facts["tune_hist_last"] == pj["history_messages_per_turn"][-1], "tune_hist_last drift")
+            fw = pj["summarization_defaults_fireworks"]
+            check(facts["tune_summ_fw_pct"] == round(fw["trigger"][1] * 100), "tune_summ_fw_pct drift")
+        elif key == "ps":
+            check(facts["ps_cold_54"] == round(pj["sizes"]["60"]["cold_ms_median"]), "ps_cold_54 drift")
+            check(facts["ps_cold_5905"] == round(pj["sizes"]["8000"]["cold_ms_median"]), "ps_cold_5905 drift")
+            check(abs(num(facts["ps_cached_pct"]) - (pj["sizes"]["8000"]["warm_cached_tokens"] / pj["sizes"]["8000"]["warm_prompt_tokens"] * 100)) < 1.2, "ps_cached_pct drift")
+            check(facts["ps_ttft"] == round(pj["ttft_first_delta_ms_median"]), "ps_ttft drift")
+        elif key == "sel":
+            real = {r["selector"]: r for r in pj["real"]}
+            bw = statistics.median([sm["wall_ms"] for sm in real[False]["sessions"]])
+            ow = statistics.median([sm["wall_ms"] for sm in real[True]["sessions"]])
+            check(facts["sel_base_wall"] == round(bw) and facts["sel_on_wall"] == round(ow), "sel wall drift")
+            check(facts["sel_base_calls"] == 1 and facts["sel_on_calls"] == 2, "sel call-count drift")
 
     # 6. fact check validity
     check(fc.get("model") == "gemini-4-neon", "fact check model is not gemini-4-neon")

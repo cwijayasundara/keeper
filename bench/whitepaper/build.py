@@ -11,6 +11,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import statistics
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -21,6 +22,9 @@ MICRO = REPO / "docs/perf/2026-12-28-micro.json"
 REAL100 = REPO / "docs/perf/2026-12-28-real-model-100.json"
 REQPROBE = REPO / "docs/perf/2026-12-28-real-model-request.json"
 EQPROBE = REPO / "docs/perf/2026-12-28-equal-request-probe.json"
+TUNEPROBE = REPO / "docs/perf/2026-12-28-tuning-probe.json"
+PSPROBE = REPO / "docs/perf/2026-12-28-prompt-size-probe.json"
+SELPROBE = REPO / "docs/perf/2026-12-28-tool-selector-probe.json"
 TEMPLATE = HERE / "template.html"
 OUT = REPO / "docs/whitepaper/index.html"
 FACTS_OUT = REPO / "docs/whitepaper/facts.json"
@@ -55,6 +59,9 @@ def main() -> int:
     real100 = json.loads(REAL100.read_text()) if REAL100.exists() else {"runs": []}
     reqprobe = json.loads(REQPROBE.read_text()) if REQPROBE.exists() else {"runs": []}
     eqprobe = json.loads(EQPROBE.read_text()) if EQPROBE.exists() else {"summary": {}}
+    tuneprobe = json.loads(TUNEPROBE.read_text()) if TUNEPROBE.exists() else {}
+    psprobe = json.loads(PSPROBE.read_text()) if PSPROBE.exists() else {}
+    selprobe = json.loads(SELPROBE.read_text()) if SELPROBE.exists() else {}
     # use the largest measured count so a small smoke run cannot overwrite the paper's numbers
     max_count = max(r.get("count", 0) for r in d["load"])
     load = [r for r in d["load"] if r.get("count") == max_count]
@@ -222,6 +229,101 @@ def main() -> int:
         put("eq_input", er["input_tokens"])
         put("eq_rounds", er["rounds"])
         put("eq_calls", er["calls_per_round"])
+    # ---- tuning deep-dive probes (bench/compare/{tuning,prompt_size,tool_selector}_probe.py)
+    if tuneprobe:
+        tp = tuneprobe
+        plain = tp.get("langchain_create_agent_no_tools", {}).get("p50_ms", 0)
+        da = tp.get("deepagents_default", {}).get("p50_ms", 0)
+        put("tune_plain_p50", plain, f"{plain:.2f}")
+        put("tune_da_p50", da, f"{da:.2f}")
+        put("tune_da_p95", tp.get("deepagents_default", {}).get("p95_ms", 0), f"{tp.get('deepagents_default', {}).get('p95_ms', 0):.2f}")
+        put("tune_da_ratio", round(da / plain, 1) if plain else 0, f"{da / plain:.1f}×" if plain else "—")
+        put("tune_cp_p50", tp.get("deepagents_with_checkpointer", {}).get("p50_ms", 0), f"{tp.get('deepagents_with_checkpointer', {}).get('p50_ms', 0):.2f}")
+        hist = tp.get("history_messages_per_turn", [])
+        if hist:
+            put("tune_hist_first", hist[0])
+            put("tune_hist_last", hist[-1])
+            put("tune_hist_turns", len(hist))
+        fw = tp.get("summarization_defaults_fireworks", {})
+        max_in = tp.get("fireworks_max_input_tokens") or 1048576
+        if isinstance(fw.get("trigger"), list) and fw["trigger"][0] == "fraction":
+            trig_pct = round(fw["trigger"][1] * 100)
+            put("tune_summ_fw_pct", trig_pct)
+            put("tune_summ_fw_tokens", round(fw["trigger"][1] * max_in), fmt_int(fw["trigger"][1] * max_in))
+            keep = fw.get("keep")
+            if isinstance(keep, list) and keep[0] == "fraction":
+                put("tune_summ_fw_keep_pct", round(keep[1] * 100))
+        msum = tp.get("summarization_defaults_mock", {})
+        if isinstance(msum.get("trigger"), list):
+            put("tune_summ_mock_tokens", msum["trigger"][1], fmt_int(msum["trigger"][1]))
+
+    if psprobe:
+        ps = psprobe.get("sizes", {})
+        def sz(key):
+            return ps.get(key, {})
+        put("ps_cold_54", round(sz("60").get("cold_ms_median", 0)), fmt_int(sz("60").get("cold_ms_median", 0)))
+        put("ps_cold_670", round(sz("900").get("cold_ms_median", 0)), fmt_int(sz("900").get("cold_ms_median", 0)))
+        put("ps_cold_2145", round(sz("2900").get("cold_ms_median", 0)), fmt_int(sz("2900").get("cold_ms_median", 0)))
+        put("ps_cold_5905", round(sz("8000").get("cold_ms_median", 0)), fmt_int(sz("8000").get("cold_ms_median", 0)))
+        put("ps_warm_5905", round(sz("8000").get("warm_ms_median", 0)), fmt_int(sz("8000").get("warm_ms_median", 0)))
+        big = sz("8000")
+        if big.get("warm_prompt_tokens"):
+            cached = (big.get("warm_cached_tokens") or 0) / big["warm_prompt_tokens"] * 100
+            put("ps_cached_pct", round(cached), fmt_int(cached))
+        t0, tok0 = sz("60").get("cold_ms_median", 0), sz("60").get("cold_prompt_tokens", 0)
+        t1, tok1 = sz("8000").get("cold_ms_median", 0), sz("8000").get("cold_prompt_tokens", 0)
+        slope = (t1 - t0) / max(tok1 - tok0, 1) * 1000 if tok1 > tok0 else 0
+        put("ps_slope", round(slope, 1), f"{slope:.0f}")
+        put("ps_ttft", round(psprobe.get("ttft_first_delta_ms_median", 0)), fmt_int(psprobe.get("ttft_first_delta_ms_median", 0)))
+        put("ps_total", round(psprobe.get("stream_total_ms_median", 0)), fmt_int(psprobe.get("stream_total_ms_median", 0)))
+        ttft, total = psprobe.get("ttft_first_delta_ms_median", 0), psprobe.get("stream_total_ms_median", 0)
+        if total:
+            put("ps_ttft_earlier_pct", round((total - ttft) / total * 100), fmt_int((total - ttft) / total * 100))
+
+    if selprobe:
+        mock = {m["selector"]: m for m in selprobe.get("mock", [])}
+        if False in mock and True in mock:
+            mb, mo = mock[False]["p50_ms"], mock[True]["p50_ms"]
+            put("sel_mock_base", mb, f"{mb:.2f}")
+            put("sel_mock_on", mo, f"{mo:.2f}")
+            put("sel_mock_delta", round(mo - mb, 1), f"{mo - mb:.1f}")
+            put("sel_mock_pct", round((mo - mb) / mb * 100), fmt_int((mo - mb) / mb * 100))
+        real = {r["selector"]: r for r in selprobe.get("real", [])}
+        if False in real and True in real:
+            def med_wall(rec):
+                return statistics.median([sm["wall_ms"] for sm in rec["sessions"]])
+            def med_calls(rec):
+                return statistics.median([sm["model_calls"] for sm in rec["sessions"]])
+            def med_in(rec, source):
+                vals = [c.get("input_tokens", 0) for sm in rec["sessions"] for c in sm["calls"] if (c.get("source") == source)]
+                return statistics.median(vals) if vals else 0
+            def outs(rec, source):
+                return sorted({c.get("output_tokens", 0) for sm in rec["sessions"] for c in sm["calls"] if c.get("source") == source})
+            b, o = real[False], real[True]
+            bw, ow = med_wall(b), med_wall(o)
+            put("sel_base_wall", round(bw), fmt_int(bw))
+            put("sel_on_wall", round(ow), fmt_int(ow))
+            put("sel_wall_ratio", round(ow / bw, 2), f"{ow / bw:.2f}×")
+            put("sel_wall_delta", round(ow - bw), fmt_int(ow - bw))
+            put("sel_base_calls", int(med_calls(b)))
+            put("sel_on_calls", int(med_calls(o)))
+            base_in = int(med_in(b, "main"))
+            on_main_in = int(med_in(o, "main"))
+            sel_in = int(med_in(o, "tool_selection"))
+            put("sel_main_in_base", base_in, fmt_int(base_in))
+            put("sel_main_in_on", on_main_in, fmt_int(on_main_in))
+            put("sel_sel_in", sel_in, fmt_int(sel_in))
+            so = outs(o, "tool_selection")
+            put("sel_sel_out", f"{so[0]}–{so[-1]}" if so else "—")
+            put("sel_total_in_on", sel_in + on_main_in, fmt_int(sel_in + on_main_in))
+            put("sel_main_cut_pct", round((base_in - on_main_in) / base_in * 100), fmt_int((base_in - on_main_in) / base_in * 100))
+            put("sel_total_cut_pct", round((base_in - (sel_in + on_main_in)) / base_in * 100), fmt_int((base_in - (sel_in + on_main_in)) / base_in * 100))
+            # derived: extra call cost vs prefill saved
+            if psprobe and "ps_slope" in facts and facts.get("ps_slope"):
+                saved_ms = abs(facts["ps_slope"]) * (base_in - on_main_in) / 1000
+                ratio = (ow - bw) / saved_ms if saved_ms > 0 else 0
+                put("sel_prefill_saved_ms", round(saved_ms), fmt_int(saved_ms))
+                put("sel_vs_prefill", round(ratio), fmt_int(ratio) + "×")
     put("provider_share", 99)
 
     # ---- update checker

@@ -39,7 +39,7 @@
   .brand{display:flex; align-items:center; gap:10px; font-family:var(--mono); font-size:11px; letter-spacing:.18em; text-transform:uppercase; color:var(--ink-2); white-space:nowrap}
   .brand .dot{width:22px; height:22px; border-radius:6px; background:var(--ink); color:var(--paper); display:inline-flex; align-items:center; justify-content:center; font-family:var(--serif); font-size:14px; font-weight:700; letter-spacing:0}
   .masthead nav{display:flex; gap:3px; overflow-x:auto; scrollbar-width:none}
-  .masthead nav a{font-size:11px; color:var(--muted); text-decoration:none; padding:5px 5px; border-radius:7px; white-space:nowrap}
+  .masthead nav a{font-size:10.5px; color:var(--muted); text-decoration:none; padding:5px 4px; border-radius:7px; white-space:nowrap}
   .masthead .inner{gap:10px}
   .brand{font-size:10.5px; letter-spacing:.14em}
   .masthead nav a:hover{background:var(--paper-3); color:var(--ink)}
@@ -274,6 +274,7 @@
       <a href="#updater">Updater</a>
       <a href="#footprint">Footprint</a>
       <a href="#fairness">Limits</a>
+      <a href="#tuning">Tuning</a>
       <a href="#receipts">Fact check</a>
       <a href="#verdict">Verdict</a>
       <a href="#appendix">Reproduce</a>
@@ -492,14 +493,14 @@
           <text class="ts" x="24" y="352">write_file · edit_file · delete</text>
           <text class="ts" x="24" y="364">glob · grep · subagent `task`</text>
           <text class="ts" x="24" y="376">tool-call patching · parent notifier</text>
-          <text class="ts" x="24" y="388">no summarization / skills / memory</text>
+          <text class="ts" x="24" y="388">summarization on (model-aware); no skills/mem</text>
           <rect class="bx" x="292" y="310" width="256" height="96"/>
           <text class="tb" x="300" y="326">State &amp; prompt</text>
           <text class="ts" x="300" y="340">LangGraph InMemorySaver</text>
           <text class="ts" x="300" y="352">thread_id = session id</text>
           <text class="ts" x="300" y="364">152-char system prompt</text>
-          <text class="ts" x="300" y="376">full history · no compaction</text>
-          <text class="ts" x="300" y="388">no policy · approvals · budgets</text>
+          <text class="ts" x="300" y="376">summarization at 0.85× context window</text>
+          <text class="ts" x="300" y="388">no custom window · no policy/approvals</text>
           <rect class="bx" x="16" y="414" width="256" height="96"/>
           <text class="tb" x="24" y="430">Model layer</text>
           <text class="ts" x="24" y="444">ChatFireworks (streaming)</text>
@@ -563,7 +564,7 @@
         <thead><tr><th>Design dimension</th><th>Rust — Keeper</th><th>Python — Deep Agents reference</th></tr></thead>
         <tbody>
           <tr><td>Agents</td><td><strong>1 agent type</strong> (the runner), one run per session; N run workers (default 4) execute different sessions in parallel. <strong>0 subagents.</strong></td><td><strong>1 compiled Deep Agents graph per worker</strong>; one run per session. A default general-purpose <code>task</code> subagent is available but not configured; no custom subagents.</td></tr>
-          <tr><td>Middleware</td><td>Hand-written runner: context assembly (memory block + 40-message window + compaction), policy gate, approvals, budgets, retries/breaker, rate limit, preemption, resume.</td><td>Deep Agents defaults: filesystem middleware, subagent <code>task</code>, tool-call patching, parent notifier; LangGraph <code>InMemorySaver</code> state. No summarization/skills/memory enabled.</td></tr>
+          <tr><td>Middleware</td><td>Hand-written runner: context assembly (memory block + 40-message window + compaction), policy gate, approvals, budgets, retries/breaker, rate limit, preemption, resume.</td><td>Deep Agents defaults: filesystem middleware, subagent <code>task</code>, tool-call patching, parent notifier, <strong>summarization middleware</strong> (trigger 0.85 × context window); LangGraph <code>InMemorySaver</code> state. Skills and memory files not enabled.</td></tr>
           <tr><td>Tools</td><td><strong>9 advertised</strong> in the news profile (6 core + 3 web); <strong>17</strong> in the assistant profile (+8 app tools). Policy-filtered per run (denied tools are not advertised).</td><td><strong>8 advertised</strong> Deep Agents defaults (file ops + <code>task</code>); <code>execute</code> exists but needs a sandbox backend. No custom tools.</td></tr>
           <tr><td>Skills</td><td>None — <strong>memory files are the skill surface</strong>: <code>instructions.md</code>, <code>HEARTBEAT.md</code>, <code>notes.md</code>, <code>MEMORY.md</code>, <code>tasks/*.md</code> (versioned, editable in the console, curated by a nightly dream in the assistant profile).</td><td>None — skills, memory files and MCP are available in Deep Agents but not enabled in the reference.</td></tr>
           <tr><td>Proactivity</td><td>Inbox accepts <strong>human messages, timers (one-off + cron), heartbeat, approval decisions, resume events, webhooks/note changes</strong>; app jobs tick every second (news polling). This is what makes it always-on: it wakes itself.</td><td>Inbox handles <strong>human messages</strong>; a jobs thread polls due sources every second. No timers, heartbeat or scheduled digest — the digest is run through the API. Event-driven, not self-scheduling.</td></tr>
@@ -574,7 +575,7 @@
       </table>
     </div>
 
-    <div class="callout scope"><b>What the diagrams say about the comparison.</b> Both are designed as event-driven daemons — durable inbox, one run per session, an agent loop, an outbox, SQLite — so the load harness exercises the same shape on both sides. Keeper spends its complexity on <strong>proactivity</strong> (timers, heartbeat, resume), <strong>governance</strong> (policy, approvals, budgets, audit) and <strong>memory</strong> (files, compaction, dream); the Deep Agents reference spends its complexity on the <strong>Deep Agents harness</strong> (middleware, file/subagent tools) and leaves governance out. Sections 04–08 measure the runtime cost of these two shapes; they are not feature-parity scores.</div>
+    <div class="callout scope"><b>What the diagrams say about the comparison.</b> Both are designed as event-driven daemons — durable inbox, one run per session, an agent loop, an outbox, SQLite — so the load harness exercises the same shape on both sides. Keeper spends its complexity on <strong>proactivity</strong> (timers, heartbeat, resume), <strong>governance</strong> (policy, approvals, budgets, audit) and <strong>memory</strong> (files, compaction, dream); the Deep Agents reference spends its complexity on the <strong>Deep Agents harness</strong> (middleware, file/subagent tools) and leaves governance out. Sections 04–08 measure the runtime cost of these two shapes, §09 lists the tuning opportunities and the OpenShell path; they are not feature-parity scores.</div>
   </section>
 
   <!-- ============ 01 ABSTRACT ============ -->
@@ -1054,7 +1055,7 @@
         <h4 style="color:var(--amber)">Not matched — read these before quoting ratios</h4>
         <ul>
           <li><strong>Feature surface.</strong> The Python reference ports the platform contract and the update checker; approvals, auth/roles/audit, memory files, dream, policy/budgets, webhooks, sandbox, X/Bluesky/HN pollers and the eval gate are Rust-only.</li>
-          <li><strong>Agent behaviour.</strong> Deep Agents' default middleware and system prompt are not Keeper's prompt, context window or tool set. The comparison is "Keeper's runner vs Deep Agents' default harness", not equal prompts.</li>
+          <li><strong>Agent behaviour.</strong> Deep Agents' default middleware and system prompt are not Keeper's prompt, context window or tool set. Deep Agents compacts only near 0.85 × the model context window (Keeper at 24k chars / 40 messages), and its default tool set is the 8 file/subagent tools. The comparison is "Keeper's runner vs Deep Agents' default harness", not equal prompts.</li>
           <li><strong>Python executor variants.</strong> Two executors were measured (asyncio, OS threads on free-threaded 3.15). Multi-process uvicorn workers, <code>aiosqlite</code> or a thread-pool offload for storage were not — the free-threaded arm still uses blocking <code>sqlite3</code> under one process-wide write lock and runs its HTTP API on a single event loop.</li>
           <li><strong>Free-threaded build caveat.</strong> <code>langgraph-sdk</code> imports <code>meteorjson</code>, a Rust/pyo3 JSON package that refuses to build on free-threaded CPython; the benchmark supplies a stdlib-JSON shim for it (<code>bench/deepagents_ref/shims/meteorjson.py</code>). This is a benchmark-only workaround, not a production recommendation.</li>
           <li><strong>Real-model request shapes differ.</strong> Keeper sends its own prompt ({{req_rust_in}} input tokens, {{req_rust_tools}} tools, {{req_rust_sys}}-char system prompt, no max-token cap); Deep Agents sends more context with its default middleware ({{req_py_in}} input tokens, {{req_py_tools}} tools, {{req_py_sys}}-char system prompt, a 384,000 max-token cap and a prompt cache key). The equalised probe above isolates the client stacks from those differences.</li>
@@ -1076,9 +1077,114 @@
     </div>
   </section>
 
-  <!-- ============ 09 RECEIPTS & FACT CHECK ============ -->
+  <!-- ============ 09 TUNING ============ -->
+  <section class="sec" id="tuning">
+    <div class="sec-head"><span class="num">09</span><h2>Tuning the stacks further — and NVIDIA OpenShell</h2></div>
+    <p class="kicker">Where the next milliseconds are · what tool-selection middleware buys and costs · how the sandbox runtime is wired in</p>
+
+    <p>Full code-level notes, measurements and a prioritized backlog live in <code>docs/perf/2026-12-28-tuning-deep-dive.md</code>. This section is the summary: the layer split inside one agent turn, the tuning levers on each side, an honest measurement of LangChain's <code>LLMToolSelectorMiddleware</code>, and how Keeper uses NVIDIA OpenShell.</p>
+
+    <h3>Where the time goes: the layer split</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Layer (mock model unless noted)</th><th class="n">p50 per run</th><th>What it tells us</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Rust</strong> <code>run_batch</code> — claim + context + mock model + persistence</td><td class="n rust">{{micro_rust_inproc_p50}} ms</td><td>the whole harness, in-process</td></tr>
+          <tr><td><strong>Python</strong> plain LangChain <code>create_agent</code> (no tools)</td><td class="n py">{{tune_plain_p50}} ms</td><td>LangGraph + Python baseline</td></tr>
+          <tr><td><strong>Python</strong> Deep Agents default graph (8 tools, default middleware)</td><td class="n py">{{tune_da_p50}} ms <span class="muted">(p95 {{tune_da_p95}})</span></td><td>{{tune_da_ratio}} the plain graph — the middleware stack is the cost</td></tr>
+          <tr><td><strong>Python</strong> Deep Agents + <code>LLMToolSelectorMiddleware</code></td><td class="n">{{sel_mock_on}} ms</td><td>+{{sel_mock_delta}} ms (+{{sel_mock_pct}}%) for one extra (selection) call</td></tr>
+          <tr><td>Real Fireworks call (single session)</td><td class="n">{{sel_base_wall}} ms</td><td>97–99% of wall; provider variance 0.56–1.75 s per call</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">Sources: <code>micro.json</code>, <code>tuning-probe.json</code>, <code>tool-selector-probe.json</code>; measured in-process with the same deterministic mock model (p50 of 40–500 runs).</p>
+
+    <div class="cols2">
+      <div class="card">
+        <h4>Rust Keeper — tuning opportunities</h4>
+        <ul>
+          <li><strong>SSE fan-out (biggest runtime hotspot).</strong> The stream handler serializes each event payload per subscriber (<code>payload.to_string()</code>), and every streamed token delta is its own bus event. With 200 subscribers the SSE scenario burns <strong>6.43 s CPU vs 0.41 s</strong> for the same 1,000 posts without subscribers. Tune: pre-serialize the frame once at publish time (<code>Arc&lt;str&gt;</code>), coalesce <code>message_delta</code> every ~40–60 ms.</li>
+          <li><strong>Prompt-cache layout.</strong> <code>system_prompt()</code> writes <code>Current time (unix ms)</code> before the memory block, so the prefix changes every run. Put time/volatile memory at the end (or in the user message); the provider auto-caches stable prefixes ({{ps_cached_pct}}% cached tokens measured on a repeated 5.9k-token prompt).</li>
+          <li><strong>Per-step SQL fan-out.</strong> 4–6 reads before each model call (kill file, pending-human, calls/hour, cost/day, step cap) plus separate step and usage writes. Fold them into one query/tx; single-writer ceiling is the mock-run floor (~841–950 runs/s).</li>
+          <li><strong>Tool scoping is already deterministic.</strong> Policy allow/ask/deny + per-trigger contexts keep the advertised set at 6–9 tools (906 input tokens). No LLM selector needed at this size; add a keyword/embedding prefilter only when the catalog grows.</li>
+          <li><strong>Streaming is already on.</strong> Keep it, coalesce the deltas; first delta measured at {{ps_ttft}} ms vs {{ps_total}} ms total.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4>Python + Deep Agents — tuning opportunities</h4>
+        <ul>
+          <li><strong>Middleware vs job fit.</strong> Deep Agents' default stack costs {{tune_da_ratio}} a plain LangGraph agent ({{tune_da_p50}} vs {{tune_plain_p50}} ms). When the agent does not need the virtual filesystem / <code>task</code> subagent / todo surface, a lean <code>create_agent</code> path removes most of that per-run cost (mock e2e 420 → potentially 600–800 runs/s; small real-model wall change, fewer tokens).</li>
+          <li><strong>Compaction trigger.</strong> Session history grows linearly (messages sent to the model: {{tune_hist_first}} → {{tune_hist_last}} over {{tune_hist_turns}} turns) and Deep Agents' default summarization only fires at <strong>{{tune_summ_fw_pct}}% of the context window</strong> — {{tune_summ_fw_tokens}} tokens on the 1,048,576-token Fireworks profile ({{tune_summ_mock_tokens}} tokens with the mock). Set a custom trigger (~12k tokens / keep 20 messages) to bound long sessions like Keeper's 24k-char / 40-message window.</li>
+          <li><strong>Token streaming to clients.</strong> The reference publishes only run-level SSE events; Rust streams deltas (first delta {{ps_ttft}} ms vs {{ps_total}} ms total → <strong>{{ps_ttft_earlier_pct}}% earlier</strong>). Add coalesced <code>message_delta</code> events.</li>
+          <li><strong>Threads arm.</strong> 16 threads hold 16 compiled graphs ({{rm100x_py_rss}} MB vs {{rm100x_rust_rss}} MB Rust at 16 workers) and cold start waits for 4 compiles ({{cold_pmt}} ms). Share/pool compiled graphs, compile lazily, batch hub delivery per loop; keep HTTP on asyncio if both run.</li>
+          <li><strong>SQLite is not the bottleneck</strong> ({{micro_py_sqlite_p50}} ms claim+persist+finish) — no need for a threadpool/aiosqlite rewrite.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>Tool-selection middleware, measured</h3>
+    <p>LangChain's <code>LLMToolSelectorMiddleware</code> (<code>langchain.agents.middleware.tool_selection</code>) wraps every model call: before the main model runs, a (optionally smaller) LLM receives the list of tool names/descriptions and returns a structured selection (<code>max_tools</code>, <code>always_include</code>, <code>on_parsing_failure</code>), and the main call sees only those tools. It is designed for agents with <em>many</em> tools — it runs per model call, not once per run. We wired it into the Deep Agents reference with <code>max_tools=3</code> and measured a one-step real-model turn:</p>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>One-step real Fireworks turn (median of 3)</th><th class="n">Baseline</th><th class="n">+ LLMToolSelectorMiddleware</th></tr></thead>
+        <tbody>
+          <tr><td>Model calls per turn</td><td class="n">{{sel_base_calls}}</td><td class="n">{{sel_on_calls}} <span class="muted">(selector + main)</span></td></tr>
+          <tr><td>Wall latency</td><td class="n rust">{{sel_base_wall}} ms</td><td class="n">{{sel_on_wall}} ms — <strong>{{sel_wall_ratio}}</strong></td></tr>
+          <tr><td>Main-call input tokens</td><td class="n">{{sel_main_in_base}}</td><td class="n">{{sel_main_in_on}} <span class="muted">(−{{sel_main_cut_pct}}%)</span></td></tr>
+          <tr><td>Selector call tokens</td><td class="n">—</td><td class="n">{{sel_sel_in}} in / {{sel_sel_out}} out</td></tr>
+          <tr><td>Total input tokens (selector + main)</td><td class="n">{{sel_main_in_base}}</td><td class="n">{{sel_total_in_on}} <span class="muted">(−{{sel_total_cut_pct}}%)</span></td></tr>
+          <tr><td>Mock in-process invoke p50</td><td class="n">{{sel_mock_base}} ms</td><td class="n">{{sel_mock_on}} ms <span class="muted">(+{{sel_mock_delta}} ms)</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">Selector used the same Fireworks model (a small/fast selector model would cut the extra call); prompt: "Reply with exactly: ok 7. Do not call any tools." Source: <code>docs/perf/2026-12-28-tool-selector-probe.json</code>.</p>
+
+    <div class="callout"><b>What tool selection buys and costs.</b> The selector removed <strong>{{sel_main_cut_pct}}%</strong> of the main call's tool schema ({{sel_main_in_base}} → {{sel_main_in_on}} input tokens) and {{sel_total_cut_pct}}% of total input tokens — but it added a whole model round trip: <strong>+{{sel_wall_delta}} ms ({{sel_wall_ratio}})</strong> on a one-step turn. At the measured prefill slope (<strong>≈{{ps_slope}} ms per 1,000 uncached tokens</strong>; cached prefixes are nearly free — {{ps_cached_pct}}% cached on repeat, cold 5.9k tokens {{ps_cold_5905}} ms vs 54 tokens {{ps_cold_54}} ms) the tokens saved are worth ~{{sel_prefill_saved_ms}} ms of prefill: the extra call costs <strong>≈{{sel_vs_prefill}}</strong> that. It is a net <em>latency</em> loss for small catalogs (Keeper's 6–9 tools, Deep Agents' 8), and a net <em>win</em> when the saved schema is huge (MCP catalogs of tens of thousands of tokens), when a fast small selector model is used, or when it prevents a wrong-tool turn (worth ≥ one round trip).</div>
+
+    <div class="cols2">
+      <div class="card">
+        <h4>Recommended tool-selection design</h4>
+        <ul>
+          <li><strong>Keeper (Rust):</strong> keep deterministic scoping (policy allow/ask/deny, <code>is_available</code>, per-trigger subsets — news digest = 0 tools, dream = memory-only). If the catalog grows past ~15–20 tools, add a zero-call keyword/embedding prefilter first; an LLM selector only behind config with a fast model, <code>always_include</code> for core tools and <code>on_parsing_failure="all"</code>.</li>
+          <li><strong>Deep Agents (Python):</strong> leave the default 8 tools unselected; when connecting large/MCP catalogs, wire <code>LLMToolSelectorMiddleware(model=&lt;small fast model&gt;, max_tools=5, always_include=[core tools], on_parsing_failure="all")</code> on those agents only. Prefer trimming the tool set for the reference.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4>Priority order from the deep dive</h4>
+        <ol style="margin:0 0 0 18px; color:var(--ink-2); font-size:13px">
+          <li><strong>Rust:</strong> pre-serialize + coalesce SSE frames (biggest hotspot: 6.43 s vs 0.41 s CPU).</li>
+          <li><strong>Python:</strong> request compaction trigger ~12k tokens instead of 0.85 × context window.</li>
+          <li><strong>Python:</strong> stream token deltas to SSE clients ({{ps_ttft_earlier_pct}}% earlier first signal).</li>
+          <li><strong>Python:</strong> lean agent path when Deep Agents middleware is not needed ({{tune_da_ratio}} gap measured).</li>
+          <li><strong>Rust:</strong> prompt-cache-friendly ordering (time/memory at the end) and fewer per-step SQL reads.</li>
+          <li><strong>Both:</strong> tool selection only for large catalogs; pool/warm OpenShell sandboxes.</li>
+        </ol>
+      </div>
+    </div>
+
+    <h3>How NVIDIA OpenShell is used</h3>
+    <p><strong>OpenShell</strong> (<code>github.com/ai-openshell/openshell</code>, Apache-2.0, Rust, CNCF, v0.1.x) is NVIDIA's "safe, private runtime for fleets of autonomous AI agents": per-sandbox policy enforced in the kernel (filesystem, syscalls, every network connection), formally verified policy changes before they apply, and credential providers that inject real credentials only on requests to approved endpoints. In Keeper it is the code-execution boundary for the <strong>assistant profile</strong> — the durable brain (runner, inbox, memory, approvals, audit) stays in Keeper while hands (shell/code/browser work) move behind OpenShell.</p>
+
+    <div class="flow" aria-label="OpenShell integration path">
+      <div class="fnode"><b>1 · Policy → spec</b><code>policy.toml</code> <code>[egress] allow_hosts</code> + <code>secrets.toml</code> host <em>names</em> → <code>SandboxSpec {egress_allow_hosts, credential_hosts}</code><br><span>secret values never leave Keeper</span></div>
+      <div class="fnode"><b>2 · Tool</b><code>sandbox_exec {command, timeout_secs}</code> (1–120 s) — advertised only when a driver is configured; output truncated (8 KB) and passed through <code>secrets.redact()</code></div>
+      <div class="fnode dark"><b>3 · Sandbox trait</b><code>ensure(id, spec)</code> · <code>exec(id, cmd, t)</code> · <code>destroy(id)</code><br>one sandbox per session: <code>keeper-&lt;session&gt;</code></div>
+      <div class="fnode"><b>4 · Drivers</b><code>HttpSandbox</code> gateway contract (<code>PUT/POST/DELETE /v1/sandboxes/{id}</code>) <em>or</em> <code>CliSandbox</code> → <code>scripts/openshell-shim.sh</code> → <code>openshell</code> CLI</div>
+      <div class="fnode"><b>5 · OpenShell</b>sandbox create + policy · exec · delete<br>kernel-level fs/syscall/network policy, credentials at approved endpoints</div>
+      <div class="fnode"><b>Kept in Keeper</b>durable state · approvals · budgets · audit · kill switch · tool-effect idempotency · <code>POST /api/sandboxes/{session}/reset</code> (admin) destroys → next exec recreates</div>
+    </div>
+    <ul class="small">
+      <li><strong>CLI shim mapping</strong> (<code>scripts/openshell-shim.sh</code>): <code>ensure</code> writes the policy JSON and runs <code>openshell sandbox create --name &lt;id&gt; --policy &lt;file&gt;</code>; <code>exec</code> runs <code>openshell sandbox exec &lt;id&gt; -- bash -lc &lt;cmd&gt;</code> and returns JSON <code>{stdout, stderr, exit_code}</code>; <code>destroy</code> runs <code>openshell sandbox delete &lt;id&gt;</code> (an "already gone" non-zero exit is tolerated). The <code>HttpSandbox</code> gateway adapter remains for a network deployment; the <code>Sandbox</code> trait keeps Firecracker/Kata/gVisor a drop-in later.</li>
+      <li><strong>What OpenShell owns vs Keeper:</strong> OpenShell enforces filesystem/syscall/network policy, injects credentials at approved endpoints and verifies policy changes; Keeper keeps the event inbox, memory files, policy allow/ask/deny, budget/kill switch, audit log and idempotent tool effects. A sandbox crash never touches Keeper's durable state.</li>
+      <li><strong>In the sibling control-plane project</strong> (<code>../agent_control_system_v1.0</code>) the same runtime is used for two sandbox types: the agent sandbox (lead/researcher/coder agents, network allowed only to the control plane <code>/agent/**</code>) and the code sandbox (the coder's Python, no network). Policies live in <code>sandbox/policy.yaml</code> and <code>sandbox/boundary/*.yaml</code>, checked at start-up by <code>scripts/check_policies.sh</code>; one warm sandbox per type is kept and destroyed after each run.</li>
+      <li><strong>Status in the measured comparison:</strong> the seam ships in Keeper's assistant profile; the news profile and the Python Deep Agents reference do not use a sandbox, so it is not part of the benchmark. Tuning-wise: keep <code>sandbox_exec</code> off the hot path (only when the model asks for code/browser work), warm/pool sandboxes to avoid create latency on first use, and keep <code>SandboxSpec</code> tiny since <code>ensure()</code> runs before each exec.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 10 RECEIPTS & FACT CHECK ============ -->
   <section class="sec" id="receipts">
-    <div class="sec-head"><span class="num">09</span><h2>Receipts &amp; fact check with Gemini 4 Neon</h2></div>
+    <div class="sec-head"><span class="num">10</span><h2>Receipts &amp; fact check with Gemini 4 Neon</h2></div>
     <p class="kicker">What was measured here · what was verified externally · how</p>
 
     <p>A number is only as good as the chain behind it. This paper separates three things: the <strong>receipt</strong> for its own measurements (a generator bound to the raw results file), the <strong>fact check</strong> for external claims, and the <strong>trusted base</strong> that remains.</p>
@@ -1115,9 +1221,9 @@
     <p class="cap">Full verdicts, confidence scores, quotes and evidence in <code>docs/whitepaper/factcheck.json</code>; reproduce with <code>python3 bench/factcheck/factcheck.py</code> (needs a <code>GEMINI_API_KEY</code>).</p>
   </section>
 
-  <!-- ============ 10 VERDICT ============ -->
+  <!-- ============ 11 VERDICT ============ -->
   <section class="sec" id="verdict">
-    <div class="sec-head"><span class="num">10</span><h2>Verdict: when to choose which</h2></div>
+    <div class="sec-head"><span class="num">11</span><h2>Verdict: when to choose which</h2></div>
     <p class="kicker">The measured answer, stated with its boundaries</p>
 
     <div class="callout verdict">
