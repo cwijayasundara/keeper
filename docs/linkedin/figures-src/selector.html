@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="_style.css"><style>
+  .stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin-top:10px}
+  .stats .card{padding:20px 24px}
+  .stats .k{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-family:var(--mono)}
+  .stats .v{font-family:var(--serif);font-size:44px;line-height:1.08;margin:6px 0 2px;letter-spacing:-.02em}
+  .stats .v small{font-family:var(--sans);font-size:20px;color:var(--muted)}
+  .stats .s{font-size:17px;color:var(--ink2);line-height:1.4}
+  .verdict{background:var(--ink);color:#f6efe2;border-radius:14px;padding:22px 26px;margin-top:18px;font-size:20px;line-height:1.5}
+  .verdict b{color:#f6e7c8}
+</style></head><body>
+<div class="grid"></div><div class="wrap">
+  <div class="eyebrow">White paper · tuning deep dive</div>
+  <h1>Tool-selection middleware, <em>measured</em></h1>
+  <div class="sub">LLMToolSelectorMiddleware(max_tools=3) on the Deep Agents reference · one-step real Fireworks turn · median of 3</div>
+  <div class="stats">
+    <div class="card"><div class="k">wall latency · baseline → selector</div><div class="v">448 → 1,411 <small>ms</small></div><div class="s"><b>3.15×</b> — two model calls instead of one (selector: 1,724 in / 39–267 out tokens)</div></div>
+    <div class="card"><div class="k">main-call input tokens</div><div class="v">2,861 → 79</div><div class="s"><b>−97%</b> — the tool schema is dropped from the main call</div></div>
+    <div class="card"><div class="k">total input tokens</div><div class="v">2,861 → 1,803</div><div class="s"><b>−37%</b> — the selector call itself costs 1,724 tokens</div></div>
+  </div>
+  <div class="verdict"><b>The verdict:</b> the extra call costs ≈ <b>27×</b> the prefill it saves (≈13 ms per 1,000 cold tokens). A net latency loss for small tool sets — a win only for huge / MCP catalogs, a fast small selector model, or avoiding a wrong-tool turn (each worth ≥ one round trip).</div>
+  <div class="foot"><span><b>Rust vs Python Deep Agents</b> · white paper §09</span><span>github.com/cwijayasundara/keeper</span></div>
+</div></body></html>

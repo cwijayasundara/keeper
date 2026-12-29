@@ -1,0 +1,38 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="_style.css"><style>
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:8px}
+  .card h2{font-family:var(--serif);font-size:32px;margin:0 0 2px;letter-spacing:-.01em}
+  .card .who{font-family:var(--mono);font-size:12.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);margin-bottom:14px}
+  .row{display:grid;grid-template-columns:128px 1fr;gap:12px;padding:10px 0;border-top:1px solid var(--rule2);font-size:17.5px;line-height:1.4;color:var(--ink2)}
+  .row b{font-family:var(--mono);font-size:11.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);padding-top:3px}
+  .row strong{color:var(--ink)}
+</style></head><body>
+<div class="grid"></div><div class="wrap">
+  <div class="eyebrow">White paper · architecture</div>
+  <h1>Two designs, <em>side by side</em></h1>
+  <div class="sub">Both are durable event-driven daemons. Keeper spends its complexity on proactivity, governance and memory; the Python reference port focuses on the Deep Agents harness and omits Keeper's governance layer.</div>
+  <div class="two">
+    <div class="card">
+      <div class="tag a">Rust · Keeper</div>
+      <h2>keeper-core + web + news</h2>
+      <div class="who">4-crate workspace · one 21.6 MB binary</div>
+      <div class="row"><b>Agents</b><div><strong>1 type</strong> — the runner. No subagents, no skills. N run workers (default 4).</div></div>
+      <div class="row"><b>Middleware</b><div>Hand-written loop: context assembly, 40-message window, compaction, policy allow/ask/deny, approvals, budgets, retry + breaker, preemption, resume.</div></div>
+      <div class="row"><b>Tools</b><div><strong>9 advertised</strong> in news (6 core + 3 web); up to 17 in assistant. Policy-filtered per run.</div></div>
+      <div class="row"><b>Skills &amp; memory</b><div>No skills — versioned markdown memory files (instructions, HEARTBEAT, notes, MEMORY, tasks/*) + nightly dream.</div></div>
+      <div class="row"><b>Proactivity</b><div>Inbox accepts human, timers (once / cron), heartbeat, approvals, resume, webhooks; app jobs tick every second.</div></div>
+      <div class="row"><b>Storage</b><div>SQLite WAL · 14 core tables + news · atomic step transactions · audit · metrics · SSE replay.</div></div>
+    </div>
+    <div class="card">
+      <div class="tag b">Python 3.15 · Deep Agents 0.7.58</div>
+      <h2>FastAPI + create_deep_agent</h2>
+      <div class="who">asyncio arm · free-threaded threads arm (GIL off)</div>
+      <div class="row"><b>Agents</b><div><strong>1 compiled graph</strong> (shared in asyncio; one per worker thread in the threads arm). One run per session. Default <code>task</code> subagent.</div></div>
+      <div class="row"><b>Middleware</b><div>Deep Agents defaults: filesystem, subagent task, tool-call patching, parent notifier, summarization (0.85 × context window). LangGraph InMemorySaver.</div></div>
+      <div class="row"><b>Tools</b><div><strong>8 advertised</strong> Deep Agents defaults (ls, read/write/edit/delete, glob, grep, task). No custom tools.</div></div>
+      <div class="row"><b>Skills &amp; memory</b><div>Skills and memory files not enabled; no MCP, no vector store, no HITL.</div></div>
+      <div class="row"><b>Proactivity</b><div>Inbox handles human messages; a jobs thread polls due sources every second. No timers, heartbeat or scheduled digest.</div></div>
+      <div class="row"><b>Storage</b><div>Same shared 6 tables + news · one process-wide write lock · no atomic step transaction, resume or preemption.</div></div>
+    </div>
+  </div>
+  <div class="foot"><span><b>Rust vs Python Deep Agents</b> · white paper §00</span><span>github.com/cwijayasundara/keeper</span></div>
+</div></body></html>
