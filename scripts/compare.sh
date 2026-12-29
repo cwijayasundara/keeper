@@ -59,6 +59,11 @@ echo "micro-measurements..."
 echo "equal-request provider probe (rig vs ChatFireworks)..."
 "$PY" bench/compare/provider_probe.py --calls 10 --rounds 3
 
+echo "tuning deep-dive probes (prompt size, tool selector, agent-loop layers)..."
+"$PY" bench/compare/prompt_size_probe.py
+"$PY" bench/compare/tool_selector_probe.py
+"$PY" bench/compare/tuning_probe.py
+
 echo "tables..."
 python3 bench/compare/report.py
 

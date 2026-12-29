@@ -71,7 +71,10 @@ Headlines (Apple M4 Max, 16 cores, mock model, 1,000 concurrent sessions, median
 - **Footprint:** 20 vs 127 / 159 MB idle, 20 vs 553 / 2,347 ms cold start, 21.6 MB binary vs 165 / 180 MB venvs (75 packages)
 
 Reports and raw data: `docs/perf/2026-12-28-deepagents-comparison.md` / `.json`, `micro.json`,
-`real-model-100.json`, `real-model-request.json`, `equal-request-probe.json`; fact check
+`real-model-100.json`, `real-model-request.json`, `equal-request-probe.json`, `prompt-size-probe.json`,
+`tool-selector-probe.json`, `tuning-probe.json`; tuning deep dive
+`docs/perf/2026-12-28-tuning-deep-dive.md` (layer split, Rust/Python tuning backlog, measured
+`LLMToolSelectorMiddleware` cost/benefit, and how NVIDIA OpenShell is wired in); fact check
 `docs/whitepaper/factcheck.json` (Gemini 4 Neon: 9/9 external claims supported). Reproduce
 everything with `scripts/compare.sh` (add `FACTCHECK=1` to re-run the Gemini fact check; the
 multithreaded arm needs `bench/deepagents_ref/.venv-ft` — see `bench/deepagents_ref/README.md`).

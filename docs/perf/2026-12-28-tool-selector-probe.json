@@ -1,0 +1,146 @@
+{
+  "note": "LLMToolSelectorMiddleware from langchain.agents.middleware on the Deep Agents reference; baseline vs selector (max_tools=3, on_parsing_failure='all').",
+  "model": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+  "mock": [
+    {
+      "selector": false,
+      "n": 40,
+      "p50_ms": 3.98,
+      "p95_ms": 5.21,
+      "mean_model_calls": 1
+    },
+    {
+      "selector": true,
+      "n": 40,
+      "p50_ms": 5.18,
+      "p95_ms": 5.95,
+      "mean_model_calls": 1
+    }
+  ],
+  "real": [
+    {
+      "selector": false,
+      "sessions": [
+        {
+          "wall_ms": 576,
+          "model_calls": 1,
+          "calls": [
+            {
+              "id": "01a2c05b-e9ad-769f-b801-67133e70f4a3",
+              "source": "main",
+              "n_messages": 2,
+              "ms": 568,
+              "input_tokens": 2861,
+              "output_tokens": 5
+            }
+          ],
+          "reply": "ok 7"
+        },
+        {
+          "wall_ms": 416,
+          "model_calls": 1,
+          "calls": [
+            {
+              "id": "01a2c05b-ebec-768e-9fca-0e546f2f3286",
+              "source": "main",
+              "n_messages": 2,
+              "ms": 409,
+              "input_tokens": 2861,
+              "output_tokens": 5
+            }
+          ],
+          "reply": "ok 7"
+        },
+        {
+          "wall_ms": 448,
+          "model_calls": 1,
+          "calls": [
+            {
+              "id": "01a2c05b-ed8d-7186-9a19-63c134e4f907",
+              "source": "main",
+              "n_messages": 2,
+              "ms": 441,
+              "input_tokens": 2861,
+              "output_tokens": 5
+            }
+          ],
+          "reply": "ok 7"
+        }
+      ]
+    },
+    {
+      "selector": true,
+      "sessions": [
+        {
+          "wall_ms": 1866,
+          "model_calls": 2,
+          "calls": [
+            {
+              "id": "01a2c05b-ef62-7247-b804-5e1450836fdd",
+              "source": "tool_selection",
+              "n_messages": 2,
+              "ms": 1382,
+              "input_tokens": 1724,
+              "output_tokens": 267
+            },
+            {
+              "id": "01a2c05b-f4cc-71cc-a5a3-a98490dfdd21",
+              "source": "main",
+              "n_messages": 2,
+              "ms": 470,
+              "input_tokens": 79,
+              "output_tokens": 21
+            }
+          ],
+          "reply": "ok 7"
+        },
+        {
+          "wall_ms": 1411,
+          "model_calls": 2,
+          "calls": [
+            {
+              "id": "01a2c05b-f6aa-7225-9705-56c4afbf32d5",
+              "source": "tool_selection",
+              "n_messages": 2,
+              "ms": 972,
+              "input_tokens": 1724,
+              "output_tokens": 143
+            },
+            {
+              "id": "01a2c05b-fa79-727b-84e2-97cd1f443d2b",
+              "source": "main",
+              "n_messages": 2,
+              "ms": 427,
+              "input_tokens": 79,
+              "output_tokens": 22
+            }
+          ],
+          "reply": "ok 7"
+        },
+        {
+          "wall_ms": 1244,
+          "model_calls": 2,
+          "calls": [
+            {
+              "id": "01a2c05b-fc2e-77fc-9b64-bea32ef844a0",
+              "source": "tool_selection",
+              "n_messages": 2,
+              "ms": 681,
+              "input_tokens": 1724,
+              "output_tokens": 39
+            },
+            {
+              "id": "01a2c05b-feda-7525-8891-c965a178efea",
+              "source": "main",
+              "n_messages": 2,
+              "ms": 551,
+              "input_tokens": 79,
+              "output_tokens": 17
+            }
+          ],
+          "reply": "ok 7"
+        }
+      ]
+    }
+  ]
+}

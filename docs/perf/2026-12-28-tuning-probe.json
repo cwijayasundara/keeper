@@ -1,0 +1,64 @@
+{
+  "model": "mock (in-process, zero network)",
+  "langchain_create_agent_no_tools": {
+    "n": 40,
+    "p50_ms": 0.64,
+    "p95_ms": 0.84
+  },
+  "langchain_create_agent_8_tools": {
+    "n": 40,
+    "p50_ms": 0.62,
+    "p95_ms": 0.7
+  },
+  "deepagents_default": {
+    "n": 40,
+    "p50_ms": 2.6,
+    "p95_ms": 3.85
+  },
+  "deepagents_with_checkpointer": {
+    "n": 40,
+    "p50_ms": 2.68,
+    "p95_ms": 3.0
+  },
+  "history_messages_per_turn": [
+    2,
+    4,
+    6,
+    8,
+    10,
+    12,
+    14,
+    16,
+    18,
+    20,
+    22,
+    24
+  ],
+  "summarization_defaults_mock": {
+    "trigger": [
+      "tokens",
+      170000
+    ],
+    "keep": [
+      "messages",
+      6
+    ],
+    "truncate_args_settings": {
+      "trigger": null
+    }
+  },
+  "summarization_defaults_fireworks": {
+    "trigger": [
+      "fraction",
+      0.85
+    ],
+    "keep": [
+      "fraction",
+      0.1
+    ],
+    "truncate_args_settings": {
+      "trigger": null
+    }
+  },
+  "fireworks_max_input_tokens": 1048576
+}

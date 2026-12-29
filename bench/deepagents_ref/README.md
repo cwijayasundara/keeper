@@ -81,6 +81,12 @@ Equal-request client probe (rig vs ChatFireworks, identical messages):
 `docs/perf/2026-12-28-equal-request-probe.json` via `bench/compare/provider_probe.py` +
 `examples/provider_probe.rs`.
 
+Tuning deep-dive probes (mock/real, no server needed):
+`bench/compare/prompt_size_probe.py` (cold vs cached prompt latency, TTFT),
+`bench/compare/tool_selector_probe.py` (`LLMToolSelectorMiddleware` cost/benefit),
+`bench/compare/tuning_probe.py` (LangGraph vs Deep Agents layer split, history growth,
+summarization thresholds). Results: `docs/perf/2026-12-28-{prompt-size,tool-selector,tuning}-probe.json`.
+
 ## Free-threaded 3.15 note
 
 `langgraph-sdk` imports `meteorjson`, a Rust/pyo3 JSON package that refuses to build on
