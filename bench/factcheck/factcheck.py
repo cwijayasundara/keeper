@@ -133,9 +133,21 @@ def claims() -> list[dict]:
         },
         {
             "id": "F9",
-            "claim": "Deep Agents' default create_deep_agent graph ships file and delegation tools (ls, read_file, write_file, edit_file, glob, grep, execute, task) and accepts a LangGraph checkpointer for per-thread state.",
+            "claim": "Deep Agents 0.7.58's default create_deep_agent graph advertises file and delegation tools (ls, read_file, write_file, edit_file, delete, glob, grep, task) and accepts a LangGraph checkpointer for per-thread state; execute exists in its ToolNode but requires a sandbox backend.",
             "sources": ["https://docs.langchain.com/oss/python/deepagents/overview"],
-            "evidence": local_deepagents_docstring(),
+            "evidence": local_deepagents_docstring() + " Observed advertised tools in the benchmark request capture (docs/perf/2026-12-28-real-model-request.json, n_tools=8): ls, read_file, write_file, edit_file, delete, glob, grep, task; deepagents 0.7.58 ToolNode also contains execute, which is not advertised with the default virtual-filesystem backend.",
+        },
+        {
+            "id": "F10",
+            "claim": "OpenShell (github.com/ai-openshell/openshell) is an Apache-2.0, Rust, CNCF-hosted runtime for autonomous AI agents that enforces per-sandbox policy at the kernel level (filesystem, syscalls, network), uses formal verification for policy changes, and injects credentials only at approved endpoints.",
+            "sources": ["https://github.com/ai-openshell/openshell", "https://docs.nvidia.com/openshell/latest/index.html"],
+            "evidence": fetch_raw("https://api.github.com/repos/ai-openshell/openshell") + " " + fetch_text("https://raw.githubusercontent.com/ai-openshell/openshell/main/README.md", 6000),
+        },
+        {
+            "id": "F11",
+            "claim": "LangChain's LLMToolSelectorMiddleware (langchain.agents.middleware.tool_selection) filters the tools shown to the main model by first asking an LLM (a structured-output selection call) for relevant tools; it supports max_tools, always_include, on_parsing_failure and runs as model-call middleware.",
+            "sources": ["https://reference.langchain.com/python/langchain/agents/middleware/tool_selection/LLMToolSelectorMiddleware"],
+            "evidence": fetch_text("https://reference.langchain.com/python/langchain/agents/middleware/tool_selection/LLMToolSelectorMiddleware", 7000) + " Installed langchain 1.7.1 langchain/agents/middleware/tool_selection.py: class LLMToolSelectorMiddleware; wraps model calls via wrap_model_call/awrap_model_call; calls structured_model.ainvoke per model call; params max_tools, always_include, on_parsing_failure, max_retries.",
         },
     ]
 

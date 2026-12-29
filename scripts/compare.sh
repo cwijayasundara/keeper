@@ -59,6 +59,9 @@ echo "micro-measurements..."
 echo "equal-request provider probe (rig vs ChatFireworks)..."
 "$PY" bench/compare/provider_probe.py --calls 10 --rounds 3
 
+echo "interleaved real per-call probe (why real-model wall differs: output tokens)..."
+"$PY" bench/compare/real_fair_probe.py --rounds 18
+
 echo "tuning deep-dive probes (prompt size, tool selector, agent-loop layers)..."
 "$PY" bench/compare/prompt_size_probe.py
 "$PY" bench/compare/tool_selector_probe.py
@@ -68,8 +71,9 @@ echo "tables..."
 python3 bench/compare/report.py
 
 if [ -n "${FACTCHECK:-}" ]; then
-  echo "fact check with Gemini 4 Neon..."
+  echo "fact check with Gemini 4 Neon (external claims + full-paper check)..."
   python3 bench/factcheck/factcheck.py
+  python3 bench/factcheck/template_factcheck.py
 fi
 
 echo "white paper..."

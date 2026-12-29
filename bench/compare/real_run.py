@@ -59,6 +59,19 @@ def run_once(impl: str, count: int, concurrency: int, workers: int, message: str
     srv.sampler.stop()
     parsed = parse_harness(out)
     e2e = parsed.get("e2e", {})
+    # token totals from the server's run records (best effort; both APIs expose input/output tokens on /api/runs)
+    tokens = {"input": 0, "output": 0, "runs": 0}
+    try:
+        import httpx as _hx
+        with _hx.Client(base_url=srv.base, timeout=30) as _c:
+            runs = _c.get(f"/api/runs?limit={count + 16}").json()
+        for rr in runs if isinstance(runs, list) else []:
+            if rr.get("status") in ("done", "failed", "aborted", "deferred", "interrupted"):
+                tokens["input"] += int(rr.get("input_tokens") or 0)
+                tokens["output"] += int(rr.get("output_tokens") or 0)
+                tokens["runs"] += 1
+    except Exception:
+        pass
     rec = {
         "impl": impl, "provider": "fireworks", "count": count, "concurrency": concurrency, "workers": workers,
         "model": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
@@ -71,6 +84,9 @@ def run_once(impl: str, count: int, concurrency: int, workers: int, message: str
         "cpu_s": round(srv.cpu_s(), 2),
         "error": err,
         "e2e": e2e,
+        "tokens": {**tokens,
+                   "avg_input_tokens": round(tokens["input"] / tokens["runs"], 1) if tokens["runs"] else 0,
+                   "avg_output_tokens": round(tokens["output"] / tokens["runs"], 1) if tokens["runs"] else 0},
     }
     print(out)
     srv.stop()

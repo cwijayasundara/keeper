@@ -111,6 +111,29 @@ Each agent turn is `render context → model call(s) → tool loop`. On this mod
    Rust's 906 for the same turn; at ~13 ms/1k cold that is ~25 ms — inside provider noise — but it is
    ~3× billed input tokens.
 
+## 4b. Is Python faster with the real model? (interleaved per-call probe, fair test)
+
+The 100- and 1,000-concurrent real-model runs showed Python arms with slightly lower wall times
+(5–16%). To find out whether that is the runtime or the request, `bench/compare/real_fair_probe.py`
+sent the same single-message prompt to all three servers in **18 interleaved rounds** (rotating arm
+order each round, fresh session per call) and read each run's token usage from the server's own
+record (`docs/perf/2026-12-28-real-fair-probe.json`, n = 54 calls):
+
+| Per-call probe (real Fireworks) | Rust | Python asyncio | Python threads |
+|---|---:|---:|---:|
+| Input tokens / call | 906 | 2,867 | 2,867 |
+| Output tokens (incl. reasoning) mean (range) | **45.8** (5–137) | 14.1 (5–85) | 11.0 (5–38) |
+| Wall p50 / mean | 588 / 652 ms | 490 / 564 ms | 524 / 593 ms |
+| Paired vs Rust (same round, median) | — | wall −29.7 ms · tokens −33.5 | wall −59.1 ms · tokens −26.5 |
+
+Across all 54 calls: **wall ≈ 507 ms + 4.1 ms × output tokens (r = 0.59)**. Rust's request elicits
+~30–35 more output (reasoning) tokens, decoded serially, which explains the ~30–90 ms wall
+difference; the runtime itself costs ≈0.7 ms (Rust) vs ≈4 ms (Python) per run. The Python arms send
+~3× more *input* tokens, but cached/prefilled input is nearly free (prompt-size probe). Conclusion:
+**neither runtime is faster on a provider-bound turn**; with matched workers, throughput is
+`workers / (harness + provider latency)` → 1.01–1.02× parity (derived), as the concurrent runs show.
+The same-token-count comparison would be a tie within provider variance.
+
 ## 5. Tool selection middleware — what it is, what it costs, when to use it
 
 **`LLMToolSelectorMiddleware`** (`langchain.agents.middleware.tool_selection`) wraps the model call: before
