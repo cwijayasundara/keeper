@@ -454,6 +454,43 @@ def main() -> int:
     real_facts("rm100", 4)
     real_facts("rm100x", 16)
 
+    # ---- real model, 1,000 concurrent sessions, 16 workers, 3 arms x 3 repeats
+    r1000 = [r for r in real100.get("runs", [])
+             if r.get("count") == 1000 and r.get("concurrency") == 1000 and r.get("workers") == 16 and "e2e" in r]
+    by1000 = {r["impl"]: r for r in r1000}
+    for tag, impl in (("rust", "rust"), ("py", "python"), ("mt", "python-mt")):
+        r = by1000.get(impl)
+        if not r:
+            continue
+        e = r["e2e"]
+        rg = r.get("ranges", {})
+        wall = e["total_wall_s"]
+        put(f"rm1000_{tag}_wall", wall, f"{wall:.2f}")
+        wr = rg.get("wall_s", [wall, wall])
+        put(f"rm1000_{tag}_wall_range", rngf(wr[0], wr[1], "{:.2f}"))
+        put(f"rm1000_{tag}_rps", e["runs_per_s"], f"{e['runs_per_s']:.1f}")
+        rr = rg.get("runs_per_s", [e["runs_per_s"], e["runs_per_s"]])
+        put(f"rm1000_{tag}_rps_range", rngf(rr[0], rr[1], "{:.1f}"))
+        put(f"rm1000_{tag}_p50", round(e["p50_ms"]), fmt_int(e["p50_ms"]))
+        p5r = rg.get("p50_ms", [e["p50_ms"], e["p50_ms"]])
+        put(f"rm1000_{tag}_p50_range", rngf(p5r[0], p5r[1]))
+        put(f"rm1000_{tag}_p95", round(e["p95_ms"]), fmt_int(e["p95_ms"]))
+        put(f"rm1000_{tag}_call", round(wall * 16 / 1000, 2), f"{wall * 16 / 1000:.2f}")
+        put(f"rm1000_{tag}_rss", round(r["rss_peak_mb"]), fmt_int(r["rss_peak_mb"]))
+        put(f"rm1000_{tag}_cpu", r["cpu_s"], f"{r['cpu_s']:.2f}")
+        put(f"rm1000_{tag}_enqueue", e["enqueue_phase_s"], f"{e['enqueue_phase_s']:.2f}")
+        put(f"rm1000_{tag}_calls", int(e["total_model_calls"]), fmt_int(e["total_model_calls"]))
+        put(f"rm1000_{tag}_completed", int(e["completed"]), fmt_int(e["completed"]))
+    if by1000:
+        put("rm1000_repeats", by1000.get("rust", {}).get("repeats", 3))
+        put("rm1000_errors", sum(by1000[k]["e2e"]["errors"] for k in by1000))
+        put("rm1000_calls", int(sum(by1000[k]["e2e"]["total_model_calls"] for k in by1000)), fmt_int(sum(by1000[k]["e2e"]["total_model_calls"] for k in by1000)))
+        if "rust" in by1000 and "python-mt" in by1000:
+            rw, mw = by1000["rust"]["e2e"]["total_wall_s"], by1000["python-mt"]["e2e"]["total_wall_s"]
+            put("rm1000_mt_vs_rust", round(mw / rw, 2), f"{mw / rw:.2f}×")
+            put("rm1000_mt_rps_vs_rust", round(by1000["python-mt"]["e2e"]["runs_per_s"] / by1000["rust"]["e2e"]["runs_per_s"], 2),
+                f"{by1000['python-mt']['e2e']['runs_per_s'] / by1000['rust']['e2e']['runs_per_s']:.2f}×")
+
     # ---- request-shape probe (bench/compare/probe_request.py)
     pr = {r["impl"]: r for r in reqprobe.get("runs", [])}
     if "rust" in pr and "python" in pr:

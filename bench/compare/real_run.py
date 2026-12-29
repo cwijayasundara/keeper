@@ -24,7 +24,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "bench/compare"))
 
-from bench import LOADTEST_BIN, Server, parse_harness, ps_rss_kb  # noqa: E402, F401
+from bench import LOADTEST_BIN, Server, parse_harness, ps_rss_kb, wait_for_ports  # noqa: E402, F401
 
 OUT = REPO / "docs/perf/2026-12-28-real-model-100.json"
 
@@ -145,7 +145,10 @@ def main() -> int:
     for impl in [s.strip() for s in args.impls.split(",")]:
         raw = []
         for rep in range(args.repeats):
+            if args.count >= 500 or rep > 0:
+                wait_for_ports(threshold=2500, max_wait=90)  # client sockets sit in TIME_WAIT after 1,000-connection runs
             raw.append(run_once(impl, args.count, args.concurrency, args.workers, args.message, rep))
+            print(f"PROGRESS {impl} repeat {rep + 1}/{args.repeats} done", flush=True)
         rec = summarize(impl, args.count, args.concurrency, args.workers, args.message, raw)
         rows = [r for r in rows if not (r["impl"] == rec["impl"] and r["count"] == rec["count"]
                                         and r["concurrency"] == rec["concurrency"] and r["workers"] == rec["workers"])]

@@ -179,6 +179,8 @@
   svg .chipd{fill:#17191c; rx:6}
 
   /* architecture side-by-side comparison table */
+  .tbl-wrap table.tight td{font-size:12px; padding:8px 9px}
+  .tbl-wrap table.tight th{font-size:9.5px; padding:8px 9px}
   .arch-tbl td:first-child{width:16%; color:var(--muted); font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:.06em}
   .arch-tbl td:nth-child(2){border-left:2px solid #e8b9a4}
   .arch-tbl td:nth-child(3){border-left:2px solid #b9c5ec}
@@ -596,7 +598,7 @@
       <div>
         <h3>What the numbers answer</h3>
         <p><strong>Yes, the Rust implementation is more performant, lower-latency and lighter on hardware — for everything the agent runtime does itself.</strong> End-to-end mock runs complete <strong>{{e2e_ratio_w4}} faster</strong> ({{e2e_rust_w4}} vs {{e2e_py_w4}} runs/s; p50 {{e2e_p50_rust_w4}} vs {{e2e_p50_py_w4}} ms). A single message→reply round trip is <strong>{{seq_mock_ratio}} faster</strong> ({{seq_mock_rust_p50}} vs {{seq_mock_py_p50}} ms p50). Polling four identical sources takes <strong>{{poll_ratio}} faster</strong> ({{poll_rust}} vs {{poll_py}} ms) and about half the CPU. The server idles at <strong>{{idle_rust}} MB instead of {{idle_py}} MB</strong>, starts in <strong>{{cold_rust}} ms instead of {{cold_py}} ms</strong>, and ships as a <strong>{{bin_rust}} MB single binary instead of a {{venv_py}} MB, {{deps_py}}-package virtual environment</strong>.</p>
-        <p><strong>No, it is not meaningfully faster once a real model call is in the request.</strong> With the same Fireworks <code>deepseek-v4p1-flash-1214</code> call, single-session p50 was {{seq_real_rust_min}}–{{seq_real_rust_max}} ms in Rust and {{seq_real_py_min}}–{{seq_real_py_max}} ms in the multithreaded Python arm across {{seq_real_runs}} × {{seq_real_n}} runs. A one-model-call digest took {{digest_real_rust}} s vs {{digest_real_pmt}} s. With an <em>identical</em> request sent through both client stacks (rig vs ChatFireworks), p50 was {{eq_rust_p50}} ms vs {{eq_py_p50}} ms — overlapping ranges — and the same request varies by 14–292 reasoning tokens and 0.56–1.75 s per call. When the provider dominates, the harness is invisible; what differs is how many runs can wait on the provider at once.</p>
+        <p><strong>No, it is not meaningfully faster once a real model call is in the request.</strong> With the same Fireworks <code>deepseek-v4p1-flash-1214</code> call, single-session p50 was {{seq_real_rust_min}}–{{seq_real_rust_max}} ms in Rust and {{seq_real_py_min}}–{{seq_real_py_max}} ms in the multithreaded Python arm across {{seq_real_runs}} × {{seq_real_n}} runs. A one-model-call digest took {{digest_real_rust}} s vs {{digest_real_pmt}} s. With an <em>identical</em> request sent through both client stacks (rig vs ChatFireworks), p50 was {{eq_rust_p50}} ms vs {{eq_py_p50}} ms — overlapping ranges — and the same request varies by 14–292 reasoning tokens and 0.56–1.75 s per call. When the provider dominates, the harness is invisible; what differs is how many runs can wait on the provider at once. At <strong>1,000 concurrent sessions</strong> (16 workers, real model, 3 repeats) all three arms completed 1,000/1,000 with zero errors in {{rm1000_rust_wall}} s (Rust) vs {{rm1000_py_wall}} s (asyncio) vs {{rm1000_mt_wall}} s (threads) — {{rm1000_rust_rps}}–{{rm1000_mt_rps}} runs/s with overlapping ranges, and peak memory {{rm1000_rust_rss}} / {{rm1000_py_rss}} / {{rm1000_mt_rss}} MB (see <a href="#latency">§05</a>).</p>
         <p><strong>The free-threaded 3.15 multithreading model closes part of the gap — not all of it.</strong> The same Python code on the free-threaded build (<code>python3.15t</code>, GIL disabled) with a 4-thread worker pool completes <strong>{{e2e_pmt_w4}} runs/s</strong> end-to-end (range {{e2e_pmt_w4_range}}), 1.8× the asyncio arm ({{e2e_py_w4}}) and <strong>{{e2e_pmt_ratio_w4}} behind Rust</strong> — but pays for it on HTTP paths (ingest {{post_pmt_w4}} vs {{post_py_w4}} req/s), SSE fan-out ({{sse_pmt_w4}} vs {{sse_py_w4}} req/s), cold start ({{cold_pmt}} ms, because readiness now waits for four compiled worker graphs) and memory ({{e2e_rss_pmt_w4}} MB peak at 4 workers). Single-session latency is unchanged ({{seq_mock_pmt_p50}} ms vs {{seq_mock_py_p50}} ms): one message does not parallelize.</p>
         <p><strong>The HTTP layer is closer than the folklore suggests.</strong> Ingest throughput was {{post_ratio_w4}} ({{post_rust_w4}} vs {{post_py_w4}} req/s at 1,000 concurrent), session reads {{read_ratio_w4}} ({{read_rust_w4}} vs {{read_py_w4}} req/s). FastAPI on uvicorn is not the bottleneck; the <em>agent harness and the single event loop</em> are.</p>
       </div>
@@ -618,7 +620,7 @@
         <h4>Measured</h4>
         <ul>
           <li>72 harness runs (4 scenarios × 3 implementations × 2 worker counts × 3 repeats), 1,000 concurrent requests / 1,000 sessions each, mock model; Python measured with both executors (asyncio, and OS threads on the free-threaded 3.15 build)</li>
-          <li>100 sequential single-session messages (mock, both Python executors); 3 × 8-call real-model loops; real-model 100-concurrent runs at 4 and 16 workers × 3 repeats; 30 + 30 identical requests through rig vs ChatFireworks</li>
+          <li>100 sequential single-session messages (mock, both Python executors); 3 × 8-call real-model loops; real-model 100-concurrent runs at 4 and 16 workers × 3 repeats; real-model <strong>1,000-concurrent</strong> runs at 16 workers × 3 repeats × 3 arms (9,000 model calls); 30 + 30 identical requests through rig vs ChatFireworks</li>
           <li>Update checker: 4 identical local sources (RSS 50, Atom 40, HTML 60 links, 6.9 MB RSS), two poll rounds, digest with mock and real model</li>
           <li>Cold start (median of 3), idle RSS, 30 ms RSS sampling, whole-process CPU seconds</li>
         </ul>
@@ -631,6 +633,7 @@
           <li>Repository suite: <code>cargo test --release</code> → 193 passed, 0 failed, 1 ignored</li>
           <li>Real-model HTML digests produced by all three arms (<code>generated_by = model</code>), with a deterministic fallback verified under the mock model</li>
           <li>Multithreaded free-threaded arm: all runs 0 errors, 1.00 model calls per run, same 100 items and 0 duplicates on the update checker</li>
+          <li>1,000-concurrent real-model runs: 1,000/1,000 completed per run on all three arms, 0 errors, 1.00 model calls per run ({{rm1000_calls}} calls across the nine runs)</li>
         </ul>
       </div>
       <div class="receipt trusted">
@@ -904,6 +907,30 @@
     <p class="cap">From <code>docs/perf/2026-12-28-real-model-request.json</code>. The two clients send different requests: Keeper's runner sends its own system prompt with {{req_rust_tools}} tools and {{req_rust_in}} input tokens; Deep Agents sends its default middleware prompt with {{req_py_tools}} tools and {{req_py_in}} input tokens. Output-token counts (including model reasoning) vary run to run on both sides.</p>
 
     <div class="callout"><b>Provider-bound at both worker counts.</b> Every run in every arm completed 100 of 100 sessions with zero errors and exactly one model call per run; the 100-POST enqueue phase took {{rm100_rust_enqueue}} s on both in the multithreaded comparison ({{rm100_py_enqueue}} s for Python threads). At matched workers the wall time is ~25 provider-call slots (4 workers) or ~6.25 slots (16 workers) times the provider's latency: median walls were {{rm100_rust_wall}} ({{rm100_rust_wall_range}}) vs {{rm100_py_wall}} ({{rm100_py_wall_range}}) s at 4 workers, and {{rm100x_rust_wall}} ({{rm100x_rust_wall_range}}) vs {{rm100x_py_wall}} ({{rm100x_py_wall_range}}) s at 16. The Python medians are lower by ~12–16% here, but the ranges nearly touch and the single-call probe below shows identical requests overlapping just as much — so this is provider variance and request-shape effects, not runtime. What differs systematically is memory: {{rm100_rust_rss}} vs {{rm100_py_rss}} MB peak RSS at 4 workers, {{rm100x_rust_rss}} vs {{rm100x_py_rss}} MB at 16 (16 threads each hold a compiled graph).</div>
+
+    <div id="real1000"></div>
+    <h3>1,000 concurrent sessions with the real model (16 workers)</h3>
+    <p>The same end-to-end scenario at the full load-test size: <strong>1,000 sessions, 1,000 concurrent POSTs, real Fireworks <code>deepseek-v4p1-flash-1214</code>, 16 matched workers</strong>, three fresh-server repeats per arm. Every arm made exactly one model call per run — 1,000 calls per run, {{rm1000_calls}} calls across the nine measured runs.</p>
+
+    <div class="tbl-wrap">
+      <table class="tight">
+        <thead><tr><th>Real model · 1,000 concurrent · 16 workers · median (range) of {{rm1000_repeats}}</th><th class="n">Rust Keeper</th><th class="n">Python · asyncio</th><th class="n">Python · threads (3.15t)</th></tr></thead>
+        <tbody>
+          <tr><td>Completed / errors</td><td class="n">1,000 / 0</td><td class="n">1,000 / 0</td><td class="n">1,000 / 0</td></tr>
+          <tr><td>Model calls</td><td class="n">{{rm1000_rust_calls}} · 1.00/run</td><td class="n">{{rm1000_py_calls}} · 1.00/run</td><td class="n">{{rm1000_mt_calls}} · 1.00/run</td></tr>
+          <tr><td>Enqueue phase (1,000 concurrent POSTs)</td><td class="n">{{rm1000_rust_enqueue}} s</td><td class="n">{{rm1000_py_enqueue}} s</td><td class="n">{{rm1000_mt_enqueue}} s</td></tr>
+          <tr><td>Total wall</td><td class="n rust">{{rm1000_rust_wall}} s ({{rm1000_rust_wall_range}})</td><td class="n py">{{rm1000_py_wall}} s ({{rm1000_py_wall_range}})</td><td class="n">{{rm1000_mt_wall}} s ({{rm1000_mt_wall_range}})</td></tr>
+          <tr><td>Throughput</td><td class="n">{{rm1000_rust_rps}} runs/s ({{rm1000_rust_rps_range}})</td><td class="n">{{rm1000_py_rps}} runs/s ({{rm1000_py_rps_range}})</td><td class="n">{{rm1000_mt_rps}} runs/s ({{rm1000_mt_rps_range}})</td></tr>
+          <tr><td>message → run done p50</td><td class="n">{{rm1000_rust_p50}} ms ({{rm1000_rust_p50_range}})</td><td class="n">{{rm1000_py_p50}} ms ({{rm1000_py_p50_range}})</td><td class="n">{{rm1000_mt_p50}} ms ({{rm1000_mt_p50_range}})</td></tr>
+          <tr><td>p95</td><td class="n">{{rm1000_rust_p95}} ms</td><td class="n">{{rm1000_py_p95}} ms</td><td class="n">{{rm1000_mt_p95}} ms</td></tr>
+          <tr><td>Implied avg provider call (wall × 16 ÷ 1,000)</td><td class="n">{{rm1000_rust_call}} s</td><td class="n">{{rm1000_py_call}} s</td><td class="n">{{rm1000_mt_call}} s</td></tr>
+          <tr><td>Peak RSS · CPU seconds</td><td class="n">{{rm1000_rust_rss}} MB · {{rm1000_rust_cpu}} s</td><td class="n">{{rm1000_py_rss}} MB · {{rm1000_py_cpu}} s</td><td class="n">{{rm1000_mt_rss}} MB · {{rm1000_mt_cpu}} s</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cap">Source: <code>docs/perf/2026-12-28-real-model-100.json</code> (rows with <code>count=1000, workers=16</code>); mock-model 1,000-session equivalents are in §04. The host was shared with unrelated processes (load average ≈ 10–12 during this window).</p>
+
+    <div class="callout"><b>Provider-bound at 1,000 concurrent too.</b> Wall time is ~63 worker slots (⌈1,000 ÷ 16⌉) times provider latency: medians came out {{rm1000_rust_wall}} s (Rust, {{rm1000_rust_rps}} runs/s), {{rm1000_py_wall}} s (asyncio, {{rm1000_py_rps}} runs/s) and {{rm1000_mt_wall}} s (threads, {{rm1000_mt_rps}} runs/s), with overlapping ranges ({{rm1000_rust_wall_range}} / {{rm1000_py_wall_range}} / {{rm1000_mt_wall_range}} s) and implied average calls of {{rm1000_rust_call}} / {{rm1000_py_call}} / {{rm1000_mt_call}} s — the same request-shape and provider-variance story as at 100 sessions, at 10× the load. All three arms: 1,000/1,000 completed, 0 errors, 1.00 model calls per run, enqueue phase {{rm1000_rust_enqueue}}–{{rm1000_mt_enqueue}} s. What still separates them is memory under 16 concurrent runs: {{rm1000_rust_rss}} MB (Rust) vs {{rm1000_py_rss}} MB (asyncio) vs {{rm1000_mt_rss}} MB (threads — 16 compiled graphs).</div>
 
     <h3>Equalised model request: same messages through both client stacks</h3>
     <p>To separate the clients from the harnesses' prompts, the same chat completion — {{eq_input}} input tokens, same system and user message, no tools — was sent {{eq_calls}} times per round for {{eq_rounds}} alternating rounds through Keeper's rig client (<code>examples/provider_probe.rs</code>) and LangChain's <code>ChatFireworks</code> (streaming, no explicit temperature, as Keeper sends).</p>

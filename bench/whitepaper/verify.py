@@ -164,6 +164,18 @@ def main() -> int:
                     check(abs(num(facts[f"{prefix}_{tag}_wall"]) - row["e2e"]["total_wall_s"]) < 0.01, f"{prefix}_{tag}_wall drift")
                     check(facts[f"{prefix}_{tag}_rss"] == round(row["rss_peak_mb"]) or abs(num(facts[f"{prefix}_{tag}_rss"]) - row["rss_peak_mb"]) < 1, f"{prefix}_{tag}_rss drift")
                     check(row["e2e"]["errors"] == 0 and row["e2e"]["avg_calls_per_run"] == 1.0, f"real100 {impl}/w{workers} errors or model calls unexpected")
+    # 5b-2. real-model 1,000-concurrent (16 workers, 3 arms x 3 repeats)
+    if r100p.exists():
+        r100_all = json.loads(r100p.read_text())["runs"]
+        for impl, tag in (("rust", "rust"), ("python", "py"), ("python-mt", "mt")):
+            row = next((x for x in r100_all if x["impl"] == impl and x.get("count") == 1000 and x.get("workers") == 16), None)
+            check(row is not None and row.get("repeats") == 3, f"rm1000 {impl} missing or not 3 repeats")
+            if row:
+                check(abs(num(facts[f"rm1000_{tag}_wall"]) - row["e2e"]["total_wall_s"]) < 0.02, f"rm1000_{tag}_wall drift")
+                check(abs(num(facts[f"rm1000_{tag}_p50"]) - row["e2e"]["p50_ms"]) < 1.5, f"rm1000_{tag}_p50 drift")
+                check(abs(num(facts[f"rm1000_{tag}_rss"]) - row["rss_peak_mb"]) < 1.5, f"rm1000_{tag}_rss drift")
+                check(row["e2e"]["completed"] == 1000 and row["e2e"]["errors"] == 0 and row["e2e"]["avg_calls_per_run"] == 1.0,
+                      f"rm1000 {impl} completion/error/call mismatch")
     if reqprobe_p.exists():
         pr = {r["impl"]: r for r in json.loads(reqprobe_p.read_text())["runs"]}
         check(set(pr) == {"rust", "python"}, "request probe missing impl")
