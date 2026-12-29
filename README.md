@@ -97,7 +97,7 @@ multithreaded arm needs `bench/deepagents_ref/.venv-ft` — see `bench/deepagent
 
 ### 1) Configure the model (optional but recommended)
 
-Create `./.env` in the repository root (it is gitignored) with your key:
+Create `./.env` in the repository root (it is gitignored; copy `.env.example` as a template) with your key:
 
 ```bash
 echo 'FIREWORKS_API_KEY=fw_your_key_here' > .env

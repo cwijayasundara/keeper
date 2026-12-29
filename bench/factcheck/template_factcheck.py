@@ -39,7 +39,7 @@ def api_key() -> str:
     k = os.environ.get("GEMINI_API_KEY", "")
     if k:
         return k
-    for p in (REPO / ".env", REPO.parent / "agent_control_system_v1.0/.env", REPO.parent / "company_brain_v1.0/.env"):
+    for p in (REPO / ".env",):
         if p.exists():
             for line in p.read_text().splitlines():
                 name, _, val = line.strip().partition("=")

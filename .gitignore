@@ -1,19 +1,72 @@
-/target
-/data
-/tmp
-/ui/node_modules
-/ui/.next
-/ui/out
-*.db*
-.DS_Store
-.superpowers/
-
+# ---------------------------------------------------------------------------
+# Secrets & local configuration (never commit)
+# ---------------------------------------------------------------------------
 .env
 .env.*
+!.env.example
 !.env.local.example
+ui/.env.local
+*.pem
+*.key
+*.p12
+*.pfx
 
-# python comparison reference
-bench/deepagents_ref/.venv
-bench/deepagents_ref/.venv-ft
-__pycache__/
+# ---------------------------------------------------------------------------
+# Local data, databases & generated fixtures
+# ---------------------------------------------------------------------------
+/data
+/tmp
+*.db
+*.db-*
+*.db-journal
+*.sqlite
+*.sqlite-*
+bench/deepagents_ref/data/
+bench/deepagents_ref/data*/
 bench/fixtures/site/
+docs/whitepaper/*.tmp
+
+# ---------------------------------------------------------------------------
+# Rust build output
+# ---------------------------------------------------------------------------
+/target
+
+# ---------------------------------------------------------------------------
+# Python: virtualenvs, caches, bytecode
+# ---------------------------------------------------------------------------
+.venv/
+.venv-*/
+bench/deepagents_ref/.venv/
+bench/deepagents_ref/.venv-ft/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---------------------------------------------------------------------------
+# Node / Next.js console
+# ---------------------------------------------------------------------------
+node_modules/
+ui/node_modules/
+ui/.next/
+ui/out/
+ui/next-env.d.ts
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.vercel/
+
+# ---------------------------------------------------------------------------
+# OS, editor, logs & scratch files
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+*.bak
+.idea/
+.vscode/
+.superpowers/

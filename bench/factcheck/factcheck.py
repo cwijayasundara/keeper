@@ -9,7 +9,7 @@ they are checked against the benchmark JSON by bench/compare/build_whitepaper.py
 
 Usage (repo root):
   GEMINI_API_KEY=... python3 bench/factcheck/factcheck.py
-  (falls back to GEMINI_API_KEY in ./.env or ../agent_control_system_v1.0/.env)
+  (falls back to GEMINI_API_KEY in ./.env)
 """
 from __future__ import annotations
 
@@ -35,13 +35,13 @@ def api_key() -> str:
     k = os.environ.get("GEMINI_API_KEY", "")
     if k:
         return k
-    for p in (REPO / ".env", REPO.parent / "agent_control_system_v1.0/.env", REPO.parent / "company_brain_v1.0/.env"):
+    for p in (REPO / ".env",):
         if p.exists():
             for line in p.read_text().splitlines():
                 name, _, val = line.strip().partition("=")
                 if name == "GEMINI_API_KEY" and val:
                     return val.strip().strip('"').strip("'")
-    raise SystemExit("GEMINI_API_KEY not found (env, ./.env, or ../agent_control_system_v1.0/.env)")
+    raise SystemExit("GEMINI_API_KEY not found (set it in the environment or ./.env)")
 
 
 def fetch_text(url: str, limit: int = 9000) -> str:

@@ -221,7 +221,7 @@ crate::sandbox::Sandbox trait: ensure(id, spec) → exec(id, cmd, timeout) → d
   injection at approved endpoints. The `Sandbox` trait keeps Firecracker/Kata/gVisor a drop-in later
   (`docs/production-readiness.md` Phase 1 decision: OpenShell now, Firecracker only for cloud-scale
   untrusted multi-tenant microVMs).
-- **How the sibling control-plane project uses it** (`../agent_control_system_v1.0`): OpenShell is the
+- **How a companion agent-control-plane project uses it**: OpenShell is the
   enforcement layer for two sandbox types — the *agent sandbox* (lead/researcher/coder agents, network
   restricted to the control plane `/agent/**` only) and the *code sandbox* (the coder's Python, no
   network route at all). Policies live in `sandbox/policy.yaml` and `sandbox/boundary/*.yaml`; startup
