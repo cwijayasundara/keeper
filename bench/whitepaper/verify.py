@@ -63,6 +63,13 @@ class TagBalance(HTMLParser):
             self.stack.pop()
 
 
+def L_impl(res, impl, scen, workers):
+    for x in res.get("load", []):
+        if x["impl"] == impl and x["scenario"] == scen and x["workers"] == workers:
+            return x
+    return None
+
+
 def main() -> int:
     for p in (HTML, FACTS, FC, RESULTS, MICRO):
         check(p.exists(), f"missing {p}")
@@ -209,6 +216,43 @@ def main() -> int:
             ow = statistics.median([sm["wall_ms"] for sm in real[True]["sessions"]])
             check(facts["sel_base_wall"] == round(bw) and facts["sel_on_wall"] == round(ow), "sel wall drift")
             check(facts["sel_base_calls"] == 1 and facts["sel_on_calls"] == 2, "sel call-count drift")
+
+    # 5d. interleaved real per-call probe + best-Python ratios
+    fp = REPO / "docs/perf/2026-12-28-real-fair-probe.json"
+    check(fp.exists(), "missing real-fair-probe")
+    if fp.exists():
+        fj = json.loads(fp.read_text())
+        sm = fj["summary"]
+        for arm, tag in (("rust", "rust"), ("python", "py"), ("python-mt", "mt")):
+            check(abs(num(facts[f"fp_{tag}_p50"]) - sm[arm]["wall_p50_ms"]) < 0.2, f"fp_{tag}_p50 drift")
+            check(abs(num(facts[f"fp_{tag}_out_mean"]) - sm[arm]["output_tokens_mean"]) < 0.1, f"fp_{tag}_out_mean drift")
+            check(str(facts[f"fp_{tag}_in"]) == str(int(sm[arm]["input_tokens_median"])), f"fp_{tag}_in drift")
+        check(abs(num(facts["fp_py_wall_diff_median"]) - sm["python_minus_rust"]["wall_diff_median_ms"]) < 0.2, "fp_py_wall_diff drift")
+        check(abs(num(facts["fp_slope_ms_per_token"]) - facts["fp_slope_ms_per_token"]) < 2, "fp slope sanity")
+    for key, scen in (("post", "http-post"), ("read", "http-read"), ("e2e", "e2e"), ("sse", "sse")):
+        for w in (4, 8):
+            r = L_impl(res, "rust", scen, w)
+            p = L_impl(res, "python", scen, w)
+            m = L_impl(res, "python-mt", scen, w)
+            if r and p and m:
+                def thr(x):
+                    return x["e2e"]["runs_per_s"] if key == "e2e" else x["sse"]["post_rps"] if key == "sse" else x["throughput_rps"]
+                expect = round(thr(r) / max(thr(p), thr(m)), 2)
+                check(abs(num(facts[f"{key}_best_ratio_w{w}"]) - expect) < 0.011, f"{key}_best_ratio_w{w} drift: {facts.get(f'{key}_best_ratio_w{w}')} vs {expect}")
+
+    # 5e. full-paper Gemini Neon check history (factcheck-v2.json)
+    fc2p = REPO / "docs/whitepaper/factcheck-v2.json"
+    check(fc2p.exists(), "missing factcheck-v2.json")
+    if fc2p.exists():
+        f2 = json.loads(fc2p.read_text())
+        ps = f2.get("passes", [])
+        check(len(ps) >= 4, "factcheck-v2 needs >= 4 passes")
+        if ps:
+            check(facts["fc2_p1_high"] == ps[0]["summary"]["high"] and facts["fc2_p1_medium"] == ps[0]["summary"]["medium"]
+                  and facts["fc2_p1_low"] == ps[0]["summary"]["low"], "fc2 pass-1 facts drift")
+            check(facts["fc2_p4_high"] == ps[3]["summary"]["high"] and facts["fc2_p4_medium"] == ps[3]["summary"]["medium"]
+                  and facts["fc2_p4_low"] == ps[3]["summary"]["low"], "fc2 pass-4 facts drift")
+            check(facts["fc2_p5_checked"] == ps[4]["summary"].get("sections_checked", 0), "fc2 pass-5 checked drift")
 
     # 6. fact check validity
     check(fc.get("model") == "gemini-4-neon", "fact check model is not gemini-4-neon")

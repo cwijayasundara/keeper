@@ -1,9 +1,9 @@
 {
   "model": "gemini-4-neon",
   "method": "Gemini 4 Neon (generateContent, thinkingLevel=low) judging each claim against live primary-source evidence fetched at run time",
-  "checked_at": "2026-12-28T18:33:55+00:00",
+  "checked_at": "2026-12-29T06:29:49+00:00",
   "summary": {
-    "supported": 9
+    "supported": 11
   },
   "claims": [
     {
@@ -14,7 +14,7 @@
       ],
       "verdict": "supported",
       "confidence": 1.0,
-      "reason": "The Anthropic article 'Building always-on agents' directly describes always-on agents as stateful and proactive, managing context across sessions and acting without direct supervision, using primitives that control wake-ups, carry-over between runs, and how work reaches the user.",
+      "reason": "The evidence directly quotes the Anthropic article 'Building always-on agents', which describes always-on agents as stateful and proactive, managing context across sessions, taking actions without direct supervision, and relying on primitives that control when they wake up, what carries over between runs, and how their work reaches the user.",
       "evidence_quote": "Always-on agents are stateful and proactive, meaning they manage context across sessions and take actions without direct supervision. ... The difference is the surrounding architecture, which is built from primitives that control when the agents wake up, what carries over between runs, and how their work reaches the user."
     },
     {
@@ -25,7 +25,7 @@
       ],
       "verdict": "supported",
       "confidence": 0.98,
-      "reason": "The evidence is LangChain's 'Building Persistent Agents' post, which explicitly frames persistent agent behavior around a context-managing harness, reliable runtime infrastructure, observability/evaluation (measurement), and deterministically enforced boundaries and permissions.",
+      "reason": "The evidence is LangChain's blog post 'Building Persistent Agents,' which explicitly frames persistent agent behavior through a context-managing harness and reliable runtime infrastructure, tracking/measurement via traces and evals, and deterministically enforced boundaries and permissions.",
       "evidence_quote": "Designed behavior: How do you shape an agent to make progress without spelling out every step? This happens through a context-managing harness and reliable runtime infrastructure. Observed behavior: How do you know it's getting better when most of the work happens out of sight? This is tracked via traces, evals , and agent-assisted analysis. Governed behavior: How do you enforce what it can do on behalf of different people? These boundaries and permissions must be deterministically enforced."
     },
     {
@@ -47,19 +47,19 @@
       ],
       "verdict": "supported",
       "confidence": 1.0,
-      "reason": "The official LangChain documentation explicitly describes Deep Agents as an agent harness (available via the Deep Agents SDK or LangSmith Managed Agents) built on top of LangChain and LangGraph that adds planning, a virtual filesystem for context, subagent spawning, and long-term memory.",
+      "reason": "The LangChain documentation explicitly describes Deep Agents as an agent harness (available via the Deep Agents SDK or LangSmith Managed Agents) built on top of LangChain and LangGraph that adds planning, a virtual filesystem for context, subagent spawning, and long-term memory.",
       "evidence_quote": "Deep Agents is the agent harness for complex, multi-step work. It adds planning, a virtual filesystem for context, subagent spawning, and long-term memory on top of LangChain and LangGraph."
     },
     {
       "id": "F5",
-      "claim": "deepagents 0.7.58 is the latest release on PyPI (checked 2026-12-28), requires Python <4.0,>=3.11, and this benchmark installed and ran deepagents 0.7.58 on Python 3.15.2.",
+      "claim": "deepagents 0.7.58 is the latest release on PyPI (checked 2026-12-29), requires Python <4.0,>=3.11, and this benchmark installed and ran deepagents 0.7.58 on Python 3.15.2.",
       "sources": [
         "https://pypi.org/pypi/deepagents/json"
       ],
       "verdict": "supported",
       "confidence": 0.95,
-      "reason": "The PyPI metadata confirms version 0.7.58 and the Python requirement <4.0,>=3.11, and the benchmark environment record confirms deepagents 0.7.58 was installed on Python 3.15.2.",
-      "evidence_quote": "PyPI JSON info: version=0.7.58; requires_python=<4.0,>=3.11; ... Installed in benchmark venv: deepagents 0.7.58 on Python 3.15.2."
+      "reason": "The PyPI JSON info confirms deepagents 0.7.58 is the current version requiring Python <4.0,>=3.11, and the benchmark environment records deepagents 0.7.58 installed on Python 3.15.2.",
+      "evidence_quote": "PyPI JSON info: version=0.7.58; requires_python=<4.0,>=3.11; summary=Production-ready, extensible agent harness with a built-in filesystem and context management, sub-agent delegation, skills, and long-term memory.. Installed in benchmark venv: deepagents 0.7.58 on Python 3.15.2."
     },
     {
       "id": "F6",
@@ -69,7 +69,7 @@
       ],
       "verdict": "supported",
       "confidence": 1.0,
-      "reason": "The official Python.org release page confirms that Python 3.15.2 was released on Oct. 25, 2026, and explicitly describes it as an expedited security release and the second maintenance release of Python 3.15.",
+      "reason": "The official Python.org release page confirms that Python 3.15.2 is a released version, specifically describing it as an expedited security release and the second maintenance release of Python 3.15.",
       "evidence_quote": "Python 3.15.2 is an expedited security release and the second maintenance release of 3.15"
     },
     {
@@ -80,9 +80,9 @@
         "https://aistudio.google.com/docs/whats-new-gemini-4-neon.md"
       ],
       "verdict": "supported",
-      "confidence": 1.0,
-      "reason": "The Google Gemini API documentation confirms that Gemini Neon (model code `gemini-4-neon`, a Gemini 4 model) has a unified context window of 1,048,576 tokens and supports four thinking levels: low, medium, high (default), and xhigh.",
-      "evidence_quote": "Like the other Gemini 4 models, it features a unified 1M-token context window and long decode up to 1M tokens. It supports four thinking levels: `low`, `medium`, `high` (default), and [`xhigh`](/docs/thinking#understanding-thinking-levels)."
+      "confidence": 0.98,
+      "reason": "The evidence confirms that Gemini Neon (model code `gemini-4-neon`) is a Gemini 4 model on the Google Gemini API with a unified input and output context window of 1,048,576 tokens and four thinking levels: low, medium, high (default), and xhigh.",
+      "evidence_quote": "| Gemini Neon | `gemini-4-neon` | `low`, `medium`, `high` (default), `xhigh` |"
     },
     {
       "id": "F8",
@@ -92,19 +92,42 @@
       ],
       "verdict": "supported",
       "confidence": 0.95,
-      "reason": "The observed response from the OpenAI-compatible chat completions API (indicated by the chatcmpl- id) directly reports the model id accounts/fireworks/models/deepseek-v4p1-flash-1214.",
-      "evidence_quote": "\"model\": \"accounts/fireworks/models/deepseek-v4p1-flash-1214\", \"id\": \"chatcmpl-c3997f5d\""
+      "reason": "The observed response from the OpenAI-compatible chat completions API (indicated by the chatcmpl- id and usage schema) explicitly reports the model id accounts/fireworks/models/deepseek-v4p1-flash-1214.",
+      "evidence_quote": "\"model\": \"accounts/fireworks/models/deepseek-v4p1-flash-1214\", \"id\": \"chatcmpl-de2a9b1e\""
     },
     {
       "id": "F9",
-      "claim": "Deep Agents' default create_deep_agent graph ships file and delegation tools (ls, read_file, write_file, edit_file, glob, grep, execute, task) and accepts a LangGraph checkpointer for per-thread state.",
+      "claim": "Deep Agents 0.7.58's default create_deep_agent graph advertises file and delegation tools (ls, read_file, write_file, edit_file, delete, glob, grep, task) and accepts a LangGraph checkpointer for per-thread state; execute exists in its ToolNode but requires a sandbox backend.",
       "sources": [
         "https://docs.langchain.com/oss/python/deepagents/overview"
       ],
       "verdict": "supported",
-      "confidence": 0.9,
-      "reason": "The evidence confirms that the default deep agent includes all eight listed tools (file operations, execute, and task for subagents) and accepts an optional Checkpointer parameter for persisting agent state between runs.",
-      "evidence_quote": "By default, this agent has access to the following tools:\n\n- `ls`, `read_file`, `write_file`, `edit_file`, `glob`, `grep`: file operations\n- `execute`: run shell commands\n- `task`: call subagents"
+      "confidence": 0.95,
+      "reason": "The evidence confirms version 0.7.58 advertises the eight listed file and delegation tools, accepts a checkpointer to persist agent state between runs, and includes execute in its ToolNode while requiring a SandboxBackendProtocol backend to run shell commands.",
+      "evidence_quote": "Observed advertised tools in the benchmark request capture (docs/perf/2026-12-28-real-model-request.json, n_tools=8): ls, read_file, write_file, edit_file, delete, glob, grep, task; deepagents 0.7.58 ToolNode also contains execute, which is not advertised with the default virtual-filesystem backend."
+    },
+    {
+      "id": "F10",
+      "claim": "OpenShell (github.com/ai-openshell/openshell) is an Apache-2.0, Rust, CNCF-hosted runtime for autonomous AI agents that enforces per-sandbox policy at the kernel level (filesystem, syscalls, network), uses formal verification for policy changes, and injects credentials only at approved endpoints.",
+      "sources": [
+        "https://github.com/ai-openshell/openshell",
+        "https://docs.nvidia.com/openshell/latest/index.html"
+      ],
+      "verdict": "supported",
+      "confidence": 0.98,
+      "reason": "The GitHub metadata and README directly confirm that OpenShell (ai-openshell/openshell) is an Apache-2.0, Rust-based, CNCF runtime for autonomous AI agents that enforces per-sandbox filesystem, syscall, and network policies at the kernel level, formally verifies policy changes, and adds credentials only for approved endpoints.",
+      "evidence_quote": "OpenShell is now part of the CNCF! ... it instruments the kernel to enforce policy on every file access, system call, and network connection at runtime, and it uses formal verification to check what a policy change would allow before it is applied. ... OpenShell adds them only to requests bound for approved endpoints."
+    },
+    {
+      "id": "F11",
+      "claim": "LangChain's LLMToolSelectorMiddleware (langchain.agents.middleware.tool_selection) filters the tools shown to the main model by first asking an LLM (a structured-output selection call) for relevant tools; it supports max_tools, always_include, on_parsing_failure and runs as model-call middleware.",
+      "sources": [
+        "https://reference.langchain.com/python/langchain/agents/middleware/tool_selection/LLMToolSelectorMiddleware"
+      ],
+      "verdict": "supported",
+      "confidence": 0.98,
+      "reason": "The LangChain reference docs and installed source summary confirm that LLMToolSelectorMiddleware in langchain.agents.middleware.tool_selection uses a structured-output LLM call to filter tools before invoking the main model, supports max_tools, always_include, and on_parsing_failure, and runs as model-call middleware via wrap_model_call/awrap_model_call.",
+      "evidence_quote": "Installed langchain 1.7.1 langchain/agents/middleware/tool_selection.py: class LLMToolSelectorMiddleware; wraps model calls via wrap_model_call/awrap_model_call; calls structured_model.ainvoke per model call; params max_tools, always_include, on_parsing_failure, max_retries."
     }
   ]
 }

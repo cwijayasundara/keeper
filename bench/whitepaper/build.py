@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 RESULTS = REPO / "docs/perf/2026-12-28-deepagents-comparison.json"
 FACTCHECK = REPO / "docs/whitepaper/factcheck.json"
+FACTCHECK2 = REPO / "docs/whitepaper/factcheck-v2.json"
 MICRO = REPO / "docs/perf/2026-12-28-micro.json"
 REAL100 = REPO / "docs/perf/2026-12-28-real-model-100.json"
 REQPROBE = REPO / "docs/perf/2026-12-28-real-model-request.json"
@@ -25,6 +26,7 @@ EQPROBE = REPO / "docs/perf/2026-12-28-equal-request-probe.json"
 TUNEPROBE = REPO / "docs/perf/2026-12-28-tuning-probe.json"
 PSPROBE = REPO / "docs/perf/2026-12-28-prompt-size-probe.json"
 SELPROBE = REPO / "docs/perf/2026-12-28-tool-selector-probe.json"
+FAIRPROBE = REPO / "docs/perf/2026-12-28-real-fair-probe.json"
 TEMPLATE = HERE / "template.html"
 OUT = REPO / "docs/whitepaper/index.html"
 FACTS_OUT = REPO / "docs/whitepaper/facts.json"
@@ -55,6 +57,7 @@ def rng(raws):
 def main() -> int:
     d = json.loads(RESULTS.read_text())
     fc = json.loads(FACTCHECK.read_text())
+    fc2 = json.loads(FACTCHECK2.read_text()) if FACTCHECK2.exists() else {}
     micro = json.loads(MICRO.read_text())
     real100 = json.loads(REAL100.read_text()) if REAL100.exists() else {"runs": []}
     reqprobe = json.loads(REQPROBE.read_text()) if REQPROBE.exists() else {"runs": []}
@@ -62,6 +65,7 @@ def main() -> int:
     tuneprobe = json.loads(TUNEPROBE.read_text()) if TUNEPROBE.exists() else {}
     psprobe = json.loads(PSPROBE.read_text()) if PSPROBE.exists() else {}
     selprobe = json.loads(SELPROBE.read_text()) if SELPROBE.exists() else {}
+    fairprobe = json.loads(FAIRPROBE.read_text()) if FAIRPROBE.exists() else {}
     # use the largest measured count so a small smoke run cannot overwrite the paper's numbers
     max_count = max(r.get("count", 0) for r in d["load"])
     load = [r for r in d["load"] if r.get("count") == max_count]
@@ -151,6 +155,9 @@ def main() -> int:
             put(f"{key}_pmt_w{w}_range", rng(m["repeats_raw"]))
             put(f"{key}_pmt_ratio_w{w}", round(rv / mv, 2), f"{rv / mv:.2f}×")
             put(f"{key}_pmt_vs_py_w{w}", round(mv / pv, 2), f"{mv / pv:.2f}×")
+            best = max(mv, pv)
+            put(f"{key}_best_ratio_w{w}", round(rv / best, 2), f"{rv / best:.2f}×")
+            put(f"{key}_best_impl_w{w}", "Python threads" if mv >= pv else "Python asyncio")
             put(f"{key}_p50_pmt_w{w}", round(p50(m)), f"{p50(m):,.0f}")
             put(f"{key}_p95_pmt_w{w}", round(p95(m)), f"{p95(m):,.0f}")
             put(f"{key}_rss_pmt_w{w}", round(m["rss_peak_mb"]), fmt_int(m["rss_peak_mb"]))
@@ -160,6 +167,7 @@ def main() -> int:
     # per-run CPU (e2e, w=4, 1000 runs) in ms
     put("perrun_cpu_rust", round(L("rust", "e2e", 4)["cpu_s"] * 1000 / 1000, 2), f"{L('rust', 'e2e', 4)['cpu_s'] * 1000 / 1000:.1f}")
     put("perrun_cpu_py", round(L("python", "e2e", 4)["cpu_s"] * 1000 / 1000, 2), f"{L('python', 'e2e', 4)['cpu_s'] * 1000 / 1000:.1f}")
+    put("perrun_cpu_pmt", round(L("python-mt", "e2e", 4)["cpu_s"] * 1000 / 1000, 2), f"{L('python-mt', 'e2e', 4)['cpu_s'] * 1000 / 1000:.1f}")
 
     # ---- sequential latency
     sm_r, sm_p = S("rust", "mock"), S("python", "mock")
@@ -324,6 +332,63 @@ def main() -> int:
                 ratio = (ow - bw) / saved_ms if saved_ms > 0 else 0
                 put("sel_prefill_saved_ms", round(saved_ms), fmt_int(saved_ms))
                 put("sel_vs_prefill", round(ratio), fmt_int(ratio) + "×")
+    # ---- interleaved real-model per-call probe (real-fair-probe.json)
+    fs = fairprobe.get("summary", {})
+    if fs:
+        def clean(arm):
+            return fs.get(arm, {})
+        r, p, m = clean("rust"), clean("python"), clean("python-mt")
+        def put_arm(tag, d):
+            if not d:
+                return
+            put(f"fp_{tag}_p50", d["wall_p50_ms"], fmt_int(d["wall_p50_ms"]))
+            put(f"fp_{tag}_mean", d["wall_mean_ms"], fmt_int(d["wall_mean_ms"]))
+            put(f"fp_{tag}_in", int(d["input_tokens_median"]), fmt_int(d["input_tokens_median"]))
+            put(f"fp_{tag}_out_mean", d["output_tokens_mean"], f"{d['output_tokens_mean']:.1f}")
+            put(f"fp_{tag}_out_min", d["output_tokens_min"])
+            put(f"fp_{tag}_out_max", d["output_tokens_max"])
+            put(f"fp_{tag}_out_range", f"{d['output_tokens_min']}–{d['output_tokens_max']}")
+            put(f"fp_{tag}_wall_range", f"{d['wall_min_ms']:.0f}–{d['wall_max_ms']:.0f}")
+        put_arm("rust", r); put_arm("py", p); put_arm("mt", m)
+        put("fp_rounds", fairprobe.get("rounds", 0))
+        pr = fs.get("python_minus_rust", {})
+        mr = fs.get("python-mt_minus_rust", {})
+        if pr:
+            put("fp_py_wall_diff_mean", pr["wall_diff_mean_ms"], fmt_int(pr["wall_diff_mean_ms"]))
+            put("fp_py_wall_diff_median", pr["wall_diff_median_ms"], f"{pr['wall_diff_median_ms']:.1f}")
+            put("fp_py_tok_diff_median", pr["output_token_diff_median"], f"{pr['output_token_diff_median']:.1f}")
+        if mr:
+            put("fp_mt_wall_diff_median", mr["wall_diff_median_ms"], f"{mr['wall_diff_median_ms']:.1f}")
+            put("fp_mt_wall_diff_mean", mr["wall_diff_mean_ms"], fmt_int(mr["wall_diff_mean_ms"]))
+            put("fp_mt_tok_diff_median", mr["output_token_diff_median"], f"{mr['output_token_diff_median']:.1f}")
+        # regression: wall_ms ~ a + b * output_tokens over all done samples
+        xs = [x for x in fairprobe.get("samples", []) if x.get("status") == "done"]
+        if len(xs) > 5:
+            outs = [x["output_tokens"] for x in xs]
+            walls = [x["wall_ms"] for x in xs]
+            n = len(xs)
+            mo, mw = sum(outs) / n, sum(walls) / n
+            cov = sum((o - mo) * (w - mw) for o, w in zip(outs, walls)) / n
+            vo = sum((o - mo) ** 2 for o in outs) / n
+            vw = sum((w - mw) ** 2 for w in walls) / n
+            b = cov / vo if vo else 0
+            corr = cov / ((vo * vw) ** 0.5) if vo and vw else 0
+            put("fp_slope_ms_per_token", round(b, 1), f"{b:.1f}")
+            put("fp_corr", round(corr, 2), f"{corr:.2f}")
+            put("fp_intercept_ms", round(mw - b * mo), fmt_int(mw - b * mo))
+    # ---- derived: per-run-slot harness cost r = W / throughput (mock), and derived parity ratios at h=0.5s
+    try:
+        r = 4 / L("rust", "e2e", 4)["e2e"]["runs_per_s"]
+        pa = 4 / L("python", "e2e", 4)["e2e"]["runs_per_s"]
+        pm = 4 / L("python-mt", "e2e", 4)["e2e"]["runs_per_s"]
+        put("h_rust_slot", round(r * 1000, 1), f"{r * 1000:.1f}")
+        put("h_py_slot", round(pa * 1000, 1), f"{pa * 1000:.1f}")
+        put("h_mt_slot", round(pm * 1000, 1), f"{pm * 1000:.1f}")
+        h = 0.5
+        put("rotr_py", round((pa + h) / (r + h), 3), f"{((pa + h) / (r + h)):.2f}")
+        put("rotr_mt", round((pm + h) / (r + h), 3), f"{((pm + h) / (r + h)):.2f}")
+    except Exception:
+        pass
     put("provider_share", 99)
 
     # ---- update checker
@@ -352,6 +417,8 @@ def main() -> int:
         put("poll_pmt", round(um_mt["poll"]["wall_s"] * 1000), fmt_int(um_mt["poll"]["wall_s"] * 1000))
         put("poll_cpu_pmt", um_mt["poll"]["cpu_s"], f"{um_mt['poll']['cpu_s']:.2f}")
         put("poll_pmt_ratio", round(um_mt["poll"]["wall_s"] / um_r["poll"]["wall_s"], 2), f"{um_mt['poll']['wall_s'] / um_r['poll']['wall_s']:.1f}×")
+        put("poll_cpu_ratio_py", round(um_p["poll"]["cpu_s"] / um_r["poll"]["cpu_s"], 1), f"{um_p['poll']['cpu_s'] / um_r['poll']['cpu_s']:.1f}×")
+        put("poll_cpu_ratio_pmt", round(um_mt["poll"]["cpu_s"] / um_r["poll"]["cpu_s"], 1), f"{um_mt['poll']['cpu_s'] / um_r['poll']['cpu_s']:.1f}×")
         put("poll_pmt_vs_py", round(um_mt["poll"]["wall_s"] / um_p["poll"]["wall_s"], 2), f"{um_mt['poll']['wall_s'] / um_p['poll']['wall_s']:.2f}×")
         put("poll_items_pmt", um_mt["poll"]["items_stored"])
         put("poll_dedupe_pmt", um_mt["poll"]["dedupe_round2_new_items"])
@@ -450,6 +517,8 @@ def main() -> int:
         put(f"{prefix}_repeats", rr.get("repeats", 1))
         put(f"{prefix}_errors", rr["e2e"]["errors"] + rp["e2e"]["errors"])
         put(f"{prefix}_calls", int(rr["e2e"]["total_model_calls"] + rp["e2e"]["total_model_calls"]))
+        for tag, r in (("rust", rr), ("py", rp)):
+            put(f"{prefix}_{tag}_calls", int(r["e2e"]["total_model_calls"]), fmt_int(r["e2e"]["total_model_calls"]))
 
     real_facts("rm100", 4)
     real_facts("rm100x", 16)
@@ -484,7 +553,9 @@ def main() -> int:
     if by1000:
         put("rm1000_repeats", by1000.get("rust", {}).get("repeats", 3))
         put("rm1000_errors", sum(by1000[k]["e2e"]["errors"] for k in by1000))
-        put("rm1000_calls", int(sum(by1000[k]["e2e"]["total_model_calls"] for k in by1000)), fmt_int(sum(by1000[k]["e2e"]["total_model_calls"] for k in by1000)))
+        total_calls = int(sum(by1000[k]["e2e"]["total_model_calls"] * by1000[k].get("repeats", 1) for k in by1000))
+        put("rm1000_calls", total_calls, fmt_int(total_calls))
+        put("rm1000_repeat_calls", int(sum(by1000[k]["e2e"]["total_model_calls"] / 1 for k in by1000)), fmt_int(sum(by1000[k]["e2e"]["total_model_calls"] for k in by1000)))
         if "rust" in by1000 and "python-mt" in by1000:
             rw, mw = by1000["rust"]["e2e"]["total_wall_s"], by1000["python-mt"]["e2e"]["total_wall_s"]
             put("rm1000_mt_vs_rust", round(mw / rw, 2), f"{mw / rw:.2f}×")
@@ -515,6 +586,25 @@ def main() -> int:
     put("fc_total", n_total)
     put("fc_supported", n_sup)
     put("fc_summary", ", ".join(f"{v.replace('_', ' ')}: {k}" for v, k in fc["summary"].items()))
+    if fc2:
+        passes = fc2.get("passes", [])
+        if passes:
+            p1 = passes[0].get("summary", {})
+            put("fc2_p1_high", p1.get("high", 0))
+            put("fc2_p1_medium", p1.get("medium", 0))
+            put("fc2_p1_low", p1.get("low", 0))
+            if len(passes) >= 4:
+                p4 = passes[3].get("summary", {})
+                put("fc2_p4_high", p4.get("high", 0))
+                put("fc2_p4_medium", p4.get("medium", 0))
+                put("fc2_p4_low", p4.get("low", 0))
+            if len(passes) >= 5:
+                p5 = passes[4].get("summary", {})
+                put("fc2_p5_checked", p5.get("sections_checked", 0))
+                put("fc2_p5_low", p5.get("low", 0))
+                put("fc2_p5_errors", p5.get("sections_not_checked", 0))
+        put("fc2_total_sections", len(fc2.get("sections", [])))
+        put("fc2_model", fc2.get("model", "gemini-4-neon"))
 
     # ---- derived analysis facts (explicitly derived)
     # Rust e2e speedup vs Python; harness overhead share in real-model sequential loop
