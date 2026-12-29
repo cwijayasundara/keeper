@@ -240,9 +240,9 @@ def main() -> int:
                 expect = round(thr(r) / max(thr(p), thr(m)), 2)
                 check(abs(num(facts[f"{key}_best_ratio_w{w}"]) - expect) < 0.011, f"{key}_best_ratio_w{w} drift: {facts.get(f'{key}_best_ratio_w{w}')} vs {expect}")
 
-    # 5e. full-paper Gemini Neon check history (factcheck-v2.json)
-    fc2p = REPO / "docs/whitepaper/factcheck-v2.json"
-    check(fc2p.exists(), "missing factcheck-v2.json")
+    # 5e. full-paper Gemini Neon check history (factcheck-full.json)
+    fc2p = REPO / "docs/whitepaper/factcheck-full.json"
+    check(fc2p.exists(), "missing factcheck-full.json")
     if fc2p.exists():
         f2 = json.loads(fc2p.read_text())
         ps = f2.get("passes", [])

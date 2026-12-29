@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rust vs Python Deep Agents — measuring an always-on agent stack · Keeper white paper</title>
-<meta name="description" content="White paper v2: a persistent, proactive agent framework and its update checker, implemented in Rust (Keeper) and in Python 3.15 on LangChain Deep Agents, measured head-to-head on the same machine with the same harness. Receipts, ranges and a Gemini 4 Neon fact check.">
+<meta name="description" content="White paper: a persistent, proactive agent framework and its update checker, implemented in Rust (Keeper) and in Python 3.15 on LangChain Deep Agents, measured head-to-head on the same machine with the same harness. Receipts, ranges and a Gemini 4 Neon fact check.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2317191c'/%3E%3Cpath d='M16 46V18h8v18l12-18h9L33 34l12 12h-9L24 34v12z' fill='%23f5f0e6'/%3E%3C/svg%3E">
 <style>
   :root{
@@ -265,7 +265,7 @@
 
 <header class="masthead">
   <div class="wrap inner">
-    <div class="brand"><span class="dot">K</span> Keeper Research · White Paper 02</div>
+    <div class="brand"><span class="dot">K</span> Keeper Research · White Paper</div>
     <nav>
       <a href="#arch">Architecture</a>
       <a href="#abstract">Abstract</a>
@@ -586,7 +586,7 @@
     <div class="sec-head"><span class="num">01</span><h2>Abstract &amp; receipts</h2></div>
     <p class="kicker">The question · the answer · what kind of evidence it rests on</p>
 
-    <p class="lead">Keeper's previous white paper compared its Rust runtime with LangChain and Deep Agents <em>by architecture</em>, and said plainly that no Python implementation had been benchmarked. This revision removes that caveat: it adds a compatible Python 3.15.2 + Deep Agents implementation of the same platform and measures both head-to-head on one machine.</p>
+    <p class="lead">This paper answers one question with measurements: how does Keeper's Rust runtime compare with a compatible implementation of the same platform on <strong>Python 3.15.2 + LangChain Deep Agents 0.7.58</strong>? It builds that Python reference — same contract, same SQLite schema, same update checker, same fixtures, same Fireworks model — and benchmarks both head-to-head on one machine.</p>
 
     <div class="stats">
       <div class="metric"><div class="k">Mock e2e throughput</div><div class="v">841<small>vs 235 / 420 runs/s</small></div><div class="s">asyncio / threads, 4 workers<span class="pill up">3.58× vs asyncio</span><span class="pill up">2.00× vs threads</span></div></div>
@@ -1249,7 +1249,7 @@
           <li>Model: <code>gemini-4-neon</code> via the Gemini API (<code>generateContent</code>, <code>thinkingLevel=low</code>, JSON response mode), run 2026-12-29.</li>
           <li>Method: each claim was paired with live primary-source evidence fetched at run time (the linked articles, LangChain docs, PyPI JSON, python.org release page, Google AI Studio model docs, an observed Fireworks response, the installed deepagents package) and judged with a fixed rubric.</li>
           <li>Result: <strong>11 of 11 claims supported</strong> (supported: 11). Verdict, confidence, reason and quoted evidence are saved in <code>docs/whitepaper/factcheck.json</code>.</li>
-          <li><strong>Full-paper check (same model):</strong> Gemini 4 Neon reviewed every rendered section against the evidence pack. The first pass flagged <strong>5 high / 20 medium / 17 low</strong> issues (headline scope, 1,000-run ranges and arithmetic, inverted HTTP ratios, tool counts, transaction wording, unlabelled comparisons). After fixes, a fourth pass returned <strong>0 high / 0 medium / 4 low</strong>; those four were fixed too. The next confirmation pass reached 11 of 14 sections (0 high, 0 medium, 2 low) before the Gemini API returned HTTP 402: the prepaid credits were depleted, so receipts, verdict and appendix were not re-checked. Pass history and logs: <code>docs/whitepaper/factcheck-v2.json</code>; reproduce with <code>python3 bench/factcheck/template_factcheck.py</code>.</li>
+          <li><strong>Full-paper check (same model):</strong> Gemini 4 Neon reviewed every rendered section against the evidence pack. The first pass flagged <strong>5 high / 20 medium / 17 low</strong> issues (headline scope, 1,000-run ranges and arithmetic, inverted HTTP ratios, tool counts, transaction wording, unlabelled comparisons). After fixes, a fourth pass returned <strong>0 high / 0 medium / 4 low</strong>; those four were fixed too. The next confirmation pass reached 11 of 14 sections (0 high, 0 medium, 2 low) before the Gemini API returned HTTP 402: the prepaid credits were depleted, so receipts, verdict and appendix were not re-checked. Pass history and logs: <code>docs/whitepaper/factcheck-full.json</code>; reproduce with <code>python3 bench/factcheck/template_factcheck.py</code>.</li>
           <li>Limits: a model verdict is a judgement, not a proof; quotes and sources are recorded so a person can re-check. Internal benchmark claims are <em>not</em> sent to the model — they are derived from the results file.</li>
         </ul>
       </div>
@@ -1373,7 +1373,7 @@ python3 bench/whitepaper/build.py</pre>
         <p class="cap">A single entry point, <code>scripts/compare.sh</code>, runs the benchmark, probe, report and white-paper steps. Each server is also usable directly: <code>./target/release/keeper serve --provider mock</code> and <code>python -m deepagents_ref serve --provider mock</code>.</p>
       </div>
       <div>
-        <h3>New and changed in this revision</h3>
+        <h3>Artifacts behind this paper</h3>
         <ul>
           <li><code>bench/deepagents_ref/</code> — Python 3.15 + Deep Agents reference implementation (1,725 lines)</li>
           <li><code>bench/compare/bench.py</code>, <code>micro.py</code>, <code>report.py</code> — head-to-head harness, micro-measurements, table generator</li>
@@ -1386,7 +1386,6 @@ python3 bench/whitepaper/build.py</pre>
           <li><code>docs/perf/2026-12-28-deepagents-comparison.json</code> / <code>.md</code> / <code>micro.json</code> — raw data and tables</li>
           <li><code>bench/whitepaper/build.py</code> + <code>template.html</code> — this page, with numbers bound to the results file</li>
         </ul>
-        <p class="cap">Previous paper: the architecture-only comparison this revision replaces as the primary evidence (kept in git history).</p>
       </div>
     </div>
 
@@ -1404,7 +1403,7 @@ python3 bench/whitepaper/build.py</pre>
     </ol>
 
     <footer>
-      <p><strong>Keeper — White paper 02.</strong> Generated 2026-12-28 from measured data on Apple M4 Max (Mac16,5, 16 cores, 64.0 GB, macOS 26.7.3). Rust 1.101.0 (4fe83d837 2026-12-22); 3.15.2; deepagents 0.7.58.</p>
+      <p><strong>Keeper — White paper.</strong> Generated 2026-12-28 from measured data on Apple M4 Max (Mac16,5, 16 cores, 64.0 GB, macOS 26.7.3). Rust 1.101.0 (4fe83d837 2026-12-22); 3.15.2; deepagents 0.7.58.</p>
       <p>Measurements are from this repository's harness, not vendor benchmarks. External claims were checked with Gemini 4 Neon; internal numbers are bound to the raw results file. Re-measure before you rely on a ratio.</p>
     </footer>
   </section>

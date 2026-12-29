@@ -53,7 +53,7 @@ tables, routes or tools leak into core).
 
 ## White paper & head-to-head benchmark (Rust vs Python Deep Agents)
 
-The latest white paper is **[docs/whitepaper/index.html](docs/whitepaper/index.html)** — a
+The white paper is **[docs/whitepaper/index.html](docs/whitepaper/index.html)** — a
 measured comparison of this Rust framework + update checker against a compatible **Python 3.15 +
 LangChain Deep Agents** implementation of the same platform (`bench/deepagents_ref/`), run with
 the same load harness, SQLite schema, fixtures and Fireworks model. Python is measured twice with
@@ -77,7 +77,7 @@ Reports and raw data: `docs/perf/2026-12-28-deepagents-comparison.md` / `.json`,
 `docs/perf/2026-12-28-tuning-deep-dive.md` (layer split, Rust/Python tuning backlog, measured
 `LLMToolSelectorMiddleware` cost/benefit, and how NVIDIA OpenShell is wired in); fact check
 `docs/whitepaper/factcheck.json` (Gemini 4 Neon: 11/11 external claims supported) and
-`docs/whitepaper/factcheck-v2.json` (full-paper check: 5 high / 20 medium / 17 low found in pass 1,
+`docs/whitepaper/factcheck-full.json` (full-paper check: 5 high / 20 medium / 17 low found in pass 1,
 0 high / 0 medium / 4 low in pass 4 after fixes — the four fixed; confirmation pass hit Gemini API
 HTTP 402 after 11/14 sections, prepaid credits depleted). Reproduce
 everything with `scripts/compare.sh` (add `FACTCHECK=1` to re-run the Gemini fact check; the

@@ -11,7 +11,7 @@ and code facts:
   * asks `gemini-4-neon` to report every claim in a section that is contradicted,
     unsupported, misleading or inconsistent with the evidence (JSON response)
 
-Writes docs/whitepaper/factcheck-v2.json and prints the issues found.
+Writes docs/whitepaper/factcheck-full.json and prints the issues found.
 Usage: python3 bench/factcheck/template_factcheck.py [--only hero,latency] [--thinking medium]
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 PAGE = REPO / "docs/whitepaper/index.html"
-OUT = REPO / "docs/whitepaper/factcheck-v2.json"
+OUT = REPO / "docs/whitepaper/factcheck-full.json"
 PERF = REPO / "docs/perf"
 MODEL = "gemini-4-neon"
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent"

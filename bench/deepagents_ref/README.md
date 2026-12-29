@@ -83,7 +83,7 @@ Equal-request client probe (rig vs ChatFireworks, identical messages):
 Interleaved real per-call probe (Rust vs asyncio vs threads, same single-message prompt, rotating order,
 token usage from each server's run record): `docs/perf/2026-12-28-real-fair-probe.json` via
 `bench/compare/real_fair_probe.py`. Full-paper fact check with Gemini 4 Neon:
-`bench/factcheck/template_factcheck.py` → `docs/whitepaper/factcheck-v2.json`.
+`bench/factcheck/template_factcheck.py` → `docs/whitepaper/factcheck-full.json`.
 
 Tuning deep-dive probes (mock/real, no server needed):
 `bench/compare/prompt_size_probe.py` (cold vs cached prompt latency, TTFT),

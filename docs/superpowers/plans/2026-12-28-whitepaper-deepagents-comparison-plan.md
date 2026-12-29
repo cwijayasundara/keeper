@@ -1,4 +1,4 @@
-# Plan — White paper v2: measured Rust Keeper vs Python 3.15 Deep Agents
+# Plan — White paper: measured Rust Keeper vs Python 3.15 Deep Agents
 
 Date: 2026-12-28 · Design: `docs/superpowers/specs/2026-12-28-whitepaper-deepagents-comparison-design.md`
 
@@ -31,7 +31,7 @@ Date: 2026-12-28 · Design: `docs/superpowers/specs/2026-12-28-whitepaper-deepag
    - [ ] Writes `docs/perf/2026-12-28-deepagents-comparison.json` + `.md`
 4. **Fact check** — `bench/factcheck/factcheck.py` using Gemini 4 Neon (`gemini-4-neon`)
    over external claims → `docs/whitepaper/factcheck.json`
-5. **White paper v2** — rewrite `docs/whitepaper/index.html` (light editorial theme,
+5. **White paper** — build `docs/whitepaper/index.html` (light editorial theme,
    receipts, interactive Rust/Python charts, embedded measured data)
 6. **Verify** — numbers in JSON checked against numbers in HTML; HTML parses; screenshot
    at desktop + print width; `cargo test` still green (no Rust changes expected);

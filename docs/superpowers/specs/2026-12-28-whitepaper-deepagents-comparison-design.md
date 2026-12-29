@@ -1,4 +1,4 @@
-# White paper v2 — Rust Keeper vs a compatible Python 3.15 Deep Agents implementation — Design
+# White paper — Rust Keeper vs a compatible Python 3.15 Deep Agents implementation — Design
 
 Date: 2026-12-28
 Status: approved (user request: "do a full revision of the repo now ... compare this impl for a
@@ -6,9 +6,7 @@ compatible deepagents impl ... draft the white paper ... fact check using google
 
 ## Intent
 
-The existing white paper (`docs/whitepaper/index.html`) says, honestly, that **no Python /
-LangChain implementation was benchmarked**; its comparison section is analysis only. The user
-wants the measured answer: is the Rust persistent-agent framework + the update checker
+The goal is a measured answer: is the Rust persistent-agent framework + the update checker
 (`crates/keeper-news`) more performant, lower-latency and lighter on hardware than a compatible
 implementation of the same platform on Python 3.15 + LangChain `deepagents`?
 
