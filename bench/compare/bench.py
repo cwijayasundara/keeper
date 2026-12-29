@@ -10,7 +10,7 @@ Runs the same load-test harness contract against both servers on this machine:
 Usage (from the repo root, with bench/deepagents_ref/.venv/bin/python):
   bench/deepagents_ref/.venv/bin/python bench/compare/bench.py --suite all
   ... --suite load --workers 4
-Writes docs/perf/2026-12-28-deepagents-comparison.json (merged across suites).
+Writes bench/results/deepagents-comparison.json (merged across suites).
 """
 from __future__ import annotations
 
@@ -40,8 +40,8 @@ PY_FT_BIN = PY_DIR / ".venv-ft/bin/python"
 PY_SHIMS = PY_DIR / "shims"
 FIXTURE_PORT = 8899
 FIXTURE_URL = f"http://127.0.0.1:{FIXTURE_PORT}"
-OUT_JSON = REPO / "docs/perf/2026-12-28-deepagents-comparison.json"
-OUT_MD = REPO / "docs/perf/2026-12-28-deepagents-comparison.md"
+OUT_JSON = REPO / "bench/results/deepagents-comparison.json"
+OUT_MD = REPO / "bench/results/deepagents-comparison.md"
 
 PORT_RUST = 8830
 PORT_PY = 8831

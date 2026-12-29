@@ -8,7 +8,7 @@ sizes, in two conditions:
   * warm   — a fixed prefix (one warm-up call first), measuring the cached-prefix path
 Also measures time-to-first-token (streaming) for the smallest request.
 
-Writes docs/perf/2026-12-28-prompt-size-probe.json.
+Writes bench/results/prompt-size-probe.json.
 Usage: bench/deepagents_ref/.venv/bin/python bench/compare/prompt_size_probe.py
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ import uuid
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-OUT = REPO / "docs/perf/2026-12-28-prompt-size-probe.json"
+OUT = REPO / "bench/results/prompt-size-probe.json"
 URL = "https://api.fireworks.ai/inference/v1/chat/completions"
 MODEL = "accounts/fireworks/models/deepseek-v4p1-flash-1214"
 USER = "Reply with exactly: ok 7. Do not call any tools."

@@ -64,32 +64,14 @@ or run the whole head-to-head from the repository root: `scripts/compare.sh`.
 
 ## Not implemented (Rust-only in Keeper)
 
-Approvals, auth roles/audit log, policy/budgets, memory files + dream, outbox webhooks,
+Timers, crash recovery, conversation history across restarts, approvals, auth roles/audit log, policy/budgets, memory files + dream, outbox webhooks,
 sandbox, X/Bluesky/Hacker News pollers, eval gate. The comparison paper
 (`docs/whitepaper/index.html`) states this scope explicitly.
 
 ## Results
 
-Measured numbers and ranges: `docs/perf/2026-12-28-deepagents-comparison.{json,md}`.
-Raw micro-measurements: `docs/perf/2026-12-28-micro.json`.
-Real model, 100 concurrent sessions (4 and 16 workers, 3 repeats each):
-`docs/perf/2026-12-28-real-model-100.json` (reproduce:
-`bench/deepagents_ref/.venv/bin/python bench/compare/real_run.py --count 100 --concurrency 100 --workers 4 --repeats 3`,
-same with `--workers 16`). Request-shape capture (tools, tokens, sampling, prompt size):
-`docs/perf/2026-12-28-real-model-request.json` via `bench/compare/probe_request.py`.
-Equal-request client probe (rig vs ChatFireworks, identical messages):
-`docs/perf/2026-12-28-equal-request-probe.json` via `bench/compare/provider_probe.py` +
-`examples/provider_probe.rs`.
-Interleaved real per-call probe (Rust vs asyncio vs threads, same single-message prompt, rotating order,
-token usage from each server's run record): `docs/perf/2026-12-28-real-fair-probe.json` via
-`bench/compare/real_fair_probe.py`. Full-paper fact check with Gemini 4 Neon:
-`bench/factcheck/template_factcheck.py` → `docs/whitepaper/factcheck-full.json`.
-
-Tuning deep-dive probes (mock/real, no server needed):
-`bench/compare/prompt_size_probe.py` (cold vs cached prompt latency, TTFT),
-`bench/compare/tool_selector_probe.py` (`LLMToolSelectorMiddleware` cost/benefit),
-`bench/compare/tuning_probe.py` (LangGraph vs Deep Agents layer split, history growth,
-summarization thresholds). Results: `docs/perf/2026-12-28-{prompt-size,tool-selector,tuning}-probe.json`.
+Scaling, idle and crash tests: `docs/perf/2026-12-29-scaling-audit/` (scripts in `bench/audit/`).
+The probes in `bench/compare/` write to `bench/results/`, which is not tracked.
 
 ## Free-threaded 3.15 note
 

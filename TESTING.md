@@ -294,15 +294,14 @@ INFO http request method=POST path=/api/news/digest/run query= status=200 latenc
 `scripts/compare.sh` runs the same `examples/loadtest.rs` harness against both Keeper and the
 Python reference (`bench/deepagents_ref/`), plus the update-checker fixtures, the sequential
 latency loop, resource sampling and the in-process micro-benchmarks, then regenerates
-`docs/perf/2026-12-28-deepagents-comparison.{json,md}` and the white paper.
+`bench/results/deepagents-comparison.{json,md}` (not tracked). The scaling and crash tests behind the
+white paper are separate: scripts in `bench/audit/`, data in `docs/perf/2026-12-29-scaling-audit/`.
 
 ```bash
 # full run (mock + real Fireworks cells + footprint)
 scripts/compare.sh
 # quick smoke (small counts)
 COUNT=200 WORKERS=4 REPEATS=1 scripts/compare.sh
-# also re-run the Gemini 4 Neon fact check (needs GEMINI_API_KEY)
-FACTCHECK=1 scripts/compare.sh
 ```
 
 What "passing" means for this harness:
@@ -312,12 +311,10 @@ What "passing" means for this harness:
 - Both implementations store the same item count from the identical fixtures and report `0` new
   items on the second poll round (dedupe).
 - The digest is `fallback` under the mock provider and `model` under Fireworks on both sides.
-- `python3 bench/whitepaper/verify.py` passes: no unreplaced placeholders, every number bound to
-  the results JSON, embedded chart data matches the results, fact-check claims valid.
 
 Notes: the machine must be reasonably quiet (the harness waits for TIME_WAIT sockets to drain
 between 1,000-connection repeats), `lsof`/`netstat` are used to recycle ports, and only the
-real-model cells plus the fact check need network access.
+real-model cells need network access.
 
 ## 7. Troubleshooting
 

@@ -6,7 +6,7 @@ Runs, interleaved in rounds to cancel provider drift:
   * Python: LangChain `ChatFireworks` with the same settings Keeper's rig request has
     (streaming, no explicit temperature), same system + user message, no tools
 
-Writes docs/perf/2026-12-28-equal-request-probe.json.
+Writes bench/results/equal-request-probe.json.
 
 Usage (repo root):
   bench/deepagents_ref/.venv/bin/python bench/compare/provider_probe.py --calls 10 --rounds 3
@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-OUT = REPO / "docs/perf/2026-12-28-equal-request-probe.json"
+OUT = REPO / "bench/results/equal-request-probe.json"
 RUST_BIN = REPO / "target/release/examples/provider_probe"
 MODEL = "accounts/fireworks/models/deepseek-v4p1-flash-1214"
 SYSTEM = "You are a helpful assistant. Reply with the exact text requested and nothing else."

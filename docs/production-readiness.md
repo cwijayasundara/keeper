@@ -1,8 +1,8 @@
 # Keeper — Production readiness
 
 Status of Phase 0 hardening, configuration reference, remaining gaps, and the Phase 1 sandbox decision
-(OpenShell vs Firecracker). Companion to the white paper (`docs/whitepaper/index.html`) and the load-test
-report (`docs/perf/2026-12-28-loadtest-report.md`).
+(OpenShell vs Firecracker). Companion to the white paper (`docs/whitepaper/index.html`) and the load
+tests (`docs/perf/2026-12-29-scaling-audit/`).
 
 ## Phase 0 — what shipped
 
@@ -192,13 +192,14 @@ and revisit Firecracker only for cloud-scale untrusted multi-tenant isolation.
 - Tool `sandbox_exec {command, timeout_secs?}` (clamped 1–120 s): advertised to the model **only**
   when the gateway is configured; output truncated to 8 KB per stream and passed through
   `secrets.redact()`; gateway errors become `SANDBOX FAILED: …` tool errors.
-- To wire **OpenShell**: point `KEEPER_SANDBOX_URL` at an adapter that translates the contract above
-  to the OpenShell gateway (create sandbox via OpenShell policy for the session, exec inside it,
-  apply fs/network policy and credential providers there). Because OpenShell enforces kernel-level
-  fs/syscall/network policy per sandbox and injects credentials only at approved endpoints, Keeper's
-  runner keeps holding the durable state and policy, while code execution and egress move behind
-  the OpenShell boundary. The `Sandbox` trait keeps a Firecracker/Kata/gVisor driver a drop-in
-  later (see the Phase 1 decision above).
+- To use **OpenShell**: start Keeper with `--profile assistant` and
+  `KEEPER_SANDBOX_CLI=scripts/openshell-shim.sh` (needs the `openshell` CLI and a running gateway).
+  Tested with 0.1.14 on Docker. The script turns `policy.toml [egress] allow_hosts` into an OpenShell
+  network policy, creates one sandbox per session, and shortens ids to OpenShell's 19-character limit.
+  Not connected yet: OpenShell credential providers and policy-change review. `sandbox_exec` is allowed
+  by default; add it to `[tools] ask` to approve each command. Live test:
+  `cargo test --test openshell_live -- --ignored`. The HTTP contract above is for a network adapter,
+  which is not written. The `Sandbox` trait keeps a Firecracker/Kata/gVisor driver a drop-in later.
 
 ### Remaining Phase 1 items (not yet built)
 - OpenShell gateway-specific adapter (sandbox create/sleep/snapshot lifecycle, policy sync, approval

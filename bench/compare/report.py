@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Render docs/perf/2026-12-28-deepagents-comparison.md from the raw JSON results."""
+"""Render bench/results/deepagents-comparison.md from the raw JSON results."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-J = REPO / "docs/perf/2026-12-28-deepagents-comparison.json"
-OUT = REPO / "docs/perf/2026-12-28-deepagents-comparison.md"
+J = REPO / "bench/results/deepagents-comparison.json"
+OUT = REPO / "bench/results/deepagents-comparison.md"
 
 
 def find(rows, **kw):
@@ -26,7 +26,7 @@ def main() -> None:
     a = L.append
     a("# Rust Keeper vs Python 3.15 + Deep Agents — measured head-to-head")
     a("")
-    a(f"Generated: {d['generated_at']} · raw data: `docs/perf/2026-12-28-deepagents-comparison.json`")
+    a(f"Generated: {d['generated_at']} · raw data: `bench/results/deepagents-comparison.json`")
     a("")
     a(f"Machine: {res['cpu']} ({res['machine']}), {res['cores']} cores, {res['mem_gb']} GB RAM, macOS {res['os']}.")
     a(f"Rust: `{res['rust']['rustc']}`, Keeper release binary {res['rust']['binary_mb']} MB, {res['rust']['loc']['lines']} LOC.")
@@ -116,7 +116,7 @@ def main() -> None:
         a(f"| {prov} | peak RSS (poll + digest) | {r['rss_peak_mb']:.0f} MB | {p['rss_peak_mb']:.0f} MB | — |")
     a("")
     # real-model 1,000-concurrent rows (from real-model-100.json)
-    rm = REPO / "docs/perf/2026-12-28-real-model-100.json"
+    rm = REPO / "bench/results/real-model-100.json"
     if rm.exists():
         runs = json.loads(rm.read_text()).get("runs", [])
         rows = [r for r in runs if r.get("count") == 1000 and r.get("workers") == 16]
@@ -146,8 +146,8 @@ def main() -> None:
         a(f"| {prov} | digest wall (1 model call) | {r['digest']['wall_s'] * 1000:.0f} ms | {p['digest']['wall_s'] * 1000:.0f} ms | {m['digest']['wall_s'] * 1000:.0f} ms |")
         a(f"| {prov} | peak RSS | {r['rss_peak_mb']:.0f} MB | {p['rss_peak_mb']:.0f} MB | {m['rss_peak_mb']:.0f} MB |")
     a("")
-    a("Real-model 100-concurrent and equal-request probe results live in `docs/perf/2026-12-28-real-model-100.json`")
-    a("and `docs/perf/2026-12-28-equal-request-probe.json`; the white paper renders them.")
+    a("Real-model 100-concurrent and equal-request probe results live in `bench/results/real-model-100.json`")
+    a("and `bench/results/equal-request-probe.json`.")
     a("")
     a("## 4. Footprint")
     a("")

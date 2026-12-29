@@ -1,0 +1,70 @@
+lean-mock|mock|n=1000|w=4|asyncio reps=3 rps=240.9 (154.6-274.2) p50=2087 (1853-3132) p95=3935 (3449-6205) cpu=4.26 (3.74-6.11) rss=149 (148-150) inflight=- incomplete=0,0,0 notok=0,0,0 
+lean-mock|mock|n=1000|w=4|asyncio-lean reps=3 rps=641.9 (540.6-700.3) p50=876 (813-1045) p95=1468 (1339-1763) cpu=1.46 (1.32-1.76) rss=138 (137-139) inflight=- incomplete=0,0,0 notok=0,0,0 
+lean-mock|mock|n=1000|w=4|rust reps=3 rps=806.1 (702.1-862.6) p50=759 (689-770) p95=1154 (1090-1336) cpu=1.9 (1.82-2.24) rss=65 (63-68) inflight=- incomplete=0,0,0 notok=0,0,0 
+lean-scale|stub|n=3000|w=1024|asyncio-lean reps=3 rps=274.2 (251.9-319) p50=7441 (7263-8064) p95=10885 (9349-11853) cpu=10.78 (9.37-11.65) rss=330 (328-336) inflight=1000 (1000-1000) incomplete=0,0,0 notok=0,0,0 
+lean-scale|stub|n=3000|w=1024|asyncio-lean*4 reps=3 rps=875.9 (738.4-933.8) p50=2458 (2274-2817) p95=3387 (3152-4002) cpu=9.31 (9.15-11.6) rss=856 (850-857) inflight=1024 (1024-1024) incomplete=0,0,0 notok=0,0,0 
+lean-scale|stub|n=3000|w=1024|rust reps=3 rps=592.3 (263.4-644.4) p50=3195 (3010-5878) p95=4944 (4530-11173) cpu=8.14 (7.19-10.04) rss=180 (157-182) inflight=1024 (720-1024) incomplete=0,0,0 notok=0,0,0 
+mock-api|mock|n=1000|w=4|asyncio reps=3 rps=211.7 (140-242.4) p50=2591 (2175-3628) p95=4496 (3871-6767) cpu=4.81 (4.21-7.01) rss=151 (151-152) inflight=- incomplete=0,0,0 notok=0,0,0 
+mock-api|mock|n=1000|w=4|rust reps=3 rps=821.7 (772.4-853.4) p50=682 (662-723) p95=1119 (1068-1185) cpu=2.05 (1.96-2.17) rss=70 (69-71) inflight=- incomplete=0,0,0 notok=0,0,0 
+mock-api|mock|n=1000|w=4|threads reps=3 rps=444.8 (360.8-514.9) p50=1088 (964-1562) p95=2107 (1814-2614) cpu=5.54 (4.51-6.85) rss=212 (209-213) inflight=- incomplete=0,0,0 notok=0,0,0 
+mock-w8|mock|n=1000|w=8|asyncio reps=3 rps=216.9 (207.2-252.1) p50=2404 (1964-2987) p95=4395 (3792-4632) cpu=4.68 (4.24-4.89) rss=151 (150-151) inflight=- incomplete=0,0,0 notok=0,0,0 
+mock-w8|mock|n=1000|w=8|rust reps=3 rps=862.9 (208.4-881.8) p50=669 (668-2045) p95=1090 (1066-4709) cpu=1.86 (1.83-2.67) rss=67 (65-69) inflight=- incomplete=0,0,0 notok=0,0,0 
+mock-w8|mock|n=1000|w=8|threads reps=3 rps=581.8 (500.2-607.6) p50=876 (822-1012) p95=1629 (1556-1912) cpu=5.63 (5.57-6.76) rss=228 (228-236) inflight=- incomplete=0,0,0 notok=0,0,0 
+mock|mock|n=1000|w=4|asyncio reps=5 rps=243.4 (225.1-286.8) p50=2297 (1857-2371) p95=3913 (3310-4227) cpu=4.24 (3.56-4.63) rss=149 (149-151) inflight=- incomplete=0,0,0,0,0 notok=0,0,0,0,0 
+mock|mock|n=1000|w=4|asyncio*4 reps=5 rps=610.7 (572.7-669.3) p50=810 (760-923) p95=1546 (1382-1627) cpu=5.43 (4.78-5.76) rss=539 (538-541) inflight=- incomplete=0,0,0,0,0 notok=0,0,0,0,0 
+mock|mock|n=1000|w=4|asyncio-durable reps=5 rps=244.9 (234.8-296.6) p50=2072 (1708-2234) p95=3873 (3198-4044) cpu=4.25 (3.46-4.45) rss=135 (135-135) inflight=- incomplete=0,0,0,0,0 notok=0,0,0,0,0 
+mock|mock|n=1000|w=4|rust reps=5 rps=932.9 (675-988) p50=613 (585-854) p95=1005 (965-1414) cpu=1.68 (1.56-2.38) rss=67 (67-68) inflight=- incomplete=0,0,0,0,0 notok=0,0,0,0,0 
+mock|mock|n=1000|w=4|threads reps=5 rps=504.8 (470.7-553.8) p50=1007 (903-1056) p95=1890 (1717-2015) cpu=4.62 (4.28-5.22) rss=208 (206-209) inflight=- incomplete=0,0,0,0,0 notok=0,0,0,0,0 
+open-sized|stub|rate=100|w=96|asyncio reps=3 rps=82.3 (80.4-95) p50=1405 (622-1518) p95=2960 (699-3314) cpu=13.61 (9.22-13.66) rss=233 (231-233) inflight=96 (79-96) incomplete=0,0,0 notok=0,0,0 
+open-sized|stub|rate=100|w=96|asyncio*4 reps=3 rps=95 (94.9-95) p50=622 (620-625) p95=652 (631-654) cpu=11.79 (10.94-13.99) rss=703 (703-703) inflight=64 (64-65) incomplete=0,0,0 notok=0,0,0 
+open-sized|stub|rate=100|w=96|rust reps=3 rps=95 (95-95) p50=615 (615-619) p95=625 (624-628) cpu=6.45 (6.33-9.13) rss=46 (45-46) inflight=62 (62-62) incomplete=0,0,0 notok=0,0,0 
+open-sized|stub|rate=200|w=192|asyncio reps=3 rps=158.6 (158.4-164.6) p50=2207 (1712-2417) p95=3291 (2638-3308) cpu=15.68 (15.09-15.69) rss=269 (268-273) inflight=158 (156-176) incomplete=0,0,0 notok=0,0,0 
+open-sized|stub|rate=200|w=192|asyncio*4 reps=3 rps=190.1 (189.3-190.1) p50=624 (621-625) p95=691 (640-854) cpu=23.69 (22.61-24.47) rss=823 (822-826) inflight=141 (139-170) incomplete=0,0,0 notok=0,0,0 
+open-sized|stub|rate=200|w=192|rust reps=3 rps=189.9 (171.4-190.1) p50=621 (618-922) p95=636 (629-2218) cpu=17.41 (10.49-18.29) rss=56 (55-77) inflight=129 (124-192) incomplete=0,0,0 notok=0,0,0 
+open-sized|stub|rate=400|w=384|asyncio reps=3 rps=134.8 (126.4-158.4) p50=17652 (11532-17913) p95=23688 (18337-25916) cpu=35.52 (31.3-37.75) rss=331 (326-333) inflight=276 (216-276) incomplete=0,0,0 notok=0,0,0 
+open-sized|stub|rate=400|w=384|asyncio*4 reps=3 rps=379.5 (366.9-379.6) p50=632 (626-690) p95=852 (823-1117) cpu=44.48 (40.82-45.48) rss=921 (921-925) inflight=349 (346-384) incomplete=0,0,0 notok=0,0,0 
+open-sized|stub|rate=400|w=384|rust reps=3 rps=379 (277.6-379.2) p50=670 (658-3051) p95=698 (678-4706) cpu=21.41 (18.9-22.15) rss=76 (75-125) inflight=255 (255-384) incomplete=0,0,0 notok=0,0,0 
+open-sized|stub|rate=50|w=48|asyncio reps=3 rps=47.5 (47.5-47.5) p50=622 (621-622) p95=634 (631-634) cpu=5.17 (4.98-5.27) rss=206 (205-206) inflight=35 (35-36) incomplete=0,0,0 notok=0,0,0 
+open-sized|stub|rate=50|w=48|asyncio*4 reps=3 rps=47.5 (47.5-47.6) p50=622 (621-623) p95=631 (630-634) cpu=5.89 (5.51-6.94) rss=676 (675-676) inflight=32 (31-32) incomplete=0,0,0 notok=0,0,0 
+open-sized|stub|rate=50|w=48|rust reps=3 rps=47.5 (47.5-47.6) p50=620 (619-620) p95=627 (627-628) cpu=4.01 (3.86-4.11) rss=41 (41-42) inflight=31 (31-31) incomplete=0,0,0 notok=0,0,0 
+open-sized|stub|rate=600|w=576|asyncio reps=3 rps=129.1 (107.1-137.2) p50=24402 (21636-27189) p95=43628 (40384-44024) cpu=55.75 (53.99-56.91) rss=384 (378-386) inflight=330 (324-363) incomplete=0,1097,0 notok=0,0,0 
+open-sized|stub|rate=600|w=576|asyncio*4 reps=3 rps=470.5 (413.5-507.3) p50=2323 (1756-2948) p95=3335 (2467-4956) cpu=59.66 (58.04-62.78) rss=1006 (1005-1017) inflight=570 (556-574) incomplete=0,0,0 notok=0,0,0 
+open-sized|stub|rate=600|w=576|rust reps=3 rps=543.1 (395.5-557.2) p50=781 (747-818) p95=1261 (947-6223) cpu=23.24 (22.23-25.9) rss=130 (124-154) inflight=426 (415-576) incomplete=0,0,0 notok=0,0,0 
+open|stub|rate=100|w=1024|asyncio reps=2 rps=90.15 (89.9-90.4) p50=4433.5 (4241-4626) p95=5038 (4843-5233) cpu=17.04 (17.02-17.06) rss=274 (270-278) inflight=114 (102-126) incomplete=0,0 notok=0,0 
+open|stub|rate=100|w=1024|asyncio*4 reps=2 rps=95.9 (95.9-95.9) p50=627.5 (626-629) p95=644 (642-646) cpu=20.505 (19.33-21.68) rss=725 (725-725) inflight=72 (68-76) incomplete=0,0 notok=0,0 
+open|stub|rate=100|w=1024|rust reps=2 rps=94.65 (94.1-95.2) p50=970 (959-981) p95=1230.5 (1181-1280) cpu=24.630000000000003 (23.64-25.62) rss=63 (62-64) inflight=103 (90-116) incomplete=0,0 notok=0,0 
+open|stub|rate=100|w=256|threads reps=2 rps=93.30000000000001 (92.4-94.2) p50=1131.5 (1062-1201) p95=1502.5 (1494-1511) cpu=44.035 (41.82-46.25) rss=2295.5 (2187-2404) inflight=88 (81-95) incomplete=0,0 notok=0,0 
+open|stub|rate=200|w=1024|asyncio reps=2 rps=81.75 (78-85.5) p50=20198.5 (20133-20264) p95=24439.5 (23184-25695) cpu=33.775000000000006 (32.46-35.09) rss=366 (357-375) inflight=211.5 (158-265) incomplete=0,0 notok=0,0 
+open|stub|rate=200|w=1024|asyncio*4 reps=2 rps=191.8 (191.7-191.9) p50=632.5 (627-638) p95=728.5 (698-759) cpu=41.055 (38.69-43.42) rss=831 (829-833) inflight=159.5 (154-165) incomplete=0,0 notok=0,0 
+open|stub|rate=200|w=1024|rust reps=2 rps=167.6 (147-188.2) p50=1055 (941-1169) p95=2760 (1322-4198) cpu=25.075 (23.38-26.77) rss=97.5 (79-116) inflight=265 (197-333) incomplete=0,0 notok=0,0 
+open|stub|rate=200|w=256|threads reps=2 rps=78.9 (68-89.8) p50=14096.5 (9979-18214) p95=23415.5 (17946-28885) cpu=91.225 (91.04-91.41) rss=2418 (2260-2576) inflight=108.5 (81-136) incomplete=0,0 notok=0,0 
+open|stub|rate=400|w=1024|asyncio reps=2 rps=115 (107.2-122.8) p50=26043 (22740-29346) p95=38320 (34803-41837) cpu=53.075 (50.11-56.04) rss=431.5 (430-433) inflight=329.5 (310-349) incomplete=0,0 notok=0,0 
+open|stub|rate=400|w=1024|asyncio*4 reps=2 rps=378.95000000000005 (377.3-380.6) p50=1562 (1455-1669) p95=2295 (2124-2466) cpu=63.05500000000001 (61.43-64.68) rss=995 (992-998) inflight=464.5 (372-557) incomplete=0,0 notok=0,0 
+open|stub|rate=400|w=1024|rust reps=2 rps=337.45000000000005 (330.1-344.8) p50=2427 (2111-2743) p95=4201.5 (3934-4469) cpu=24.835 (24.06-25.61) rss=159.5 (153-166) inflight=630 (568-692) incomplete=0,0 notok=0,0 
+open|stub|rate=400|w=256|threads reps=2 rps=89.75 (86.8-92.7) p50=24615 (23963-25267) p95=43444.5 (41893-44996) cpu=148.20499999999998 (135.26-161.15) rss=2475 (2391-2559) inflight=133.5 (82-185) incomplete=789,438 notok=0,0 
+open|stub|rate=50|w=1024|asyncio reps=2 rps=47.5 (47.1-47.9) p50=841 (715-967) p95=1712 (919-2505) cpu=15.004999999999999 (14.84-15.17) rss=198.5 (197-200) inflight=51.5 (45-58) incomplete=0,0 notok=0,0 
+open|stub|rate=50|w=1024|asyncio*4 reps=2 rps=48 (48-48) p50=624.5 (624-625) p95=636 (636-636) cpu=9.7 (9.52-9.88) rss=681 (681-681) inflight=32 (32-32) incomplete=0,0 notok=0,0 
+open|stub|rate=50|w=1024|rust reps=2 rps=47.650000000000006 (47.6-47.7) p50=843 (842-844) p95=972 (962-982) cpu=28.380000000000003 (28.19-28.57) rss=51 (51-51) inflight=39.5 (38-41) incomplete=0,0 notok=0,0 
+open|stub|rate=50|w=256|threads reps=2 rps=47.95 (47.9-48) p50=646 (638-654) p95=1195.5 (732-1659) cpu=32.725 (31.23-34.22) rss=2112 (1975-2249) inflight=52 (39-65) incomplete=0,0 notok=0,0 
+open|stub|rate=600|w=1024|asyncio reps=2 rps=97.35 (96.1-98.6) p50=28561.5 (28241-28882) p95=47947 (47230-48664) cpu=60.519999999999996 (59.79-61.25) rss=443 (443-443) inflight=379.5 (370-389) incomplete=3085,3236 notok=0,0 
+open|stub|rate=600|w=1024|asyncio*4 reps=2 rps=453.65 (430.4-476.9) p50=3494 (3212-3776) p95=5566.5 (4529-6604) cpu=77.075 (76.98-77.17) rss=1084.5 (1079-1090) inflight=540 (532-548) incomplete=0,0 notok=0,0 
+open|stub|rate=600|w=1024|rust reps=2 rps=449.25 (426.7-471.8) p50=1409 (1385-1433) p95=4924 (3853-5995) cpu=31.775 (31.45-32.1) rss=165.5 (154-177) inflight=537 (418-656) incomplete=0,0 notok=0,0 
+open|stub|rate=600|w=256|threads reps=2 rps=102.05000000000001 (100.7-103.4) p50=26657 (25810-27504) p95=47604.5 (47604-47605) cpu=162.2 (155.71-168.69) rss=2773.5 (2641-2906) inflight=129.5 (101-158) incomplete=2958,2795 notok=0,0 
+real|real|n=400|w=128|asyncio reps=2 rps=75.7 (65.4-86) p50=3280 (3164-3396) p95=5054.5 (4331-5778) cpu=4.195 (3.98-4.41) rss=269 (268-270) inflight=- incomplete=0,0 notok=0,0 
+real|real|n=400|w=128|asyncio*4 reps=2 rps=50.300000000000004 (33.7-66.9) p50=2620 (2039-3201) p95=5547 (5460-5634) cpu=5.414999999999999 (4.77-6.06) rss=748 (747-749) inflight=- incomplete=0,0 notok=0,0 
+real|real|n=400|w=128|rust reps=2 rps=86.15 (67.6-104.7) p50=2858 (2309-3407) p95=4470.5 (3518-5423) cpu=1.74 (1.72-1.76) rss=83.5 (83-84) inflight=- incomplete=0,0 notok=0,0 
+scale|stub|n=1000|w=64|asyncio reps=3 rps=86.8 (86.3-87.5) p50=6513 (6384-6604) p95=10963 (10861-11220) cpu=7.24 (7.23-7.82) rss=225 (225-226) inflight=64 (64-64) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=1000|w=64|asyncio*4 reps=3 rps=96.6 (96.3-97.7) p50=5385 (5354-5454) p95=9722 (9636-9755) cpu=8.97 (8.96-9.48) rss=706 (706-707) inflight=64 (64-64) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=1000|w=64|rust reps=3 rps=94.6 (92-95.1) p50=5410 (5377-5518) p95=9926 (9875-10198) cpu=2.76 (2.63-3.14) rss=73 (72-73) inflight=64 (64-64) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=1000|w=64|threads reps=3 rps=64.3 (56.9-80.5) p50=8534 (6850-9556) p95=14915 (11965-16959) cpu=21.94 (15.89-22.02) rss=727 (650-735) inflight=59 (51-64) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=2000|w=256|asyncio reps=3 rps=141.9 (138.9-146.8) p50=7833 (7628-8317) p95=13528 (13061-13792) cpu=13.61 (13.1-14.07) rss=271 (270-274) inflight=256 (256-256) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=2000|w=256|asyncio*4 reps=3 rps=303.6 (251.6-311.6) p50=3716 (3692-4080) p95=6188 (6032-7805) cpu=16.8 (15.83-18.96) rss=835 (825-840) inflight=256 (256-256) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=2000|w=256|rust reps=3 rps=290.1 (174.5-316.9) p50=3764 (3530-5864) p95=6497 (5903-11341) cpu=5.33 (5.23-7.14) rss=97 (96-98) inflight=256 (256-256) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=2000|w=256|threads reps=3 rps=96.2 (91.3-98.6) p50=11336 (11057-13062) p95=19923 (19340-20374) cpu=56.62 (55.35-60.42) rss=2441 (2193-2451) inflight=96 (89-106) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=3000|w=1024|asyncio reps=3 rps=155.3 (108.4-156) p50=13479 (13276-20658) p95=19241 (19180-27566) cpu=19.79 (19.6-26.34) rss=430 (425-439) inflight=1000 (1000-1000) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=3000|w=1024|asyncio*4 reps=3 rps=527 (472.8-541.9) p50=4007 (3804-4446) p95=5635 (5476-6284) cpu=20.09 (19.58-21.98) rss=962 (961-980) inflight=1024 (1024-1024) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=3000|w=1024|rust reps=3 rps=555.6 (475.9-605.1) p50=3520 (3275-4239) p95=5256 (4831-6177) cpu=8.39 (7.85-9.01) rss=182 (172-184) inflight=1024 (1011-1024) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=320|w=16|asyncio reps=3 rps=24.5 (24.1-24.7) p50=7067 (6942-7214) p95=12404 (12311-12617) cpu=2.87 (2.84-4.52) rss=180 (180-180) inflight=16 (16-16) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=320|w=16|asyncio*4 reps=3 rps=25.3 (25.2-25.4) p50=7006 (6874-7031) p95=11999 (11953-12034) cpu=3.89 (3.53-3.93) rss=662 (661-666) inflight=16 (16-16) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=320|w=16|rust reps=3 rps=25.5 (25.3-25.6) p50=6909 (6859-6964) p95=11880 (11866-11981) cpu=1.01 (0.98-1.04) rss=65 (65-65) inflight=16 (16-16) incomplete=0,0,0 notok=0,0,0 
+scale|stub|n=320|w=16|threads reps=3 rps=24.2 (23.8-24.3) p50=7130 (7124-7407) p95=12589 (12522-12758) cpu=4.48 (4.46-4.53) rss=341 (337-341) inflight=16 (16-16) incomplete=0,0,0 notok=0,0,0 

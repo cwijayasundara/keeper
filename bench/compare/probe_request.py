@@ -7,7 +7,7 @@ the Python LangChain client at it, runs 3 real messages through each server, and
     length, message count) as parsed from the JSON body sent upstream
   * per message: wall time, input/output tokens (incl. reasoning), model calls
 
-Writes docs/perf/2026-12-28-real-model-request.json.
+Writes bench/results/real-model-request.json.
 Usage: bench/deepagents_ref/.venv/bin/python bench/compare/probe_request.py
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ import httpx  # noqa: E402
 
 from bench import Server  # noqa: E402
 
-OUT = REPO / "docs/perf/2026-12-28-real-model-request.json"
+OUT = REPO / "bench/results/real-model-request.json"
 UPSTREAM = "https://api.fireworks.ai/inference/v1/chat/completions"
 LOGGED: list[dict] = []
 LOCK = threading.Lock()

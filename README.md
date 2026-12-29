@@ -51,37 +51,25 @@ See **[docs/framework.md](docs/framework.md)** for a minimal custom-app example,
 (`tests/framework_extension.rs` boots a custom app alone and asserts no news/web/assistant
 tables, routes or tools leak into core).
 
-## White paper & head-to-head benchmark (Rust vs Python Deep Agents)
+## White paper: persistent, proactive, always-on agents
 
-The white paper is **[docs/whitepaper/index.html](docs/whitepaper/index.html)** — a
-measured comparison of this Rust framework + update checker against a compatible **Python 3.15 +
-LangChain Deep Agents** implementation of the same platform (`bench/deepagents_ref/`), run with
-the same load harness, SQLite schema, fixtures and Fireworks model. Python is measured twice with
-the same platform code: a single-loop **asyncio** arm (stock GIL build) and a **multithreaded**
-arm — OS-thread workers on the **free-threaded Python 3.15 build** (`python3.15t`, GIL off).
+**[docs/whitepaper/index.html](docs/whitepaper/index.html)** explains the design behind this
+repository: best practices from LangChain and Anthropic combined into one platform design, how it is
+built here in Rust, how far LangChain Deep Agents gets you in Python (`bench/deepagents_ref/`), the
+website checker, the search design, and load tests of both.
 
-Headlines (Apple M4 Max, 16 cores, mock model, 1,000 concurrent sessions, medians of 3 repeats):
+Agent runs per second (Apple M4 Max, simulated 600 ms model, median of 3):
 
-- **End-to-end runs:** 841 (Rust) vs 235 (Python asyncio) / 420 (Python threads) runs/s — 3.58× / 2.00×
-- **Single-session reply:** 1.4 vs 6.2 / 6.6 ms p50 (mock); 615–680 vs 614–694 ms p50 (real model, parity)
-- **Update checker poll** (4 identical fixtures, 100 items): 98 vs 288 / 263 ms, 0.10 vs 0.28 / 0.25 s CPU
-- **HTTP ingest / reads:** 1.26× / 1.11× vs asyncio — close; the threads arm is slower at HTTP/SSE
-- **Real model, 100 concurrent sessions (3 repeats):** 4 workers 20.74 s (20.71–21.97) vs 17.47 s (16.48–20.31) for Python threads; 16 workers 6.42 s (5.63–6.70) vs 5.65 s (5.14–5.77) — provider-bound; the small Python lead tracks output tokens per request (interleaved per-call probe: Rust 45.8 vs 14.1/11.0 mean output tokens; wall ≈ 507 ms + 4.1 ms × output tokens; runtime per run ≈0.7 ms vs ≈4 ms), not the runtime
-- **Real model, 1,000 concurrent sessions (16 workers, 3 repeats):** all arms 1,000/1,000 done, 0 errors, 1.00 model calls/run; wall 39.98 s Rust (38.47–41.18) vs 37.79 s asyncio (36.64–42.80) vs 35.82 s threads (34.23–36.22); peak RSS 144 / 244 / 392 MB
-- **Equal-request probe** (identical messages through rig vs ChatFireworks, 3 × 10 calls): p50 935 vs 698 ms, overlapping ranges; identical raw requests vary 14–292 reasoning tokens / 0.56–1.75 s per call
-- **Footprint:** 20 vs 127 / 159 MB idle, 20 vs 553 / 2,347 ms cold start, 21.6 MB binary vs 165 / 180 MB venvs (75 packages)
+| Model calls allowed at once | Rust ×1 | Deep Agents ×1 | Deep Agents ×4 processes |
+|---|---|---|---|
+| 64 | 95 | 87 | 97 |
+| 256 | 290 | 142 | 304 |
+| 1,024 | 556 (182 MB) | 155 (430 MB) | 527 (962 MB) |
 
-Reports and raw data: `docs/perf/2026-12-28-deepagents-comparison.md` / `.json`, `micro.json`,
-`real-model-100.json`, `real-model-request.json`, `equal-request-probe.json`, `prompt-size-probe.json`,
-`tool-selector-probe.json`, `tuning-probe.json`, `real-fair-probe.json` (interleaved per-call probe: real-model wall vs output tokens); tuning deep dive
-`docs/perf/2026-12-28-tuning-deep-dive.md` (layer split, Rust/Python tuning backlog, measured
-`LLMToolSelectorMiddleware` cost/benefit, and how NVIDIA OpenShell is wired in); fact check
-`docs/whitepaper/factcheck.json` (Gemini 4 Neon: 11/11 external claims supported) and
-`docs/whitepaper/factcheck-full.json` (full-paper check: 5 high / 20 medium / 17 low found in pass 1,
-0 high / 0 medium / 4 low in pass 4 after fixes — the four fixed; confirmation pass hit Gemini API
-HTTP 402 after 11/14 sections, prepaid credits depleted). Reproduce
-everything with `scripts/compare.sh` (add `FACTCHECK=1` to re-run the Gemini fact check; the
-multithreaded arm needs `bench/deepagents_ref/.venv-ft` — see `bench/deepagents_ref/README.md`).
+The Python version is a benchmark reference: it has no timers, crash recovery or durable
+conversations. Data and rulings: `docs/perf/2026-12-29-scaling-audit/`. Test scripts:
+`bench/audit/`. Package sizes: `docs/perf/2026-12-28-deepagents-comparison.json`. The older
+`scripts/compare.sh` harness writes to `bench/results/` (not tracked).
 
 ## How to run
 
@@ -254,6 +242,18 @@ With only `FIREWORKS_API_KEY` in `./.env`, `keeper serve` uses
 `accounts/fireworks/models/deepseek-v4p1-flash-1214`. Override with
 `--provider mock|fireworks|openai`, `--model`, `--base-url`.
 
+### Sandboxed commands with NVIDIA OpenShell (assistant profile, optional)
+
+With the [OpenShell](https://github.com/ai-openshell/openshell) CLI and a running gateway, the agent
+gets a `sandbox_exec` tool that runs commands in an isolated sandbox:
+
+```bash
+KEEPER_SANDBOX_CLI=scripts/openshell-shim.sh cargo run -- serve --profile assistant
+```
+
+Only hosts listed under `[egress] allow_hosts` in `<data-dir>/policy.toml` are reachable. Details and
+limits: [docs/production-readiness.md](docs/production-readiness.md).
+
 ### Useful flags
 
 | Flag / env | Default | Meaning |
@@ -405,8 +405,7 @@ accounts and removes the seeded Bluesky mirror defaults (see "Default sources" a
 
 1. X developer account + app (`console.x.com` / `developer.x.com`), add pay-per-use credits
    ($0.005 per post read, $0.010 per user lookup; same resource within a UTC day not billed
-   again; new payers get $20 free credits after adding a card + first purchase). See
-   `docs/x-twitter-feasibility.md`.
+   again; new payers get $20 free credits after adding a card + first purchase).
 2. Generate an app-only Bearer token and add it to `./.env`, then restart:
    `printf '\nX_BEARER_TOKEN=your_app_bearer_token\n' >> .env` (never commit it). Also
    accepted: `KEEPER_X_BEARER_TOKEN`, `--x-bearer-token`.
@@ -607,8 +606,6 @@ scripts/ci.sh                                # fmt + clippy + tests + UI build +
   the runtime load tests (see `docs/perf/`); they exercise the legacy
   session-message/run path.
 - Manual scenarios: [TESTING.md](TESTING.md). Architecture/history:
-  `docs/superpowers/specs/2026-12-28-keeper-news-watcher-design.md`,
-  `docs/superpowers/plans/2026-12-28-keeper-news-watcher-plan.md`,
   `docs/production-readiness.md`, `docs/whitepaper/index.html`.
 
 ## Troubleshooting
@@ -648,7 +645,8 @@ scripts/ci.sh                                # fmt + clippy + tests + UI build +
 
 ## Source articles
 
-- White paper: `docs/whitepaper/index.html` (Rust vs Python Deep Agents, measured)
+- White paper: `docs/whitepaper/index.html` (design guide, two implementations, load tests)
 - https://www.langchain.com/blog/building-persistent-agents
+- https://www.langchain.com/blog/patterns-for-building-persistent-agents
 - https://www.langchain.com/blog/what-weve-learned-building-proactive-agents
 - https://claude.com/resources/articles/building-always-on-agents

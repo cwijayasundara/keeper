@@ -9,7 +9,7 @@ median and min-max range (provider latency drifts between runs, so ranges matter
 Usage (repo root, benchmark venv python):
   bench/deepagents_ref/.venv/bin/python bench/compare/real_run.py --count 100 --concurrency 100 --workers 4 --repeats 3
   bench/deepagents_ref/.venv/bin/python bench/compare/real_run.py --count 100 --concurrency 100 --workers 16 --repeats 3
-Writes docs/perf/2026-12-28-real-model-100.json (merged by impl/workers/count/concurrency).
+Writes bench/results/real-model-100.json (merged by impl/workers/count/concurrency).
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ sys.path.insert(0, str(REPO / "bench/compare"))
 
 from bench import LOADTEST_BIN, Server, parse_harness, ps_rss_kb, wait_for_ports  # noqa: E402, F401
 
-OUT = REPO / "docs/perf/2026-12-28-real-model-100.json"
+OUT = REPO / "bench/results/real-model-100.json"
 
 
 def median(xs: list[float]) -> float:

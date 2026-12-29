@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 pub const DEFAULT_X_API_BASE: &str = "https://api.x.com";
-pub const X_TOKEN_HINT: &str = "X source needs an X API Bearer token: add X_BEARER_TOKEN=... to ./.env (or pass --x-bearer-token) and restart. The X API is pay-per-use — see docs/x-twitter-feasibility.md.";
+pub const X_TOKEN_HINT: &str = "X source needs an X API Bearer token: add X_BEARER_TOKEN=... to ./.env (or pass --x-bearer-token) and restart. The X API is pay-per-use; see \"Optional paid X accounts\" in README.md.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FetchedPosts {

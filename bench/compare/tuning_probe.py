@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tuning deep-dive micro measurements (in-process, mock model, no network).
+"""Tuning micro measurements (in-process, mock model, no network).
 
 Measures the layers of the Python reference agent loop so the tuning report can attribute
 cost precisely:
@@ -8,7 +8,7 @@ cost precisely:
   * how many messages reach the model per turn on one session (history growth)
   * Deep Agents' summarization thresholds for the mock model and for ChatFireworks
 
-Writes docs/perf/2026-12-28-tuning-probe.json.
+Writes bench/results/tuning-probe.json.
 Usage: bench/deepagents_ref/.venv/bin/python bench/compare/tuning_probe.py
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ from typing import ClassVar
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "bench/deepagents_ref"))
-OUT = REPO / "docs/perf/2026-12-28-tuning-probe.json"
+OUT = REPO / "bench/results/tuning-probe.json"
 
 
 def pct(xs: list[float], q: float) -> float:

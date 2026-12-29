@@ -1,0 +1,5 @@
+const {req,Srv,sleep,fs,A,REPO}=require('./lib.js');const {spawn}=require('child_process');(async()=>{
+const fx=spawn('python3',[REPO+'/bench/fixtures/serve.py','18899'],{stdio:'ignore',cwd:REPO});await sleep(1500);let port=18600;const F='http://127.0.0.1:18899/';
+for(let r=0;r<8;r++)for(const a of ['rust','asyncio','asyncio-fixed','threads','threads-fixed']){const s=await new Srv(a,port++,{model:'mock'}).start();const ids=[];for(const f of ['rss.xml','atom.xml','page.html','large.xml'])ids.push((await req(s.port,'POST','/api/sources',{name:f,url:F+f,enabled:false})).body.id);
+const go=async()=>{const t=performance.now();const x=await Promise.all(ids.map(i=>req(s.port,'POST','/api/sources/'+i+'/poll',{})));return [performance.now()-t,x.reduce((n,y)=>n+(y.body.new_items||0),0)]};const [w,n]=await go();const [w2,n2]=await go();const d=s.db();const stored=d.prepare('select count(*) c from news_items').get().c;d.close();
+fs.appendFileSync(A+'/poll.jsonl',JSON.stringify({arm:a,rep:r,ms:+w.toFixed(1),new_reported:n,round2_ms:+w2.toFixed(1),n2,stored})+'\n');await s.stop()}fx.kill();process.exit(0)})().catch(e=>{console.error(e);process.exit(1)})

@@ -1,16 +1,35 @@
-I built the same always-on agent platform twice — Keeper in Rust, and a compatible reference in Python 3.15 on LangChain Deep Agents — then measured both with the same harness, schema, fixtures and Fireworks model.
+The most useful thing my AI agent does is nothing.
 
-What the numbers say:
+It wakes up. Looks around. Decides nothing is worth your time. Goes back to sleep.
 
-• Runtime overhead is where Rust wins: 841 vs 235 completed runs/s at 1,000 concurrent sessions (3.6×; 2.0× against Python running on CPython 3.15's free-threaded build with OS threads), 1.4 ms vs 6.2 ms single-session reply, 20 MB vs 127/159 MB idle, 30 ms vs 554/2,347 ms cold start.
-• The HTTP layer is close (1.26×), and the update checker polls 4 sources in 98 ms vs 288/263 ms.
-• With the real Fireworks model the arms are at parity — and the small Python lead is output tokens, not runtime: Rust's request elicits 45.8 output tokens vs 14.1/11.0, and wall ≈ 507 ms + 4.1 ms × output token. At 1,000 concurrent sessions with 16 workers all three arms finished 1,000/1,000 in 35.8–40.0 s (RSS 144/244/392 MB).
-• Tool-selection middleware (LLMToolSelectorMiddleware) removed 97% of the main call's input tokens but tripled latency on a one-step turn (448 → 1,411 ms). An extra model call costs ~27× the prefill it saves — use it for huge tool catalogs, not small ones.
+Getting that right took a lot more engineering than getting it to talk. So I built the whole thing, broke it on purpose, and wrote down what I learned.
 
-The white paper also has the architecture side by side, the tuning deep dive (SSE fan-out, prompt-cache ordering, compaction trigger, token streaming) and how NVIDIA OpenShell is wired in as the sandbox boundary.
+Here's the build, as the agent might log it:
 
-Everything is public and reproducible: github.com/cwijayasundara/keeper
+🌅 WAKE. I read the best published advice from LangChain and Anthropic on persistent, proactive and always-on agents, and combined it into one design.
 
-If you run agents today: what does your runtime cost when the model is not the bottleneck?
+🦀 BUILD. I wrote it in Rust, from the inbox to the timers to the crash recovery. Then I built part of it again in Python on LangChain's Deep Agents, to see what a framework really gives you.
 
-#Rust #Python #AIAgents #LangChain #DeepAgents #Performance #Benchmarks
+💥 CRASH. I killed both mid-conversation. Rust picked up all 20 conversations. My Python version left 4 stuck. That gap was my code, not Deep Agents.
+
+📈 LOAD. 1,024 model calls at once, with a simulated model:
+→ Rust, one process: 556 runs a second, 182 MB
+→ Deep Agents, one process: 155 runs a second, 430 MB
+→ Deep Agents, four processes: 527 runs a second, 962 MB
+
+🔒 CONTAIN. I put the agent's commands inside NVIDIA OpenShell. My tests were green. The real thing failed three different ways. Fixed, and now tested against the real thing.
+
+🔍 DOUBT. I had another AI model audit my first draft. Several of my favourite claims didn't survive. They're gone.
+
+😴 SLEEP. Until something matters.
+
+What surprised me most: below about 64 calls at once, Rust or Python barely matters. What matters is what wakes your agent, what it remembers, and what it's allowed to do.
+
+The model is the easy part. The plumbing is the product.
+
+The full white paper has the design, the diagrams, the numbers and everything that went wrong 👇
+[article link]
+
+What's the one thing you'd trust an agent to do while you sleep?
+
+#AIAgents #Rust #LangChain #OpenShell #SoftwareArchitecture

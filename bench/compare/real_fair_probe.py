@@ -8,7 +8,7 @@ open: is a wall-time difference between arms a runtime difference or a differenc
 each harness asks the model to do (tokens incl. reasoning)?
 
 Usage: bench/deepagents_ref/.venv/bin/python bench/compare/real_fair_probe.py --rounds 18
-Writes docs/perf/2026-12-28-real-fair-probe.json.
+Writes bench/results/real-fair-probe.json.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ import httpx  # noqa: E402
 
 from bench import Server  # noqa: E402
 
-OUT = REPO / "docs/perf/2026-12-28-real-fair-probe.json"
+OUT = REPO / "bench/results/real-fair-probe.json"
 TERMINAL = ("done", "failed", "aborted", "deferred", "interrupted")
 PROMPT = "Load test ping {i}. Reply with exactly: ok {i}. Do not call any tools."
 

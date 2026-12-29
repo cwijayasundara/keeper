@@ -1,0 +1,8 @@
+rust {"turns":[1,2,3,4,5,6,7,8],"afterRestart":[9],"inflightAtKill":4,"answered":20,"stuckRunning":0,"runStatus":"done:20 interrupted:4","usableAfter":20,"timer":[400,"{\"error\":\"provide exactly one of cron (recurring) or in_minutes >= 1\"}"]}
+asyncio {"turns":[1,2,3,4,5,6,7,8],"afterRestart":[1],"inflightAtKill":4,"answered":16,"stuckRunning":4,"runStatus":"done:16 running:4","usableAfter":16,"timer":[404,"{\"detail\":\"Not Found\"}"]}
+threads {"turns":[1,1,1,2,1,2,3,2],"afterRestart":[1],"inflightAtKill":4,"answered":16,"stuckRunning":4,"runStatus":"done:16 running:4","usableAfter":16,"timer":[404,"{\"detail\":\"Not Found\"}"]}
+asyncio-durable {"turns":[1,2,3,4,5,6,7,8],"afterRestart":[9],"inflightAtKill":4,"answered":16,"stuckRunning":4,"runStatus":"done:16 running:4","usableAfter":16,"timer":[404,"{\"detail\":\"Not Found\"}"]}
+threads-durable {"turns":[1,2,3,4,5,6,7,8],"afterRestart":[9],"inflightAtKill":4,"answered":16,"stuckRunning":4,"runStatus":"done:16 running:4","usableAfter":16,"timer":[404,"{\"detail\":\"Not Found\"}"]}
+
+timer (rust, clock x60):
+200 [{"role":"user","content":"{\"role\":\"user\",\"content\":\"[timer] wake up\",\"tool_calls\":[],\"tool_call_id\":null,\"tool_name\":null}"},{"role":"assistant","content":"{\"role\":\"assistant\",\"content\":\"Noted: [timer] wake up\",\"tool_calls\":[],\"tool_call_id\":null,\"tool_name\":null}"}]

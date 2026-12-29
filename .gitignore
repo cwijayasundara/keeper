@@ -24,7 +24,8 @@ ui/.env.local
 bench/deepagents_ref/data/
 bench/deepagents_ref/data*/
 bench/fixtures/site/
-docs/whitepaper/*.tmp
+bench/results/*
+!bench/results/.gitkeep
 
 # ---------------------------------------------------------------------------
 # Rust build output

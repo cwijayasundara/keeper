@@ -5,7 +5,7 @@
 2. Python in-process: Deep Agents graph invoke (mock model), and SQLite claim+finish.
 
 Run (repo root): bench/deepagents_ref/.venv/bin/python bench/compare/micro.py
-Writes docs/perf/2026-12-28-micro.json.
+Writes bench/results/micro.json.
 """
 from __future__ import annotations
 
@@ -121,7 +121,7 @@ def main() -> int:
     if runbench.exists():
         out["rust_in_process_runner_mock"] = json.loads(subprocess.check_output([str(runbench), "--n", "500"], text=True))
 
-    dest = REPO / "docs/perf/2026-12-28-micro.json"
+    dest = REPO / "bench/results/micro.json"
     dest.write_text(json.dumps(out, indent=2) + "\n")
     print(json.dumps(out, indent=2))
     print("wrote", dest)
